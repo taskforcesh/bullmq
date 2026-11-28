@@ -37,6 +37,8 @@ export class Child extends EventEmitter {
   private _exitCode: number = null;
   private _signalCode: number = null;
   private _killed = false;
+  private _killSignalSent?: 'SIGTERM' | 'SIGKILL';
+  private _exitPromise?: Promise<void>;
 
   constructor(
     private mainFile: string,
@@ -76,7 +78,15 @@ export class Child extends EventEmitter {
   }
 
   async init(): Promise<void> {
+    if (this._killed || this.hasProcessExited()) {
+      throw new Error('Child killed before initialization');
+    }
+
     const execArgv = await convertExecArgv(process.execArgv);
+
+    if (this._killed || this.hasProcessExited()) {
+      throw new Error('Child killed before initialization');
+    }
 
     let parent: ChildProcess | Worker;
 
@@ -168,12 +178,30 @@ export class Child extends EventEmitter {
       return;
     }
 
-    const onExit = onExitOnce(this.childProcess || this.worker);
-    this.killProcess(signal);
+    this._killed = true;
+
+    if (!(this.childProcess || this.worker)) {
+      return;
+    }
+
+    const onExit = (this._exitPromise ??= onExitOnce(
+      this.childProcess || this.worker,
+    ));
+
+    if (signal === 'SIGKILL') {
+      if (this._killSignalSent !== 'SIGKILL') {
+        this._killSignalSent = 'SIGKILL';
+        this.killProcess('SIGKILL');
+      }
+    } else if (!this._killSignalSent) {
+      this._killSignalSent = signal;
+      this.killProcess(signal);
+    }
 
     if (timeoutMs !== undefined && (timeoutMs === 0 || isFinite(timeoutMs))) {
       const timeoutHandle = setTimeout(() => {
-        if (!this.hasProcessExited()) {
+        if (!this.hasProcessExited() && this._killSignalSent !== 'SIGKILL') {
+          this._killSignalSent = 'SIGKILL';
           this.killProcess('SIGKILL');
         }
       }, timeoutMs);
@@ -184,22 +212,27 @@ export class Child extends EventEmitter {
   }
 
   private async initChild() {
+    if (this.hasProcessExited()) {
+      throw new Error('Child exited before initialization');
+    }
+
+    let cleanup = () => {};
     const onComplete = new Promise<void>((resolve, reject) => {
       const onMessageHandler = (msg: any) => {
-        if (!Object.values(ParentCommand).includes(msg.cmd)) {
+        if (!msg || !Object.values(ParentCommand).includes(msg.cmd)) {
           return;
         }
 
         if (msg.cmd === ParentCommand.InitCompleted) {
+          cleanup();
           resolve();
         } else if (msg.cmd === ParentCommand.InitFailed) {
           const err = new Error();
           err.stack = msg.err.stack;
           err.message = msg.err.message;
+          cleanup();
           reject(err);
         }
-        this.off('message', onMessageHandler);
-        this.off('close', onCloseHandler);
       };
 
       const onCloseHandler = (code: number, signal: number) => {
@@ -207,21 +240,34 @@ export class Child extends EventEmitter {
           code -= 128;
         }
         const msg = exitCodesErrors[code] || `Unknown exit code ${code}`;
+        cleanup();
         reject(
           new Error(`Error initializing child: ${msg} and signal ${signal}`),
         );
+      };
+
+      cleanup = () => {
         this.off('message', onMessageHandler);
+        this.off('exit', onCloseHandler);
         this.off('close', onCloseHandler);
       };
 
       this.on('message', onMessageHandler);
+      this.on('exit', onCloseHandler);
       this.on('close', onCloseHandler);
     });
 
-    await this.send({
-      cmd: ChildCommand.Init,
-      value: this.processFile,
-    });
+    onComplete.catch(() => {});
+
+    try {
+      await this.send({
+        cmd: ChildCommand.Init,
+        value: this.processFile,
+      });
+    } catch (err) {
+      cleanup();
+      throw err;
+    }
     await onComplete;
   }
 
