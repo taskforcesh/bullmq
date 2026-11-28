@@ -1,4 +1,4 @@
-import { AddressInfo, createServer } from 'net';
+import { AddressInfo, createServer } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Worker } from '../src/classes';
