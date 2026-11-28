@@ -1249,6 +1249,46 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  it('does not add an every iteration due after the scheduler endDate', async () => {
+    const backend = newBackend();
+    try {
+      await backend.waitUntilReady();
+      const every = 1000;
+      const endDate = Date.now() + 1500;
+      const [firstId] = await backend.addJobScheduler(
+        'ending',
+        Date.now(),
+        '{}',
+        {},
+        { name: 'ending', every, endDate },
+        {},
+      );
+      const first = Number(firstId.split(':').pop());
+
+      const secondId = await backend.updateJobSchedulerNextMillis(
+        'ending',
+        first + every,
+        '{}',
+        {},
+        firstId,
+      );
+      expect(secondId).toBe(`repeat:ending:${first + every}`);
+
+      // The next iteration would be due 500 ms after endDate.
+      const thirdId = await backend.updateJobSchedulerNextMillis(
+        'ending',
+        first + 2 * every,
+        '{}',
+        {},
+        secondId!,
+      );
+      expect(thirdId).toBeNull();
+      expect(await backend.getCounts(['delayed'])).toEqual([1]);
+    } finally {
+      await backend.close();
+    }
+  });
+
   describe('deduplication reschedule', () => {
     it.each([false, true])(
       'preserves payload and updates the due time (extend=%s)',

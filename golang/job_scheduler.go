@@ -428,12 +428,13 @@ func upsertJobScheduler(ctx context.Context, b Backend, strategy RepeatStrategy,
 
 // everyNextPastEnd reports whether the next iteration of an Every scheduler,
 // advanced from its job producerID, would be due after EndDate. The shared
-// commands compute that due time themselves but, like Node.js, only compare
-// EndDate with the current time, so a scheduler would produce one more job
-// due after its end (taskforcesh/bullmq#5190). It follows
-// getJobSchedulerEveryNextMillis.lua: the next iteration is due every after
-// the previous one or, when iterations were missed, at the first slot after
-// now aligned to the scheduler's offset, which is then read.
+// commands (updateJobScheduler-12.lua, update_job_scheduler_next_millis) now
+// also refuse a next job due after EndDate (taskforcesh/bullmq#5190); this
+// client check is kept as a belt-and-braces guard, to be removed in a
+// follow-up. It follows getJobSchedulerEveryNextMillis.lua: the next
+// iteration is due every after the previous one or, when iterations were
+// missed, at the first slot after now aligned to the scheduler's offset,
+// which is then read.
 func everyNextPastEnd(ctx context.Context, b Backend, id string, repeat RepeatOptions, producerID string, now int64) (bool, error) {
 	prev, err := strconv.ParseInt(strings.TrimPrefix(producerID, "repeat:"+id+":"), 10, 64)
 	if err != nil || !strings.HasPrefix(producerID, "repeat:"+id+":") {

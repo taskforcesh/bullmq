@@ -158,6 +158,52 @@ describe('Job Scheduler', () => {
     delayStub.restore();
   });
 
+  describe('when the next every iteration would be due after endDate', () => {
+    it('should not add that iteration', async () => {
+      const date = new Date('2017-02-07 9:24:00');
+      clock.setSystemTime(date);
+      const every = ONE_SECOND;
+      const endDate = Date.now() + 1500;
+
+      const worker = new Worker(queueName, NoopProc, {
+        autorun: false,
+        connection,
+        prefix,
+      });
+      const delayStub = sinon.stub(worker, 'delay').callsFake(async () => {});
+      await worker.waitUntilReady();
+
+      const processedIds: string[] = [];
+      const completing = new Promise<void>(resolve => {
+        worker.on('completed', job => {
+          processedIds.push(job.id!);
+          if (processedIds.length === 2) {
+            resolve();
+          } else {
+            clock.tick(every);
+          }
+        });
+      });
+
+      await queue.upsertJobScheduler('test-scheduler', { every, endDate });
+
+      worker.run();
+
+      await completing;
+
+      expect(processedIds).toEqual([
+        `repeat:test-scheduler:${date.getTime()}`,
+        `repeat:test-scheduler:${date.getTime() + every}`,
+      ]);
+
+      const counts = await queue.getJobCounts('delayed', 'wait', 'active');
+      expect(counts).toEqual({ delayed: 0, wait: 0, active: 0 });
+
+      await worker.close();
+      delayStub.restore();
+    });
+  });
+
   describe('when jobs have the same cron pattern and different job scheduler id', () => {
     it('should create multiple jobs', async () => {
       const cron = '*/10 * * * * *';
