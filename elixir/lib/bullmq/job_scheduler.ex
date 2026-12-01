@@ -628,6 +628,7 @@ defmodule BullMQ.JobScheduler do
   end
 
   defp handle_upsert_result({:ok, nil}, _id, _params, _opts), do: {:ok, nil}
+  defp handle_upsert_result({:ok, _} = ok, _id, _params, _opts), do: ok
   defp handle_upsert_result({:error, _} = error, _id, _params, _opts), do: error
   defp handle_upsert_result(other, _id, _params, _opts), do: {:ok, other}
 
