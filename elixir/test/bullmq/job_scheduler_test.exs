@@ -30,27 +30,21 @@ defmodule BullMQ.JobSchedulerTest do
   test "custom backend success shape passes through unwrapped" do
     with_backend(CustomBackend, fn ->
       assert {:ok, %{custom: 1}} =
-               JobScheduler.upsert(nil, "q", "sched-1", %{every: 60_000}, "job", %{},
-                 prefix: "t"
-               )
+               JobScheduler.upsert(nil, "q", "sched-1", %{every: 60_000}, "job", %{}, prefix: "t")
     end)
   end
 
   test "backend error passes through unwrapped" do
     with_backend(ErrorBackend, fn ->
       assert {:error, :boom} =
-               JobScheduler.upsert(nil, "q", "sched-1", %{every: 60_000}, "job", %{},
-                 prefix: "t"
-               )
+               JobScheduler.upsert(nil, "q", "sched-1", %{every: 60_000}, "job", %{}, prefix: "t")
     end)
   end
 
   test "known [job_id, delay] shape still maps to a Job struct" do
     with_backend(KnownShapeBackend, fn ->
       assert {:ok, %BullMQ.Job{id: "job_123", delay: 100}} =
-               JobScheduler.upsert(nil, "q", "sched-1", %{every: 60_000}, "job", %{},
-                 prefix: "t"
-               )
+               JobScheduler.upsert(nil, "q", "sched-1", %{every: 60_000}, "job", %{}, prefix: "t")
     end)
   end
 end

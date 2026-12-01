@@ -69,13 +69,25 @@ defmodule BullMQ.WorkerTest do
 
   describe "keep_jobs_opt/3" do
     test "preserves explicit false from job opts (string key)" do
-      job = %BullMQ.Job{id: "1", name: "test", data: %{}, queue_name: "q", opts: %{"removeOnComplete" => false}}
+      job = %BullMQ.Job{
+        id: "1",
+        name: "test",
+        data: %{},
+        queue_name: "q",
+        opts: %{"removeOnComplete" => false}
+      }
 
       assert Worker.keep_jobs_opt(job, :remove_on_complete, nil) == false
     end
 
     test "preserves explicit false from job opts (atom key)" do
-      job = %BullMQ.Job{id: "1", name: "test", data: %{}, queue_name: "q", opts: [remove_on_fail: false]}
+      job = %BullMQ.Job{
+        id: "1",
+        name: "test",
+        data: %{},
+        queue_name: "q",
+        opts: [remove_on_fail: false]
+      }
 
       assert Worker.keep_jobs_opt(job, :remove_on_fail, %{"count" => 3}) == false
     end

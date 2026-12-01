@@ -384,7 +384,8 @@ defmodule BullMQ.JobScheduler do
       {:ok, count} = BullMQ.JobScheduler.count(conn, "my_queue")
       # => {:ok, 5}
   """
-  @spec count(pid() | atom(), String.t(), keyword()) :: {:ok, non_neg_integer()} | {:error, term()}
+  @spec count(pid() | atom(), String.t(), keyword()) ::
+          {:ok, non_neg_integer()} | {:error, term()}
   def count(conn, queue_name, opts \\ []) do
     prefix = Keyword.get(opts, :prefix, "bull")
     backend = Backend.create(queue_name, connection: conn, prefix: prefix)
@@ -580,7 +581,10 @@ defmodule BullMQ.JobScheduler do
 
     scheduler_opts = build_scheduler_opts(job_params.repeat_opts, job_params.job_name)
     template_opts = build_template_opts(opts)
-    delayed_opts = build_delayed_opts(job_params.repeat_opts, scheduler_id, next_millis, now, opts)
+
+    delayed_opts =
+      build_delayed_opts(job_params.repeat_opts, scheduler_id, next_millis, now, opts)
+
     template_data = Jason.encode!(job_params.job_data)
 
     backend = Backend.create(ctx.name, connection: conn, prefix: ctx.prefix)
