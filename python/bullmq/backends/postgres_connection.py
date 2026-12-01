@@ -202,6 +202,7 @@ class PostgresConnection:
         self._ready = False
         self._ready_lock = asyncio.Lock()
         self._listen_conn: Optional[psycopg.AsyncConnection] = None
+        self._listen_lock = asyncio.Lock()
         self._job_channel_listening = False
         self._application_name: Optional[str] = None
 
@@ -250,23 +251,25 @@ class PostgresConnection:
     async def listen_connection(self) -> "psycopg.AsyncConnection":
         """The dedicated autocommit connection used for LISTEN/NOTIFY waits."""
         if self._listen_conn is None or self._listen_conn.closed:
-            self._listen_conn = await psycopg.AsyncConnection.connect(
-                self.conninfo,
-                autocommit=True,
-                options=self._options,
-                # A LISTEN subscription is bound to one physical connection, and
-                # a worker may now block on it for up to an hour. Probe often so
-                # a silently dropped connection surfaces as an error (which the
-                # wait recovers from) instead of going unnoticed until the OS
-                # default keepalive idle time (typically two hours) elapses.
-                **_LISTEN_KEEPALIVE_PARAMS,
-            )
-            if self._application_name:
-                await self._listen_conn.execute(
-                    "SELECT set_config('application_name', %s, false)",
-                    (self._application_name,),
-                )
-            self._job_channel_listening = False
+            async with self._listen_lock:
+                if self._listen_conn is None or self._listen_conn.closed:
+                    self._listen_conn = await psycopg.AsyncConnection.connect(
+                        self.conninfo,
+                        autocommit=True,
+                        options=self._options,
+                        # A LISTEN subscription is bound to one physical connection, and
+                        # a worker may now block on it for up to an hour. Probe often so
+                        # a silently dropped connection surfaces as an error (which the
+                        # wait recovers from) instead of going unnoticed until the OS
+                        # default keepalive idle time (typically two hours) elapses.
+                        **_LISTEN_KEEPALIVE_PARAMS,
+                    )
+                    if self._application_name:
+                        await self._listen_conn.execute(
+                            "SELECT set_config('application_name', %s, false)",
+                            (self._application_name,),
+                        )
+                    self._job_channel_listening = False
         return self._listen_conn
 
     async def ensure_job_channel(self) -> "psycopg.AsyncConnection":
@@ -293,15 +296,13 @@ class PostgresConnection:
         self._application_name = name
         if not self._ready:
             await self.wait_until_ready()
-        async with self._conn_lock:
-            conn = await self._get_conn()
-            async with conn.cursor() as cur:
-                await cur.execute("SELECT set_config('application_name', %s, false)", (name,))
-        if self._listen_conn is not None and not self._listen_conn.closed:
-            await self._listen_conn.execute(
-                "SELECT set_config('application_name', %s, false)",
-                (name,),
-            )
+        # Only the LISTEN connection is named (like Node), so each worker shows
+        # up once in pg_stat_activity. Opening it here makes the worker visible
+        # before its first blocking wait.
+        existed = self._listen_conn is not None and not self._listen_conn.closed
+        conn = await self.listen_connection()  # names a new connection itself
+        if existed:
+            await conn.execute("SELECT set_config('application_name', %s, false)", (name,))
 
     async def close(self) -> None:
         if self._listen_conn is not None:
