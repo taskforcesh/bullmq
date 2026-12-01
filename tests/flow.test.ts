@@ -6846,20 +6846,21 @@ describe('flows', () => {
       await flow.close();
     });
 
-    it('keeps successful jobs when another root job is rejected', async () => {
+    it('keeps successful jobs before and after another root job is rejected', async () => {
       const flow = new FlowProducer({ connection, prefix });
 
-      const validJobId = 'valid-root';
+      const validJobIdBefore = 'valid-root-before-error';
+      const validJobIdAfter = 'valid-root-after-error';
       const parentKey = `${qualify(queue, queueName)}:missing-parent`;
 
       await expect(
         flow.addBulk([
           {
-            name: 'valid-root',
+            name: 'valid-root-before-error',
             data: {},
             queueName,
             opts: {
-              jobId: validJobId,
+              jobId: validJobIdBefore,
               deduplication: { id: 'dedup-valid-on-partial-failure' },
               delay: 1000,
             },
@@ -6875,14 +6876,22 @@ describe('flows', () => {
               },
             },
           },
+          {
+            name: 'valid-root-after-error',
+            data: {},
+            queueName,
+            opts: { jobId: validJobIdAfter },
+          },
         ]),
       ).rejects.toThrow(`Missing key for parent job ${parentKey}. addJob`);
 
-      const validJob = await queue.getJob(validJobId);
+      const validJobBefore = await queue.getJob(validJobIdBefore);
       const invalidJob = await queue.getJob('invalid-root');
+      const validJobAfter = await queue.getJob(validJobIdAfter);
 
-      expect(validJob).toBeDefined();
+      expect(validJobBefore).toBeDefined();
       expect(invalidJob).toBeUndefined();
+      expect(validJobAfter).toBeDefined();
 
       await flow.close();
     });
