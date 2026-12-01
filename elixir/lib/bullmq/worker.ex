@@ -94,7 +94,7 @@ defmodule BullMQ.Worker do
 
   use GenServer
 
-  alias BullMQ.{Backend, CancellationToken, Job, Keys, LockManager, Types}
+  alias BullMQ.{Backend, CancellationToken, Job, Keys, LockManager, Types, Utils}
 
   require Logger
 
@@ -1465,8 +1465,8 @@ defmodule BullMQ.Worker do
       queue_name: state.queue_name,
       prefix: state.prefix,
       telemetry: state.telemetry,
-      remove_on_complete: state.remove_on_complete || %{"count" => -1},
-      remove_on_fail: state.remove_on_fail || %{"count" => -1},
+      remove_on_complete: keep_jobs_default(state.remove_on_complete),
+      remove_on_fail: keep_jobs_default(state.remove_on_fail),
       coordinator: self(),
       pause_flag: state.pause_flag,
       rate_limit_until: state.rate_limit_until,
@@ -2603,14 +2603,19 @@ defmodule BullMQ.Worker do
 
   # The job's own removal setting takes precedence over the worker's, like in
   # the Node.js implementation.
-  defp keep_jobs_opt(%Job{} = job, key, worker_value) do
+  @doc false
+  def keep_jobs_opt(%Job{} = job, key, worker_value) do
     case Job.removal_opt(job, key) do
-      nil -> worker_value || %{"count" => -1}
+      nil -> keep_jobs_default(worker_value)
       value -> value
     end
   end
 
-  defp keep_jobs_opt(_job, _key, worker_value), do: worker_value || %{"count" => -1}
+  @doc false
+  def keep_jobs_opt(_job, _key, worker_value), do: keep_jobs_default(worker_value)
+
+  defp keep_jobs_default(nil), do: %{"count" => -1}
+  defp keep_jobs_default(value), do: value
 
   defp set_paused(state, paused) do
     if state.pause_flag, do: :atomics.put(state.pause_flag, 1, if(paused, do: 1, else: 0))
@@ -2934,7 +2939,8 @@ defmodule BullMQ.Worker do
   defp get_repeat_opts(_), do: %{}
 
   # Build job options for the next scheduler iteration
-  defp build_scheduler_job_opts(job, next_count) do
+  @doc false
+  def build_scheduler_job_opts(job, next_count) do
     opts = job.opts || %{}
     repeat_opts = get_repeat_opts(job)
 
@@ -2955,8 +2961,8 @@ defmodule BullMQ.Worker do
       "repeat" => repeat,
       "attempts" => opts["attempts"] || opts[:attempts],
       "backoff" => opts["backoff"] || opts[:backoff],
-      "removeOnComplete" => opts["removeOnComplete"] || opts[:remove_on_complete],
-      "removeOnFail" => opts["removeOnFail"] || opts[:remove_on_fail]
+      "removeOnComplete" => Utils.get_opt(opts, ["removeOnComplete", :remove_on_complete]),
+      "removeOnFail" => Utils.get_opt(opts, ["removeOnFail", :remove_on_fail])
     }
     |> Enum.reject(fn {_k, v} -> is_nil(v) end)
     |> Map.new()
