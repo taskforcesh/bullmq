@@ -1,7 +1,7 @@
 defmodule BullMQ.MixProject do
   use Mix.Project
 
-  @version "2.2.3"
+  @version "2.4.3"
   @source_url "https://github.com/taskforcesh/bullmq"
   @description "A powerful, fast, and robust job queue for Elixir backed by Redis"
 
@@ -65,7 +65,7 @@ defmodule BullMQ.MixProject do
   defp deps do
     [
       # Redis client
-      {:redix, "== 1.9.1"},
+      {:redix, "== 1.10.0"},
 
       # PostgreSQL client (optional backend)
       {:postgrex, "== 0.22.4", optional: true},
@@ -74,13 +74,13 @@ defmodule BullMQ.MixProject do
       {:nimble_pool, "== 1.1.0"},
 
       # Configuration validation
-      {:nimble_options, "== 1.1.1"},
+      {:nimble_options, "== 1.2.0"},
 
       # JSON encoding/decoding
       {:jason, "== 1.4.5"},
 
       # Cron expression parsing
-      {:crontab, "== 1.2.0"},
+      {:crontab, "== 1.2.1"},
 
       # MessagePack encoding for Lua scripts
       {:msgpax, "== 2.4.0"},
@@ -95,7 +95,7 @@ defmodule BullMQ.MixProject do
       {:opentelemetry_api, "== 1.5.0", optional: true},
 
       # Development and test dependencies
-      {:dialyxir, "== 1.4.8", only: [:dev, :test], runtime: false},
+      {:dialyxir, "== 1.4.9", only: [:dev, :test], runtime: false},
       {:ex_doc, "== 0.40.4", only: :dev, runtime: false},
       {:credo, "== 1.7.19", only: [:dev, :test], runtime: false},
       {:excoveralls, "== 0.18.5", only: :test},

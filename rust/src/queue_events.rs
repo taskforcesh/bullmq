@@ -130,13 +130,14 @@ pub enum QueueEvent {
         /// The debounce id.
         debounce_id: String,
     },
-    /// A job was not added because a job with the same deduplication id exists.
+    /// A job was deduplicated (ignored or replaced) because another job has the
+    /// same deduplication id.
     Deduplicated {
-        /// The job id that was attempted.
+        /// The id of the job that remains in the queue.
         job_id: String,
         /// The deduplication id.
         deduplication_id: String,
-        /// The id of the existing job that caused the deduplication, if any.
+        /// The id of the job that was deduplicated (ignored or replaced), if any.
         deduplicated_job_id: Option<String>,
     },
     /// A job was scheduled with a delay.
@@ -501,7 +502,7 @@ impl QueueEvents {
         closing: Arc<AtomicBool>,
         tx: mpsc::UnboundedSender<QueueEventEntry>,
     ) {
-        let mut redis_conn = match conn.managed_dedicated_connection().await {
+        let mut redis_conn = match conn.dedicated_any_connection().await {
             Ok(c) => c,
             Err(e) => {
                 let _ = tx.send(QueueEventEntry {
@@ -544,7 +545,7 @@ impl QueueEvents {
                         // errors it observes, and a half-open socket never surfaces
                         // one. Rebuild it explicitly.
                         warn!(queue = %key, "queue events read exceeded its watchdog, reconnecting");
-                        match conn.managed_dedicated_connection().await {
+                        match conn.dedicated_any_connection().await {
                             Ok(c) => redis_conn = c,
                             Err(e) => {
                                 let _ = tx.send(QueueEventEntry {

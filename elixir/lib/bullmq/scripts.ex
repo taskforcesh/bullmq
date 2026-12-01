@@ -14,7 +14,7 @@ defmodule BullMQ.Scripts do
   will be copied automatically during CI builds.
   """
 
-  alias BullMQ.{Keys, RedisConnection, Utils}
+  alias BullMQ.{Keys, RedisConnection}
 
   # Path to the scripts directory
   # First try priv/scripts (for CI and production), fallback to rawScripts (for local dev)
@@ -45,6 +45,7 @@ defmodule BullMQ.Scripts do
     add_prioritized_job: "addPrioritizedJob",
     add_repeatable_job: "addRepeatableJob",
     add_standard_job: "addStandardJob",
+    release_parent_if_no_pending_dependencies: "releaseParentIfNoPendingDependencies",
     change_delay: "changeDelay",
     change_priority: "changePriority",
     clean_jobs_in_set: "cleanJobsInSet",
@@ -435,7 +436,7 @@ defmodule BullMQ.Scripts do
   Ensures scripts are loaded into Redis cache by executing a dummy SCRIPT LOAD.
   Call this before using pipelined operations to avoid NOSCRIPT errors.
   """
-  @spec ensure_scripts_loaded(atom(), [script_name()]) :: :ok
+  @spec ensure_scripts_loaded(atom(), [script_name()]) :: :ok | {:error, term()}
   def ensure_scripts_loaded(conn, script_names) do
     Enum.each(script_names, fn script_name ->
       case get(script_name) do
@@ -487,6 +488,7 @@ defmodule BullMQ.Scripts do
     {parent_key, parent_deps_key, parent} = get_parent_info_full(job)
     repeat_job_key = get_repeat_job_key(job)
     deduplication_key = get_deduplication_key(job, ctx)
+    defer_parent_release = Map.get(opts, :defer_parent_release, false)
 
     # ARGV[1] msgpacked arguments array
     packed_args =
@@ -509,7 +511,9 @@ defmodule BullMQ.Scripts do
           # [8] repeat job key
           repeat_job_key,
           # [9] deduplication key
-          deduplication_key
+          deduplication_key,
+          # [10] defer parent release (flow inserts)
+          if(defer_parent_release, do: 1, else: nil)
         ],
         iodata: false
       )
@@ -530,7 +534,7 @@ defmodule BullMQ.Scripts do
   Used for pipelining multiple job additions.
   """
   @spec build_add_standard_job_command(queue_context(), map() | struct(), map()) ::
-          {:ok, [String.t()]} | {:error, term()}
+          {:ok, [String.t()]}
   def build_add_standard_job_command(ctx, job, opts) do
     keys = [
       Keys.wait(ctx),
@@ -550,6 +554,7 @@ defmodule BullMQ.Scripts do
     {parent_key, parent_deps_key, parent} = get_parent_info_full(job)
     repeat_job_key = get_repeat_job_key(job)
     deduplication_key = get_deduplication_key(job, ctx)
+    defer_parent_release = Map.get(opts, :defer_parent_release, false)
 
     packed_args =
       Msgpax.pack!(
@@ -562,7 +567,8 @@ defmodule BullMQ.Scripts do
           parent_deps_key,
           parent,
           repeat_job_key,
-          deduplication_key
+          deduplication_key,
+          if(defer_parent_release, do: 1, else: nil)
         ],
         iodata: false
       )
@@ -643,13 +649,10 @@ defmodule BullMQ.Scripts do
     timestamp = get_job_timestamp(job) || System.system_time(:millisecond)
     job_id = get_job_id(job)
     job_name = get_job_name(job)
-    delay = get_job_delay(job)
     {parent_key, parent_deps_key, parent} = get_parent_info_full(job)
     repeat_job_key = get_repeat_job_key(job)
     deduplication_key = get_deduplication_key(job, ctx)
-
-    # For delayed jobs, the timestamp should include the delay
-    delayed_timestamp = timestamp + delay
+    defer_parent_release = Map.get(opts, :defer_parent_release, false)
 
     # ARGV[1] msgpacked arguments array
     packed_args =
@@ -661,8 +664,8 @@ defmodule BullMQ.Scripts do
           job_id || "",
           # [3] name
           job_name,
-          # [4] delayed timestamp
-          delayed_timestamp,
+          # [4] timestamp (the Lua script adds the delay)
+          timestamp,
           # [5] parentKey?
           parent_key,
           # [6] parent dependencies key
@@ -672,7 +675,9 @@ defmodule BullMQ.Scripts do
           # [8] repeat job key
           repeat_job_key,
           # [9] deduplication key
-          deduplication_key
+          deduplication_key,
+          # [10] defer parent release (flow inserts)
+          if(defer_parent_release, do: 1, else: nil)
         ],
         iodata: false
       )
@@ -721,6 +726,7 @@ defmodule BullMQ.Scripts do
     {parent_key, parent_deps_key, parent} = get_parent_info_full(job)
     repeat_job_key = get_repeat_job_key(job)
     deduplication_key = get_deduplication_key(job, ctx)
+    defer_parent_release = Map.get(opts, :defer_parent_release, false)
 
     # ARGV[1] msgpacked arguments array
     packed_args =
@@ -743,7 +749,9 @@ defmodule BullMQ.Scripts do
           # [8] repeat job key
           repeat_job_key,
           # [9] deduplication key
-          deduplication_key
+          deduplication_key,
+          # [10] defer parent release (flow inserts)
+          if(defer_parent_release, do: 1, else: nil)
         ],
         iodata: false
       )
@@ -764,7 +772,7 @@ defmodule BullMQ.Scripts do
   Used for building flow transactions where all jobs are added atomically.
   """
   @spec build_add_parent_job_command(queue_context(), map() | struct(), map()) ::
-          {:ok, [String.t()]} | {:error, term()}
+          {:ok, [String.t()]}
   def build_add_parent_job_command(ctx, job, opts) do
     keys = [
       # KEYS[1] 'meta'
@@ -787,6 +795,7 @@ defmodule BullMQ.Scripts do
     {parent_key, parent_deps_key, parent} = get_parent_info_full(job)
     repeat_job_key = get_repeat_job_key(job)
     deduplication_key = get_deduplication_key(job, ctx)
+    defer_parent_release = Map.get(opts, :defer_parent_release, false)
 
     packed_args =
       Msgpax.pack!(
@@ -799,7 +808,8 @@ defmodule BullMQ.Scripts do
           parent_deps_key,
           parent,
           repeat_job_key,
-          deduplication_key
+          deduplication_key,
+          if(defer_parent_release, do: 1, else: nil)
         ],
         iodata: false
       )
@@ -809,6 +819,18 @@ defmodule BullMQ.Scripts do
     args = [packed_args, job_data, packed_opts]
 
     build_command(:add_parent_job, keys, args)
+  end
+
+  @spec build_release_parent_if_no_pending_dependencies_command(String.t(), String.t(), String.t()) ::
+          {:ok, [String.t()]}
+  def build_release_parent_if_no_pending_dependencies_command(
+        parent_key,
+        parent_queue_key,
+        parent_id
+      ) do
+    keys = [parent_key, parent_key <> ":dependencies"]
+    args = [parent_queue_key, parent_id, System.system_time(:millisecond)]
+    build_command(:release_parent_if_no_pending_dependencies, keys, args)
   end
 
   @doc """
@@ -847,6 +869,7 @@ defmodule BullMQ.Scripts do
     {parent_key, parent_deps_key, parent} = get_parent_info_full(job)
     repeat_job_key = get_repeat_job_key(job)
     deduplication_key = get_deduplication_key(job, ctx)
+    defer_parent_release = Map.get(opts, :defer_parent_release, false)
 
     # ARGV[1] msgpacked arguments array
     packed_args =
@@ -869,7 +892,9 @@ defmodule BullMQ.Scripts do
           # [8] repeat job key
           repeat_job_key,
           # [9] deduplication key
-          deduplication_key
+          deduplication_key,
+          # [10] defer parent release (flow inserts)
+          if(defer_parent_release, do: 1, else: nil)
         ],
         iodata: false
       )
@@ -970,17 +995,8 @@ defmodule BullMQ.Scripts do
   @doc """
   Moves a job to finished (completed/failed) state.
   """
-  @spec move_to_finished(
-          atom(),
-          queue_context(),
-          String.t(),
-          String.t(),
-          any(),
-          atom(),
-          keyword()
-        ) ::
+  @spec move_to_finished(atom(), queue_context(), String.t(), String.t(), any(), atom(), keyword()) ::
           script_result()
-  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def move_to_finished(conn, ctx, job_id, token, result, target, opts \\ []) do
     target_str = to_string(target)
     metrics_key = Keys.metrics(ctx, target_str)
@@ -1094,17 +1110,9 @@ defmodule BullMQ.Scripts do
   defp normalize_keep_jobs(true), do: %{"count" => 0}
   defp normalize_keep_jobs(false), do: %{"count" => -1}
   defp normalize_keep_jobs(n) when is_integer(n), do: %{"count" => n}
-  defp normalize_keep_jobs(%{count: n}), do: %{"count" => n}
-  defp normalize_keep_jobs(%{"count" => _} = m), do: m
-  defp normalize_keep_jobs(%{age: n}), do: %{"age" => n}
-  defp normalize_keep_jobs(%{"age" => _} = m), do: m
-  defp normalize_keep_jobs(%{limit: n}), do: %{"limit" => n}
-  defp normalize_keep_jobs(%{"limit" => _} = m), do: m
 
-  # Handle maps with multiple keys (age + count, age + limit, etc.)
+  # Maps can combine age, count and limit, with atom or string keys.
   defp normalize_keep_jobs(m) when is_map(m) do
-    # Convert atom keys to string keys and keep the map as-is
-    # This handles cases like %{age: 1000, limit: 5}
     for {k, v} <- m, into: %{} do
       key = if is_atom(k), do: Atom.to_string(k), else: k
       {key, v}
@@ -1238,6 +1246,8 @@ defmodule BullMQ.Scripts do
   ## Returns
 
     * `{:ok, pttl}` - The rate limit TTL in milliseconds (0 if no rate limit)
+    * `{:error, code}` - The job was not moved: `-1` missing job, `-2` missing
+      lock, `-6` lock held by another token
   """
   @spec move_job_from_active_to_wait(atom(), queue_context(), String.t(), String.t()) ::
           script_result()
@@ -1259,7 +1269,7 @@ defmodule BullMQ.Scripts do
       Keys.paused(ctx),
       Keys.meta(ctx),
       Keys.limiter(ctx),
-      Keys.pc(ctx),
+      Keys.prioritized(ctx),
       Keys.marker(ctx),
       Keys.events(ctx)
     ]
@@ -1274,6 +1284,7 @@ defmodule BullMQ.Scripts do
     ]
 
     case execute(conn, :move_job_from_active_to_wait, keys, args) do
+      {:ok, code} when is_integer(code) and code < 0 -> {:error, code}
       {:ok, pttl} when is_integer(pttl) -> {:ok, pttl}
       {:ok, _} -> {:ok, 0}
       error -> error
@@ -1370,7 +1381,7 @@ defmodule BullMQ.Scripts do
 
     # Pack job_ids and tokens using msgpack for the Lua script
     args = [
-      Keys.key(ctx),
+      Keys.key_prefix(ctx),
       Msgpax.pack!(tokens, iodata: false),
       Msgpax.pack!(job_ids, iodata: false),
       duration
@@ -1495,12 +1506,12 @@ defmodule BullMQ.Scripts do
       Keys.paused(ctx),
       Keys.delayed(ctx),
       Keys.prioritized(ctx),
-      Keys.pc(ctx)
+      Keys.repeat(ctx)
     ]
 
     args = [
       # ARGV[1] prefix:queueName
-      Keys.key(ctx),
+      Keys.key_prefix(ctx),
       # ARGV[2] include delayed
       if(delayed?, do: 1, else: 0)
     ]
@@ -1573,7 +1584,6 @@ defmodule BullMQ.Scripts do
           boolean(),
           integer()
         ) :: script_result()
-  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def get_jobs(
         conn,
         ctx,
@@ -1618,7 +1628,9 @@ defmodule BullMQ.Scripts do
 
     args = [job_id]
 
-    execute(conn, :get_state, keys, args)
+    script = if RedisConnection.can_lpos?(conn), do: :get_state_v2, else: :get_state
+
+    execute(conn, script, keys, args)
   end
 
   @doc """
@@ -1629,18 +1641,18 @@ defmodule BullMQ.Scripts do
     keys = [
       Keys.delayed(ctx),
       Keys.wait(ctx),
-      Keys.pc(ctx),
-      Keys.prioritized(ctx),
       Keys.paused(ctx),
-      Keys.marker(ctx),
-      Keys.events(ctx),
       Keys.meta(ctx),
-      Keys.job(ctx, job_id)
+      Keys.prioritized(ctx),
+      Keys.active(ctx),
+      Keys.pc(ctx),
+      Keys.events(ctx),
+      Keys.marker(ctx)
     ]
 
     args = [
       # ARGV[1] prefix:queueName
-      Keys.key(ctx),
+      Keys.key_prefix(ctx),
       # ARGV[2] job id
       job_id
     ]
@@ -1679,7 +1691,6 @@ defmodule BullMQ.Scripts do
           binary(),
           String.t()
         ) :: script_result()
-  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   def update_job_scheduler(
         conn,
         ctx,
@@ -1824,26 +1835,16 @@ defmodule BullMQ.Scripts do
   @doc """
   Checks if the queue is at its max limit.
   """
-  @spec maxed?(atom(), queue_context()) :: script_result()
-  def maxed?(conn, ctx) do
+  @spec is_maxed(atom(), queue_context()) :: script_result()
+  def is_maxed(conn, ctx) do
     keys = [
-      Keys.meta(ctx),
-      Keys.active(ctx)
+      Keys.limiter(ctx),
+      Keys.meta(ctx)
     ]
 
     args = []
 
     execute(conn, :is_maxed, keys, args)
-  end
-
-  @deprecated "Use maxed?/2 instead"
-  @spec is_maxed(pid(), String.t()) :: {:ok, boolean()} | {:error, term()}
-  def is_maxed(conn, ctx) do
-    case maxed?(conn, ctx) do
-      {:ok, res} when res in [1, true, "1"] -> {:ok, true}
-      {:ok, _} -> {:ok, false}
-      {:error, _} = error -> error
-    end
   end
 
   @doc """
@@ -1888,13 +1889,7 @@ defmodule BullMQ.Scripts do
       * -1: Job does not exist
       * -3: Job was not found in the expected state
   """
-  @spec reprocess_job(
-          atom(),
-          queue_context(),
-          String.t(),
-          :completed | :failed,
-          keyword()
-        ) :: script_result()
+  @spec reprocess_job(atom(), queue_context(), String.t(), atom(), keyword()) :: script_result()
   def reprocess_job(conn, ctx, job_id, state, opts \\ []) when state in [:failed, :completed] do
     state_str = to_string(state)
     lifo = Keyword.get(opts, :lifo, false)
@@ -1908,7 +1903,9 @@ defmodule BullMQ.Scripts do
       Keys.wait(ctx),
       Keys.meta(ctx),
       Keys.active(ctx),
-      Keys.marker(ctx)
+      Keys.marker(ctx),
+      Keys.prioritized(ctx),
+      Keys.pc(ctx)
     ]
 
     args = [
@@ -1955,11 +1952,11 @@ defmodule BullMQ.Scripts do
         {:ok,
          %{
            meta: %{
-             count: Utils.parse_int(count_str),
-             prev_ts: Utils.parse_int(prev_ts_str),
-             prev_count: Utils.parse_int(prev_count_str)
+             count: parse_int(count_str || "0"),
+             prev_ts: parse_int(prev_ts_str || "0"),
+             prev_count: parse_int(prev_count_str || "0")
            },
-           data: Enum.map(data || [], fn point -> Utils.parse_int(point) end),
+           data: Enum.map(data || [], fn point -> parse_int(point || "0") end),
            count: count || 0
          }}
 
@@ -1971,22 +1968,64 @@ defmodule BullMQ.Scripts do
     end
   end
 
+  defp parse_int(nil), do: 0
+  defp parse_int(val) when is_integer(val), do: val
+
+  defp parse_int(val) when is_binary(val) do
+    case Integer.parse(val) do
+      {int, _} -> int
+      :error -> 0
+    end
+  end
+
   # ---------------------------------------------------------------------------
   # Private Helpers
   # ---------------------------------------------------------------------------
 
-  defp get_job_id(job), do: Utils.get_opt(job, [:id, "id"])
-  defp get_job_name(job), do: Utils.get_opt(job, [:name, "name"], "")
-  defp get_job_timestamp(job), do: Utils.get_opt(job, [:timestamp, "timestamp"])
-  defp get_job_data(job), do: Utils.get_opt(job, [:data, "data"], %{})
-  defp get_job_delay(job), do: Utils.get_opt(job, [:delay, "delay"], 0)
-  defp get_job_priority(job), do: Utils.get_opt(job, [:priority, "priority"], 0)
+  defp get_job_id(job) when is_struct(job), do: Map.get(job, :id)
+  defp get_job_id(job) when is_map(job), do: Map.get(job, :id) || Map.get(job, "id")
+  defp get_job_id(_), do: nil
 
-  defp get_repeat_job_key(job),
-    do: Utils.get_opt(job, [:repeat_job_key, "repeatJobKey", "repeat_job_key"])
+  defp get_job_name(job) when is_struct(job), do: Map.get(job, :name) || ""
+  defp get_job_name(job) when is_map(job), do: Map.get(job, :name) || Map.get(job, "name") || ""
+  defp get_job_name(_), do: ""
+
+  defp get_job_timestamp(job) when is_struct(job), do: Map.get(job, :timestamp)
+
+  defp get_job_timestamp(job) when is_map(job),
+    do: Map.get(job, :timestamp) || Map.get(job, "timestamp")
+
+  defp get_job_timestamp(_), do: nil
+
+  defp get_job_data(job) when is_struct(job), do: Map.get(job, :data) || %{}
+  defp get_job_data(job) when is_map(job), do: Map.get(job, :data) || Map.get(job, "data") || %{}
+  defp get_job_data(_), do: %{}
+
+  defp get_job_delay(job) when is_struct(job), do: Map.get(job, :delay) || 0
+  defp get_job_delay(job) when is_map(job), do: Map.get(job, :delay) || Map.get(job, "delay") || 0
+  defp get_job_delay(_), do: 0
+
+  defp get_job_priority(job) when is_struct(job), do: Map.get(job, :priority) || 0
+
+  defp get_job_priority(job) when is_map(job),
+    do: Map.get(job, :priority) || Map.get(job, "priority") || 0
+
+  defp get_job_priority(_), do: 0
+
+  defp get_repeat_job_key(job) when is_struct(job), do: Map.get(job, :repeat_job_key)
+
+  defp get_repeat_job_key(job) when is_map(job),
+    do: Map.get(job, :repeat_job_key) || Map.get(job, "repeatJobKey")
+
+  defp get_repeat_job_key(_), do: nil
 
   defp get_deduplication_key(job, ctx) do
-    dedup_id = Utils.get_opt(job, [:deduplication_id, "deduplicationId", "deduplication_id"])
+    dedup_id =
+      cond do
+        is_struct(job) -> Map.get(job, :deduplication_id)
+        is_map(job) -> Map.get(job, :deduplication_id) || Map.get(job, "deduplicationId")
+        true -> nil
+      end
 
     if dedup_id do
       # Build deduplication key: prefix:queueName:de:deduplicationId
@@ -1997,13 +2036,35 @@ defmodule BullMQ.Scripts do
   end
 
   # Get full parent info: {parentKey, parentDepsKey, parent}
-  defp get_parent_info_full(job) when is_map(job) do
-    parent = Utils.get_opt(job, [:parent, "parent"])
+  defp get_parent_info_full(job) when is_struct(job) do
+    parent = Map.get(job, :parent)
 
     if parent do
-      parent_key = Utils.get_opt(parent, [:key, "key"]) || build_parent_key(parent)
-      parent_id = Utils.get_opt(parent, [:id, "id"], "")
-      queue_key = Utils.get_opt(parent, [:queue_key, "queueKey", "queue_key"], "")
+      parent_key = Map.get(parent, :key) || build_parent_key(parent)
+      parent_id = Map.get(parent, :id) || ""
+      queue_key = Map.get(parent, :queue_key) || ""
+      parent_deps_key = if parent_key != "", do: "#{parent_key}:dependencies", else: nil
+
+      parent_obj =
+        if parent_id != "" do
+          build_parent_obj(parent_id, queue_key, job)
+        else
+          nil
+        end
+
+      {parent_key, parent_deps_key, parent_obj}
+    else
+      {nil, nil, nil}
+    end
+  end
+
+  defp get_parent_info_full(job) when is_map(job) do
+    parent = Map.get(job, :parent) || Map.get(job, "parent")
+
+    if parent do
+      parent_key = Map.get(parent, :key) || Map.get(parent, "key") || build_parent_key(parent)
+      parent_id = Map.get(parent, :id) || Map.get(parent, "id") || ""
+      queue_key = Map.get(parent, :queue_key) || Map.get(parent, "queueKey") || ""
       parent_deps_key = if parent_key != "", do: "#{parent_key}:dependencies", else: nil
 
       parent_obj =
@@ -2032,53 +2093,45 @@ defmodule BullMQ.Scripts do
     %{"id" => parent_id, "queueKey" => queue_key}
     |> maybe_add_opt(
       "fpof",
-      Utils.get_opt(job_opts, [
-        :fail_parent_on_failure,
-        "fail_parent_on_failure",
-        "failParentOnFailure",
-        :fpof,
-        "fpof"
-      ]),
+      Map.get(job_opts, :fail_parent_on_failure) ||
+        Map.get(job_opts, "fail_parent_on_failure") ||
+        Map.get(job_opts, "failParentOnFailure") ||
+        Map.get(job_opts, :fpof) ||
+        Map.get(job_opts, "fpof"),
       nil
     )
     |> maybe_add_opt(
       "cpof",
-      Utils.get_opt(job_opts, [
-        :continue_parent_on_failure,
-        "continue_parent_on_failure",
-        "continueParentOnFailure",
-        :cpof,
-        "cpof"
-      ]),
+      Map.get(job_opts, :continue_parent_on_failure) ||
+        Map.get(job_opts, "continue_parent_on_failure") ||
+        Map.get(job_opts, "continueParentOnFailure") ||
+        Map.get(job_opts, :cpof) ||
+        Map.get(job_opts, "cpof"),
       nil
     )
     |> maybe_add_opt(
       "idof",
-      Utils.get_opt(job_opts, [
-        :ignore_dependency_on_failure,
-        "ignore_dependency_on_failure",
-        "ignoreDependencyOnFailure",
-        :idof,
-        "idof"
-      ]),
+      Map.get(job_opts, :ignore_dependency_on_failure) ||
+        Map.get(job_opts, "ignore_dependency_on_failure") ||
+        Map.get(job_opts, "ignoreDependencyOnFailure") ||
+        Map.get(job_opts, :idof) ||
+        Map.get(job_opts, "idof"),
       nil
     )
     |> maybe_add_opt(
       "rdof",
-      Utils.get_opt(job_opts, [
-        :remove_dependency_on_failure,
-        "remove_dependency_on_failure",
-        "removeDependencyOnFailure",
-        :rdof,
-        "rdof"
-      ]),
+      Map.get(job_opts, :remove_dependency_on_failure) ||
+        Map.get(job_opts, "remove_dependency_on_failure") ||
+        Map.get(job_opts, "removeDependencyOnFailure") ||
+        Map.get(job_opts, :rdof) ||
+        Map.get(job_opts, "rdof"),
       nil
     )
   end
 
   defp build_parent_key(parent) when is_map(parent) do
-    queue_key = Utils.get_opt(parent, [:queue_key, "queueKey"], "")
-    id = Utils.get_opt(parent, [:id, "id"], "")
+    queue_key = Map.get(parent, :queue_key) || Map.get(parent, "queueKey") || ""
+    id = Map.get(parent, :id) || Map.get(parent, "id") || ""
 
     if queue_key != "" and id != "" do
       "#{queue_key}:#{id}"
@@ -2090,8 +2143,9 @@ defmodule BullMQ.Scripts do
   defp build_parent_key(_), do: ""
 
   # Get job options (opts field)
-  # Get job options (opts field)
-  defp get_job_opts(job), do: Utils.get_opt(job, [:opts, "opts"], %{})
+  defp get_job_opts(job) when is_struct(job), do: Map.get(job, :opts) || %{}
+  defp get_job_opts(job) when is_map(job), do: Map.get(job, :opts) || Map.get(job, "opts") || %{}
+  defp get_job_opts(_), do: %{}
 
   # Pack job options using msgpack with BullMQ's compressed option names
   # Note: This function is kept for potential future use in add_job operations
@@ -2104,66 +2158,98 @@ defmodule BullMQ.Scripts do
     # Build options map with BullMQ's short key names
     opts =
       %{}
-      |> maybe_add_opt("del", Utils.get_opt(job_opts, [:delay, "delay"], delay), 0)
+      |> maybe_add_opt("delay", Map.get(job_opts, :delay) || Map.get(job_opts, "delay") || delay, 0)
       |> maybe_add_opt(
         "priority",
-        Utils.get_opt(job_opts, [:priority, "priority"], priority),
+        Map.get(job_opts, :priority) || Map.get(job_opts, "priority") || priority,
         0
       )
-      |> maybe_add_opt("at", Utils.get_opt(job_opts, [:attempts, "attempts"]), nil)
+      |> maybe_add_opt("at", Map.get(job_opts, :attempts) || Map.get(job_opts, "attempts"), nil)
       |> maybe_add_opt("bo", get_backoff_opts(job_opts), nil)
-      |> maybe_add_opt("lifo", Utils.get_opt(job_opts, [:lifo, "lifo"]), nil)
+      |> maybe_add_opt("lifo", Map.get(job_opts, :lifo) || Map.get(job_opts, "lifo"), nil)
       |> maybe_add_opt(
-        "ro",
-        Utils.get_opt(job_opts, [:remove_on_complete, "removeOnComplete", "remove_on_complete"]),
+        "removeOnComplete",
+        first_opt(job_opts, [:remove_on_complete, "removeOnComplete"]),
         nil
       )
       |> maybe_add_opt(
-        "rof",
-        Utils.get_opt(job_opts, [:remove_on_fail, "removeOnFail", "remove_on_fail"]),
+        "removeOnFail",
+        first_opt(job_opts, [:remove_on_fail, "removeOnFail"]),
         nil
       )
       |> maybe_add_opt(
         "fpof",
-        Utils.get_opt(job_opts, [
-          :fail_parent_on_failure,
-          "failParentOnFailure",
-          "fail_parent_on_failure"
-        ]),
+        Map.get(job_opts, :fail_parent_on_failure) || Map.get(job_opts, "failParentOnFailure"),
+        nil
+      )
+      |> maybe_add_opt(
+        "cpof",
+        Map.get(job_opts, :continue_parent_on_failure) ||
+          Map.get(job_opts, "continueParentOnFailure"),
         nil
       )
       |> maybe_add_opt(
         "idof",
-        Utils.get_opt(job_opts, [
-          :ignore_dependency_on_failure,
-          "ignoreDependencyOnFailure",
-          "ignore_dependency_on_failure"
-        ]),
+        Map.get(job_opts, :ignore_dependency_on_failure) ||
+          Map.get(job_opts, "ignoreDependencyOnFailure"),
         nil
       )
       |> maybe_add_opt(
         "rdof",
-        Utils.get_opt(job_opts, [
-          :remove_dependency_on_failure,
-          "removeDependencyOnFailure",
-          "remove_dependency_on_failure"
-        ]),
+        Map.get(job_opts, :remove_dependency_on_failure) ||
+          Map.get(job_opts, "removeDependencyOnFailure"),
         nil
       )
-      |> maybe_add_opt("kl", Utils.get_opt(job_opts, [:keep_logs, "keepLogs", "keep_logs"]), nil)
+      |> maybe_add_opt("kl", Map.get(job_opts, :keep_logs) || Map.get(job_opts, "keepLogs"), nil)
       |> maybe_add_opt("rep", get_repeat_opts(job_opts), nil)
       |> maybe_add_opt("de", get_deduplication_opts(job_opts), nil)
-      |> Map.merge(additional_opts)
+      |> Map.merge(compress_add_opts(additional_opts))
 
     Msgpax.pack!(opts, iodata: false)
+  end
+
+  # Same short names as the Node.js `optsEncodeMap`.
+  @opts_short_names %{
+    "failParentOnFailure" => "fpof",
+    "continueParentOnFailure" => "cpof",
+    "ignoreDependencyOnFailure" => "idof",
+    "removeDependencyOnFailure" => "rdof",
+    "keepLogs" => "kl"
+  }
+
+  # Turns the add options (Node.js option names, see
+  # `BullMQ.Job.encode_add_opts/1`) into the shape Node.js stores in Redis:
+  # compressible options use their short key, deduplication is already packed
+  # as `de` from the job options, and internal control flags are not stored.
+  defp compress_add_opts(additional_opts) do
+    additional_opts
+    |> Map.drop([:defer_parent_release, "deduplication"])
+    |> Map.new(fn {key, value} ->
+      key = to_string(key)
+      {Map.get(@opts_short_names, key, key), value}
+    end)
   end
 
   defp maybe_add_opt(map, _key, nil, _default), do: map
   defp maybe_add_opt(map, _key, value, default) when value == default, do: map
   defp maybe_add_opt(map, key, value, _default), do: Map.put(map, key, value)
 
+  # Returns the first non-nil value among `keys`, keeping explicit `false`.
+  defp first_opt(opts, keys) do
+    Enum.find_value(keys, fn key ->
+      case Map.get(opts, key) do
+        nil -> nil
+        value -> {:found, value}
+      end
+    end)
+    |> case do
+      {:found, value} -> value
+      nil -> nil
+    end
+  end
+
   defp get_backoff_opts(opts) do
-    backoff = Utils.get_opt(opts, [:backoff, "backoff"])
+    backoff = Map.get(opts, :backoff) || Map.get(opts, "backoff")
 
     case backoff do
       %{type: type, delay: delay} -> %{"type" => type, "delay" => delay}
@@ -2173,37 +2259,66 @@ defmodule BullMQ.Scripts do
   end
 
   defp get_repeat_opts(opts) do
-    case Utils.get_opt(opts, [:repeat, "repeat"]) do
+    repeat = Map.get(opts, :repeat) || Map.get(opts, "repeat")
+
+    case repeat do
+      nil -> nil
       r when is_map(r) -> r
       _ -> nil
     end
   end
 
-  @dedup_key_mappings [
-    {"id", [:id, "id"]},
-    {"ttl", [:ttl, "ttl"]},
-    {"extend", [:extend, "extend"]},
-    {"replace", [:replace, "replace"]},
-    {"keepLastIfActive", [:keep_last_if_active, "keepLastIfActive", "keep_last_if_active"]}
-  ]
-
   defp get_deduplication_opts(opts) do
-    opts
-    |> Utils.get_opt([:deduplication, "deduplication"])
-    |> build_dedup_map()
-  end
+    dedup = Map.get(opts, :deduplication) || Map.get(opts, "deduplication")
 
-  defp build_dedup_map(dedup) when is_map(dedup) do
-    result = Enum.reduce(@dedup_key_mappings, %{}, &extract_dedup_opt(dedup, &1, &2))
-    if map_size(result) > 0, do: result, else: nil
-  end
+    case dedup do
+      nil ->
+        nil
 
-  defp build_dedup_map(_), do: nil
+      d when is_map(d) ->
+        # Convert Elixir-style keys to the short keys expected by Lua scripts
+        result = %{}
 
-  defp extract_dedup_opt(dedup, {target_key, source_keys}, acc) do
-    case Utils.get_opt(dedup, source_keys) do
-      nil -> acc
-      val -> Map.put(acc, target_key, val)
+        result =
+          case Map.get(d, :id) || Map.get(d, "id") do
+            nil -> result
+            v -> Map.put(result, "id", v)
+          end
+
+        result =
+          case Map.get(d, :ttl) || Map.get(d, "ttl") do
+            nil -> result
+            v -> Map.put(result, "ttl", v)
+          end
+
+        result =
+          case Map.get(d, :extend) || Map.get(d, "extend") do
+            nil -> result
+            v -> Map.put(result, "extend", v)
+          end
+
+        result =
+          case Map.get(d, :replace) || Map.get(d, "replace") do
+            nil -> result
+            v -> Map.put(result, "replace", v)
+          end
+
+        result =
+          case Map.get(d, :reschedule, Map.get(d, "reschedule")) do
+            nil -> result
+            v -> Map.put(result, "reschedule", v)
+          end
+
+        result =
+          case Map.get(d, :keep_last_if_active) || Map.get(d, "keepLastIfActive") do
+            nil -> result
+            v -> Map.put(result, "keepLastIfActive", v)
+          end
+
+        if map_size(result) > 0, do: result, else: nil
+
+      _ ->
+        nil
     end
   end
 

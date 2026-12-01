@@ -17,6 +17,8 @@ blocking wait, ...) itself.
 from __future__ import annotations
 
 import asyncio
+import time
+import math
 from typing import Any, Optional, TYPE_CHECKING
 
 from bullmq.backend import Backend
@@ -24,8 +26,8 @@ from bullmq.redis_connection import RedisConnection
 from bullmq.scripts import Scripts
 from bullmq.utils import (
     is_redis_cluster,
-    get_cluster_nodes,
     get_node_client,
+    parse_json_string_values,
 )
 
 if TYPE_CHECKING:
@@ -181,15 +183,35 @@ class RedisBackend(Backend):
         return job_ids
 
     async def addFlow(self, entries: list[dict]) -> list[str]:
+        parents: dict[str, tuple[str, str]] = {}
         async with self.connection.conn.pipeline(transaction=True) as pipe:
             for entry in entries:
                 job = entry["job"]
                 scripts = getattr(getattr(job.queue, "backend", None), "scripts", self.scripts)
+                defer_parent_release = True
                 if entry.get("is_parent"):
-                    await scripts.addParentJob(job, pipe)
+                    await scripts.addParentJob(job, pipe, defer_parent_release)
                 else:
-                    await scripts.addJob(job, pipe)
+                    await scripts.addJob(job, pipe, defer_parent_release)
+
+                parent = getattr(job, "parent", None)
+                parent_key = getattr(job, "parentKey", None)
+                if parent and parent_key:
+                    parents[parent_key] = (
+                        parent.get("queueKey") or parent.get("queue_key"),
+                        parent.get("id"),
+                    )
+
+            for parent_key, (queue_key, parent_id) in parents.items():
+                await self.scripts.commands["releaseParentIfNoPendingDependencies"](
+                    keys=[parent_key, f"{parent_key}:dependencies"],
+                    args=[queue_key, parent_id, round(time.time() * 1000)],
+                    client=pipe,
+                )
+
             results = await pipe.execute()
+
+        results = results[: len(entries)]
         for index, job_id in enumerate(results):
             entries[index]["job"].id = job_id
         return results
@@ -244,6 +266,15 @@ class RedisBackend(Backend):
     async def moveToWaitingChildren(self, job_id: str, token: str, opts: dict) -> bool:
         return await self.scripts.moveToWaitingChildren(job_id, token, opts)
 
+    async def moveJobFromActiveToWait(self, job_id: str, token: str = "0") -> int:
+        return await self.scripts.moveJobFromActiveToWait(job_id, token)
+
+    async def setRateLimit(self, expire_time_ms: int) -> None:
+        # 2^53 - 1, equivalent to Number.MAX_SAFE_INTEGER on the Node side.
+        await self.connection.conn.set(
+            self.keys["limiter"], 9007199254740991, px=expire_time_ms
+        )
+
     async def retryJob(
         self, job_id: str, lifo: bool, token: str = "0", opts: dict = {}
     ) -> Any:
@@ -297,17 +328,7 @@ class RedisBackend(Backend):
     async def extendLocks(
         self, job_ids: list[str], tokens: list[str], duration: int
     ) -> list:
-        multi = self.connection.conn.pipeline()
-        for job_id, token in zip(job_ids, tokens):
-            # The registered script is async; awaiting it buffers the command
-            # onto the pipeline (it does not execute until multi.execute()).
-            await self.scripts.extendLock(job_id, token, duration, multi)
-        renew_results = await multi.execute()
-        return [
-            job_id
-            for job_id, renewed in zip(job_ids, renew_results)
-            if int(renewed) <= 0
-        ]
+        return await self.scripts.extendJobLocks(job_ids, tokens, duration)
 
     # ============================================================
     # Job mutations
@@ -382,6 +403,9 @@ class RedisBackend(Backend):
     async def getCounts(self, types: list) -> list:
         return await self.scripts.getCounts(types)
 
+    async def getMetrics(self, type: str, start: int = 0, end: int = -1) -> list:
+        return await self.scripts.getMetrics(type, start, end)
+
     async def getCountsPerPriority(self, priorities: list) -> list:
         return await self.scripts.getCountsPerPriority(priorities)
 
@@ -393,6 +417,90 @@ class RedisBackend(Backend):
     async def getProcessedChildrenValues(self, job_id: str) -> dict:
         return await self.connection.conn.hgetall(self.toKey(f"{job_id}:processed"))
 
+    async def getIgnoredChildrenFailures(self, job_id: str) -> dict:
+        return await self.connection.conn.hgetall(self.toKey(f"{job_id}:failed"))
+
+    async def getDependencies(self, job_id: str, opts: Optional[dict] = None) -> dict:
+        opts = opts or {}
+        processed_key = self.toKey(f"{job_id}:processed")
+        dependencies_key = self.toKey(f"{job_id}:dependencies")
+        ignored_key = self.toKey(f"{job_id}:failed")
+        unsuccessful_key = self.toKey(f"{job_id}:unsuccessful")
+
+        pipe = self.connection.conn.pipeline(transaction=False)
+
+        # An empty dict still requests that category (as in Node, where `{}`
+        # is truthy), so only `None`/missing means "not requested".
+        if all(opts.get(k) is None for k in ("processed", "unprocessed", "ignored", "failed")):
+            pipe.hgetall(processed_key)
+            pipe.smembers(dependencies_key)
+            pipe.hgetall(ignored_key)
+            pipe.zrange(unsuccessful_key, 0, -1)
+            processed, unprocessed, ignored, failed = await pipe.execute()
+            return {
+                "processed": parse_json_string_values(processed),
+                "unprocessed": list(unprocessed),
+                "ignored": ignored,
+                "failed": failed,
+            }
+
+        def page_opts(name: str) -> tuple[int, int]:
+            page = {"cursor": 0, "count": 20, **(opts.get(name) or {})}
+            return page["cursor"], page["count"]
+
+        order = []
+        failed_next_cursor = 0
+        if opts.get("processed") is not None:
+            order.append("processed")
+            cursor, count = page_opts("processed")
+            pipe.hscan(processed_key, cursor, count=count)
+        if opts.get("unprocessed") is not None:
+            order.append("unprocessed")
+            cursor, count = page_opts("unprocessed")
+            pipe.sscan(dependencies_key, cursor, count=count)
+        if opts.get("ignored") is not None:
+            order.append("ignored")
+            cursor, count = page_opts("ignored")
+            pipe.hscan(ignored_key, cursor, count=count)
+        if opts.get("failed") is not None:
+            order.append("failed")
+            cursor, count = page_opts("failed")
+            failed_next_cursor = cursor + count
+            pipe.zrange(unsuccessful_key, cursor, cursor + count - 1)
+
+        results = await pipe.execute()
+
+        out: dict = {}
+        for name, result in zip(order, results):
+            if name == "processed":
+                out["nextProcessedCursor"] = int(result[0])
+                out["processed"] = parse_json_string_values(result[1])
+            elif name == "unprocessed":
+                out["nextUnprocessedCursor"] = int(result[0])
+                out["unprocessed"] = list(result[1])
+            elif name == "ignored":
+                out["nextIgnoredCursor"] = int(result[0])
+                out["ignored"] = result[1]
+            elif name == "failed":
+                out["failed"] = result
+                out["nextFailedCursor"] = (
+                    failed_next_cursor if len(result) == page_opts("failed")[1] else 0
+                )
+        return out
+
+    def parseNodeKey(self, key: str) -> dict:
+        # "<prefix>:<queueName>:<id>"; the prefix may itself contain colons.
+        last_colon = key.rfind(":")
+        prev_colon = key.rfind(":", 0, last_colon) if last_colon > 0 else -1
+        if last_colon == -1 or prev_colon == -1:
+            parts = (key.split(":") + ["", "", ""])[:3]
+            return {"prefix": parts[0], "queueName": parts[1], "id": parts[2]}
+        return {
+            "prefix": key[:prev_colon],
+            "queueName": key[prev_colon + 1:last_colon],
+            "id": key[last_colon + 1:],
+        }
+
     async def isPaused(self) -> bool:
         paused_key_exists = await self.connection.conn.hexists(
             self.keys["meta"], "paused"
@@ -402,7 +510,7 @@ class RedisBackend(Backend):
     async def getClientList(self) -> list[str]:
         client = self.connection.conn
         if is_redis_cluster(client):
-            nodes = get_cluster_nodes(client)
+            nodes = await self.connection.cluster_nodes()
             return [
                 await self._client_list(get_node_client(node)) for node in nodes
             ]
@@ -542,7 +650,11 @@ def create_redis_backend(
 
     connection = RedisConnection(redis_opts, skipVersionCheck=skip_version_check)
     blocking_connection = (
-        RedisConnection(redis_opts, skipVersionCheck=skip_version_check)
+        RedisConnection(
+            redis_opts,
+            skipVersionCheck=skip_version_check,
+            blockingTimeout=max(10, math.ceil(opts.get("drainDelay", 5))),
+        )
         if with_blocking_connection
         else None
     )
