@@ -1,5 +1,10 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+from redis.asyncio.sentinel import Sentinel, SentinelConnectionPool
+
+from bullmq import RedisSentinelOptions
+from bullmq.backends.redis_backend import create_redis_backend
 
 from bullmq.redis_connection import RedisConnection
 from bullmq.utils import isRedisVersionLowerThan
@@ -181,3 +186,54 @@ class TestRedisConnectionSkipFlags(unittest.IsolatedAsyncioTestCase):
         # capabilities should still be populated based on the assumed version.
         self.assertIn("canBlockFor1Ms", conn.capabilities)
         self.assertIn("canDoubleTimeout", conn.capabilities)
+
+class TestRedisSentinelConnection(unittest.IsolatedAsyncioTestCase):
+    @patch.object(RedisConnection, "loadCommands")
+    async def test_worker_owns_separate_sentinel_clients(self, _mock_load):
+        options = RedisSentinelOptions(
+            [("localhost", 26379)],
+            "mymaster",
+            connection_kwargs={"socket_timeout": 5, "db": 2},
+            sentinel_kwargs={"socket_timeout": 1},
+        )
+        backend = create_redis_backend(
+            "sentinel-test", {"connection": options}, with_blocking_connection=True
+        )
+        command = backend.connection
+        blocking = backend.blocking_connection
+        pool = command.conn.connection_pool
+        blocking_pool = blocking.conn.connection_pool
+        try:
+            self.assertIsInstance(pool, SentinelConnectionPool)
+            self.assertIsNot(pool, blocking_pool)
+            self.assertEqual(pool.service_name, "mymaster")
+            self.assertEqual(pool.connection_kwargs["db"], 2)
+            self.assertTrue(pool.connection_kwargs["decode_responses"])
+            self.assertEqual(pool.connection_kwargs["socket_timeout"], 5)
+            self.assertGreater(blocking_pool.connection_kwargs["socket_timeout"], 10)
+            self.assertEqual(options.connection_kwargs["socket_timeout"], 5)
+        finally:
+            await backend.close()
+
+    @patch.object(RedisConnection, "loadCommands")
+    async def test_sentinel_discovery_is_closed_when_primary_close_fails(self, _mock_load):
+        connection = RedisConnection(RedisSentinelOptions([("localhost", 26379)], "mymaster"))
+        connection.conn.aclose = AsyncMock(side_effect=RuntimeError("close failed"))
+        connection._sentinel.aclose = AsyncMock()
+        with self.assertRaisesRegex(RuntimeError, "close failed"):
+            await connection.close()
+        connection._sentinel.aclose.assert_awaited_once()
+
+    @patch.object(RedisConnection, "loadCommands")
+    async def test_injected_sentinel_client_keeps_caller_managed_discovery(self, _mock_load):
+        sentinel = Sentinel([("localhost", 26379)])
+        try:
+            client = sentinel.master_for("mymaster", decode_responses=True)
+            client.aclose = AsyncMock()
+            connection = RedisConnection(client)
+            self.assertIs(connection.conn, client)
+            self.assertIsNone(connection._sentinel)
+            await connection.close()
+            client.aclose.assert_awaited_once()
+        finally:
+            await sentinel.aclose()

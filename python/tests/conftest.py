@@ -28,6 +28,7 @@ PG_SCHEMA = os.environ.get("BULLMQ_PG_SCHEMA", "bullmq")
 _REDIS_ONLY_FILES = [
     "redis_connection_test.py",
     "redis_connection_cluster_test.py",
+    "redis_sentinel_failover_test.py",
     "queue_getters_cluster_test.py",
 ]
 

@@ -1,5 +1,6 @@
 import redis.asyncio as redis
 from redis.asyncio.cluster import RedisCluster
+from redis.asyncio.sentinel import Sentinel
 from typing import Optional
 from redis.backoff import ExponentialBackoff
 from redis.asyncio.retry import Retry
@@ -10,7 +11,7 @@ from redis.exceptions import (
 )
 import warnings
 import os
-from bullmq.types.connection_options import ConnectionOptions
+from bullmq.types.connection_options import ConnectionOptions, RedisSentinelOptions
 from bullmq.utils import isRedisVersionLowerThan, is_redis_cluster, get_cluster_nodes, get_node_client
 
 basePath = os.path.dirname(os.path.realpath(__file__))
@@ -97,7 +98,19 @@ class RedisConnection:
         retry = Retry(ExponentialBackoff(cap=20, base=1), 20)
         retry_errors = [BusyLoadingError, ConnectionError, TimeoutError]
 
-        if isinstance(redisOpts, (redis.Redis, RedisCluster)):
+        self._sentinel: Optional[Sentinel] = None
+        if isinstance(redisOpts, RedisSentinelOptions):
+            self._sentinel = Sentinel(
+                redisOpts.sentinels, sentinel_kwargs=redisOpts.sentinel_kwargs.copy()
+            )
+            connection_kwargs = {
+                "retry": retry,
+                "retry_on_error": retry_errors,
+                **redisOpts.connection_kwargs,
+                "decode_responses": True,
+            }
+            self.conn = self._sentinel.master_for(redisOpts.service_name, **connection_kwargs)
+        elif isinstance(redisOpts, (redis.Redis, RedisCluster)):
             self.conn = redisOpts
         elif isinstance(redisOpts, dict):
             defaultOpts = {
@@ -167,7 +180,11 @@ class RedisConnection:
         """
         Close the connection
         """
-        return await self.conn.aclose()
+        try:
+            await self.conn.aclose()
+        finally:
+            if self._sentinel is not None:
+                await self._sentinel.aclose()
 
     async def getRedisVersion(self) -> Optional[str]:
         if self.version is not None:
