@@ -128,4 +128,20 @@ defmodule BullMQ.BackendTest do
       assert Backend.maxed?(backend) == false
     end
   end
+
+  describe "maxed callback compatibility" do
+    test "maxed?/1 and is_maxed/1 are both optional callbacks" do
+      optional = BullMQ.Backend.behaviour_info(:optional_callbacks)
+      assert {:maxed?, 1} in optional
+      assert {:is_maxed, 1} in optional
+    end
+
+    test "maxed?/1 falls back to legacy is_maxed/1" do
+      assert Backend.maxed?(%LegacyBackend{name: "legacy"}) == true
+    end
+
+    test "is_maxed/1 wraps modern maxed?/1" do
+      assert Backend.is_maxed(%ModernBackend{name: "modern"}) == {:ok, false}
+    end
+  end
 end

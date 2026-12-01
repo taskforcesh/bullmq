@@ -510,6 +510,7 @@ defmodule BullMQ.Backend do
     get_workers: 2,
     check_stalled_jobs: 2,
     has_job_lock?: 2,
+    maxed?: 1,
     is_maxed: 1,
     read_events: 3,
     publish_event: 3,
