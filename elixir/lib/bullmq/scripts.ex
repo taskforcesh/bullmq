@@ -1974,7 +1974,6 @@ defmodule BullMQ.Scripts do
     end
   end
 
-  defp parse_int(nil), do: 0
   defp parse_int(val) when is_integer(val), do: val
 
   defp parse_int(val) when is_binary(val) do
@@ -2145,8 +2144,6 @@ defmodule BullMQ.Scripts do
       ""
     end
   end
-
-  defp build_parent_key(_), do: ""
 
   # Get job options (opts field)
   defp get_job_opts(job) when is_struct(job), do: Map.get(job, :opts) || %{}

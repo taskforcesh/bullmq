@@ -254,7 +254,7 @@ defmodule BullMQ.Backends.Postgres.Migrator do
   defp split(bin, {:dollar, tag}, acc, stmts) do
     if String.starts_with?(bin, tag) do
       len = byte_size(tag)
-      <<matched::binary-size(len), rest::binary>> = bin
+      <<matched::binary-size(^len), rest::binary>> = bin
       split(rest, :normal, [acc, matched], stmts)
     else
       case bin do

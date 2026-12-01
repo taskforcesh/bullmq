@@ -1995,8 +1995,6 @@ defmodule BullMQ.Worker do
     |> Map.new()
   end
 
-  defp list_to_job_map(data), do: data
-
   defp start_job_processing(job, state) do
     worker_pid = self()
     processor = state.processor

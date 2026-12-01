@@ -70,8 +70,6 @@ defmodule BullMQ.Queue do
 
   alias BullMQ.{Backend, Job, Keys, Scripts, Types, Utils, Version}
 
-  require Logger
-
   @opts_schema NimbleOptions.new!(
                  name: [
                    type: :atom,
