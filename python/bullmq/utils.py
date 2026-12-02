@@ -1,8 +1,10 @@
 import json
-import traceback
+import logging
 from typing import Any
 
 import semver
+
+logger = logging.getLogger(__name__)
 
 
 def isRedisVersionLowerThan(current_version, minimum_version):
@@ -20,8 +22,9 @@ def extract_result(job_task, emit_callback):
     except Exception as e:
         if not str(e).startswith('Connection closed by server'):
             # lets use a simple-but-effective error handling:
-            # ignore the job
-            traceback.print_exc()
+            # ignore the job. Report through the "bullmq" logger rather than
+            # writing to stderr directly, so applications decide what is shown.
+            logger.error("Job task failed", exc_info=True)
             emit_callback("error", e)
 
 def get_parent_key(opts: dict[str, str]):
