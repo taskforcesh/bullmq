@@ -54,9 +54,21 @@ local maxEvents = getOrSetMaxEvents(metaKey)
 rcall("XADD", KEYS[10], "MAXLEN", "~", maxEvents, "*", "event", "signaled",
       "jobId", jobId, "name", name)
 
--- Only wake the job when it is delayed waiting for this very signal, so a
--- backoff, a scheduled start or a wait for another signal is never skipped.
-if rcall("HGET", jobKey, "swn") == name and rcall("ZREM", KEYS[3], jobId) == 1 then
+-- Only wake the job when its current delay is the wait for this very signal,
+-- so a backoff, a scheduled start or a wait for another signal is never
+-- skipped. The wait fields outlive the wait (the deadline is kept across
+-- reruns), so also check that the job has not run since it went to sleep
+-- (same attempts started) and that it is still due at the wait deadline.
+local function isWaitingForThisSignal()
+  local wait = rcall("HMGET", jobKey, "swn", "swd", "swa", "ats")
+  if wait[1] ~= name or not wait[3] or wait[3] ~= (wait[4] or "0") then
+    return false
+  end
+  local score = tonumber(rcall("ZSCORE", KEYS[3], jobId))
+  return score ~= nil and math.floor(score / 0x1000) == tonumber(wait[2])
+end
+
+if isWaitingForThisSignal() and rcall("ZREM", KEYS[3], jobId) == 1 then
   local priority = tonumber(rcall("HGET", jobKey, "priority")) or 0
   local markerKey = KEYS[11]
   local isPausedOrMaxed = isQueuePausedOrMaxed(metaKey, KEYS[8])

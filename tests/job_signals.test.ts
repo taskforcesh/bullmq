@@ -299,6 +299,116 @@ describe('Job signals', () => {
     expect(runs).toBe(2);
   });
 
+  it('keeps the deadline of a second wait when an earlier signal is returned again', async () => {
+    let runs = 0;
+    let secondWaitAt = 0;
+    const worker = newWorker(async (job, token) => {
+      runs++;
+      await job.waitForSignal('first', token!, { timeout: 60_000 });
+      try {
+        if (!secondWaitAt) {
+          secondWaitAt = Date.now();
+        }
+        await job.waitForSignal('second', token!, { timeout: 1000 });
+        return 'approved';
+      } catch (err) {
+        if (err instanceof SignalTimeoutError) {
+          return 'timeout';
+        }
+        throw err;
+      }
+    });
+    const completed = new Promise<number>((resolve, reject) => {
+      worker.on('completed', (_job, result) =>
+        resolve(result === 'timeout' ? Date.now() : -1),
+      );
+      worker.on('failed', (_job, err) => reject(err));
+    });
+
+    const job = await queue.add('report', {});
+    await waitFor(async () => (await queue.getJobState(job.id!)) === 'delayed');
+    expect(await queue.signal(job.id!, 'first', true)).toBe('woken');
+    await waitFor(async () => runs >= 2);
+    await waitFor(async () => (await queue.getJobState(job.id!)) === 'delayed');
+
+    // Run again early: returning 'first' again must not reset the deadline of
+    // the wait for 'second'.
+    await delay(500);
+    await (await queue.getJob(job.id!))!.promote();
+
+    const finishedAt = await completed;
+    expect(finishedAt).toBeGreaterThan(0);
+    expect(finishedAt - secondWaitAt).toBeLessThan(1400);
+  });
+
+  it('does not skip a retry backoff after a signal wait', async () => {
+    let runs = 0;
+    newWorker(async (job, token) => {
+      runs++;
+      if (runs === 2) {
+        throw new Error('fails before waiting again');
+      }
+      return job.waitForSignal('approval', token!, { timeout: 60_000 });
+    });
+
+    const job = await queue.add(
+      'report',
+      {},
+      { attempts: 2, backoff: { type: 'fixed', delay: 60_000 } },
+    );
+    await waitFor(async () => (await queue.getJobState(job.id!)) === 'delayed');
+
+    await (await queue.getJob(job.id!))!.promote();
+    await waitFor(async () => runs >= 2);
+    await waitFor(async () => (await queue.getJobState(job.id!)) === 'delayed');
+
+    // The job is now in its retry backoff, not waiting for the signal.
+    expect(await queue.signal(job.id!, 'approval', true)).toBe('stored');
+    await delay(200);
+    expect(await queue.getJobState(job.id!)).toBe('delayed');
+    expect(runs).toBe(2);
+  });
+
+  it('does not let a stale processor end the wait of the current one', async () => {
+    let release: () => void;
+    const gate = new Promise<void>(resolve => (release = resolve));
+    let runs = 0;
+    const worker = newWorker(async (job, token) => {
+      runs++;
+      if (runs === 2) {
+        await gate;
+      }
+      try {
+        await job.waitForSignal('approval', token!, { timeout: 300 });
+        return 'approved';
+      } catch (err) {
+        if (err instanceof SignalTimeoutError) {
+          return 'timeout';
+        }
+        throw err;
+      }
+    });
+    const completed = new Promise((resolve, reject) => {
+      worker.on('completed', (_job, result) => resolve(result));
+      worker.on('failed', (_job, err) => reject(err));
+    });
+
+    const job = await queue.add('report', {});
+    await waitFor(async () => runs >= 2);
+    await waitFor(async () => (await queue.getJobState(job.id!)) === 'active');
+
+    // The deadline has passed, but a wait with someone else's token must be
+    // rejected without touching the wait.
+    const active = (await queue.getJob(job.id!))!;
+    await expect(
+      active.waitForSignal('approval', 'stale-token', { timeout: 300 }),
+    ).rejects.toThrow(/Lock mismatch/);
+
+    release!();
+    expect(await completed).toBe('timeout');
+    expect(runs).toBe(2);
+  });
+
   it('rejects signals for missing and finished jobs', async () => {
     await expect(queue.signal('nope', 'approval', 1)).rejects.toThrow(
       /Missing key for job nope/,

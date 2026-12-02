@@ -21,12 +21,16 @@ CREATE TABLE job_signal (
     REFERENCES job (queue, id) ON DELETE CASCADE
 );
 
--- The signal a delayed job is waiting for, and the deadline of the wait.
+-- The signal a job is waiting for, and the deadline of the wait. The row is
+-- kept across reruns so the deadline is not reset; attempts_started records
+-- the run that went to sleep, so a later, unrelated delay (e.g. a retry
+-- backoff) is not mistaken for this wait.
 CREATE TABLE job_signal_wait (
-  queue       text   NOT NULL,
-  job_id      text   NOT NULL,
-  name        text   NOT NULL,
-  deadline_ms bigint NOT NULL,
+  queue            text    NOT NULL,
+  job_id           text    NOT NULL,
+  name             text    NOT NULL,
+  deadline_ms      bigint  NOT NULL,
+  attempts_started integer NOT NULL,
   PRIMARY KEY (queue, job_id),
   FOREIGN KEY (queue, job_id)
     REFERENCES job (queue, id) ON DELETE CASCADE
@@ -41,9 +45,12 @@ LANGUAGE plpgsql
 SET search_path FROM CURRENT
 AS $$
 DECLARE
-  v_state job_state;
+  v_state      job_state;
+  v_started    integer;
+  v_process_at bigint;
 BEGIN
-  SELECT j.state INTO v_state
+  SELECT j.state, j.attempts_started, j.process_at_ms
+    INTO v_state, v_started, v_process_at
     FROM job j WHERE j.queue = p_queue AND j.id = p_id
     FOR UPDATE;
   IF NOT FOUND THEN
@@ -61,11 +68,15 @@ BEGIN
   PERFORM publish_event(p_queue, 'signaled',
     jsonb_build_object('jobId', p_id, 'name', p_name));
 
-  -- Only wake the job when it is delayed waiting for this very signal, so a
-  -- backoff, a scheduled start or a wait for another signal is never skipped.
+  -- Only wake the job when its current delay is the wait for this very
+  -- signal, so a backoff, a scheduled start or a wait for another signal is
+  -- never skipped: the job must not have run since it went to sleep, and must
+  -- still be due at the wait deadline.
   IF v_state = 'delayed' AND EXISTS (
     SELECT 1 FROM job_signal_wait w
      WHERE w.queue = p_queue AND w.job_id = p_id AND w.name = p_name
+       AND w.attempts_started = v_started
+       AND w.deadline_ms = v_process_at
   ) THEN
     PERFORM promote(p_queue, p_id);
     RETURN 1;
@@ -92,8 +103,10 @@ DECLARE
   v_data      jsonb;
   v_wait_name text;
   v_deadline  bigint;
+  v_started   integer;
 BEGIN
-  SELECT j.state, j.lock_token INTO v_state, v_lock
+  SELECT j.state, j.lock_token, j.attempts_started
+    INTO v_state, v_lock, v_started
     FROM job j WHERE j.queue = p_queue AND j.id = p_id
     FOR UPDATE;
   IF NOT FOUND THEN
@@ -101,11 +114,31 @@ BEGIN
     RETURN;
   END IF;
 
+  -- Check state and lock before reading or clearing the wait, so a stale
+  -- processor can't erase the wait of the processor that now owns the job.
+  IF v_state <> 'active' THEN
+    RETURN QUERY SELECT -3, NULL::jsonb;
+    RETURN;
+  END IF;
+  IF p_token <> '0' THEN
+    IF v_lock IS NULL THEN
+      RETURN QUERY SELECT -2, NULL::jsonb;
+      RETURN;
+    END IF;
+    IF v_lock <> p_token THEN
+      RETURN QUERY SELECT -6, NULL::jsonb;
+      RETURN;
+    END IF;
+  END IF;
+
   SELECT s.data INTO v_data
     FROM job_signal s
    WHERE s.queue = p_queue AND s.job_id = p_id AND s.name = p_name;
   IF FOUND THEN
-    DELETE FROM job_signal_wait w WHERE w.queue = p_queue AND w.job_id = p_id;
+    -- Only end the wait for this signal; a pending wait for another signal
+    -- keeps its deadline.
+    DELETE FROM job_signal_wait w
+     WHERE w.queue = p_queue AND w.job_id = p_id AND w.name = p_name;
     RETURN QUERY SELECT 1, v_data;
     RETURN;
   END IF;
@@ -124,28 +157,14 @@ BEGIN
     v_deadline := p_now + p_timeout;
   END IF;
 
-  IF v_state <> 'active' THEN
-    RETURN QUERY SELECT -3, NULL::jsonb;
-    RETURN;
-  END IF;
-  IF p_token <> '0' THEN
-    IF v_lock IS NULL THEN
-      RETURN QUERY SELECT -2, NULL::jsonb;
-      RETURN;
-    END IF;
-    IF v_lock <> p_token THEN
-      RETURN QUERY SELECT -6, NULL::jsonb;
-      RETURN;
-    END IF;
-  END IF;
-
   PERFORM move_to_delayed(p_queue, p_id, p_token, v_deadline,
     v_deadline - p_now, true, NULL, NULL);
 
-  INSERT INTO job_signal_wait (queue, job_id, name, deadline_ms)
-  VALUES (p_queue, p_id, p_name, v_deadline)
+  INSERT INTO job_signal_wait (queue, job_id, name, deadline_ms, attempts_started)
+  VALUES (p_queue, p_id, p_name, v_deadline, v_started)
   ON CONFLICT (queue, job_id)
-  DO UPDATE SET name = EXCLUDED.name, deadline_ms = EXCLUDED.deadline_ms;
+  DO UPDATE SET name = EXCLUDED.name, deadline_ms = EXCLUDED.deadline_ms,
+                attempts_started = EXCLUDED.attempts_started;
 
   RETURN QUERY SELECT 0, NULL::jsonb;
 END;

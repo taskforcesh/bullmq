@@ -53,21 +53,42 @@ if rcall("EXISTS", jobKey) ~= 1 then
   return {-1}
 end
 
+-- Check the lock before reading or clearing the wait fields, so a stale
+-- processor can't erase the wait of the processor that now owns the job. The
+-- lock is only released below, when the job actually goes to sleep.
+local token = ARGV[3]
+if token ~= "0" then
+  local lockToken = rcall("GET", jobKey .. ':lock')
+  if lockToken ~= token then
+    if lockToken then
+      return {-6}
+    end
+    return {-2}
+  end
+end
+
+local waitFields = rcall("HMGET", jobKey, "swn", "swd", "ats")
+local waitName = waitFields[1]
+
 local data = rcall("HGET", KEYS[12], name)
 if data then
-  rcall("HDEL", jobKey, "swn", "swd")
+  -- Only end the wait for this signal; a pending wait for another signal
+  -- keeps its deadline.
+  if waitName == name then
+    rcall("HDEL", jobKey, "swn", "swd", "swa")
+  end
   return {1, data}
 end
 
 -- Keep the original deadline when the job runs again while waiting for the
 -- same signal, so the timeout is not reset by every rerun.
 local deadline
-if rcall("HGET", jobKey, "swn") == name then
-  deadline = tonumber(rcall("HGET", jobKey, "swd"))
+if waitName == name then
+  deadline = tonumber(waitFields[2])
 end
 if deadline then
   if now >= deadline then
-    rcall("HDEL", jobKey, "swn", "swd")
+    rcall("HDEL", jobKey, "swn", "swd", "swa")
     return {2}
   end
 else
@@ -87,7 +108,10 @@ local delayedKey = KEYS[4]
 local delay = deadline - now
 local score, delayedTimestamp = getDelayedScore(delayedKey, now, delay)
 
-rcall("HSET", jobKey, "delay", delay, "swn", name, "swd", deadline)
+-- swa records the run that started this wait (attempts started), so
+-- signalJob can tell this delay apart from a later, unrelated one.
+rcall("HSET", jobKey, "delay", delay, "swn", name, "swd", deadline,
+      "swa", waitFields[3] or 0)
 rcall("ZADD", delayedKey, score, jobId)
 
 local maxEvents = getOrSetMaxEvents(KEYS[7])
