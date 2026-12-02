@@ -97,7 +97,7 @@ jobs:
         run: |
           docker run -d --name redis-cluster --network host redis:8-alpine sh -c '
             for port in 7000 7001 7002; do
-              redis-server --port $port --cluster-enabled yes --cluster-config-file nodes-$port.conf --daemonize yes
+              redis-server --port $port --cluster-enabled yes --cluster-config-file nodes-$port.conf --cluster-bus-port-protected-mode no --daemonize yes
             done
             sleep 1
             redis-cli --cluster create 127.0.0.1:7000 127.0.0.1:7001 127.0.0.1:7002 --cluster-replicas 0 --cluster-yes
