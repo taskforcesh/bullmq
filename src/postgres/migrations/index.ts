@@ -121,6 +121,14 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 15,
+    name: '0015_change_delay_event',
+    // Function-body change only (CREATE OR REPLACE, identical signature): the
+    // function additionally publishes the 'delayed' event.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0015_change_delay_event.sql'),
+  },
 ];
 
 /**
