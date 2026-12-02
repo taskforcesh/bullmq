@@ -2897,10 +2897,12 @@ defmodule BullMQ.Worker do
              ) do
           {:ok, nil} ->
             # This can happen if: scheduler doesn't exist in Redis, job.id doesn't match
-            # the expected format, or next job already exists (duplicate)
+            # the expected format, next job already exists (duplicate), or the next
+            # iteration would be due after the scheduler's end date
             Logger.warning(
               "[BullMQ.Worker] Failed to schedule next iteration for scheduler '#{scheduler_id}': " <>
-                "scheduler may not exist or job ID mismatch (job.id=#{job.id})"
+                "scheduler may not exist or job ID mismatch, " <>
+                "or the end date was reached (job.id=#{job.id})"
             )
 
           {:ok, _next_job_id} ->

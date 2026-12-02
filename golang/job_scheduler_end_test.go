@@ -10,8 +10,8 @@ import (
 )
 
 // An Every scheduler produces no job due after its EndDate: the shared
-// commands only compare EndDate with the current time (as Node.js does,
-// taskforcesh/bullmq#5190), so the worker checks the next due time.
+// commands refuse a next job due after it (taskforcesh/bullmq#5190), and the
+// worker also checks the next due time as a belt-and-braces guard.
 func TestJobSchedulerEveryStopsAtTheEndDate(t *testing.T) {
 	forEachBackend(t, testJobSchedulerEveryStopsAtTheEndDate)
 }
