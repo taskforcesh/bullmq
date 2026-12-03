@@ -1,3 +1,10 @@
+## [6.7.12](https://github.com/taskforcesh/bullmq/compare/v6.7.11...v6.7.12) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update security patches [security] ([#5200](https://github.com/taskforcesh/bullmq/issues/5200)) ([9640692](https://github.com/taskforcesh/bullmq/commit/9640692f4ac5ed805a6a31f297c19ac524ecdb1b))
+
 ## [6.7.10](https://github.com/taskforcesh/bullmq/compare/v6.7.9...v6.7.10) (2026-11-24)
 
 
