@@ -119,7 +119,7 @@ export class Job<
   attemptsStarted = 0;
 
   /**
-   * Number of attempts after the job has failed.
+   * Number of attempts that have finished, whether the job completed or failed.
    * @defaultValue 0
    */
   attemptsMade = 0;
