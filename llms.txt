@@ -136,6 +136,7 @@ This is the index of the BullMQ documentation. Every page is also available as M
   - [Sandboxes for groups](https://docs.bullmq.io/bullmq-pro/groups/sandboxes-for-groups.md)
 - [Telemetry](https://docs.bullmq.io/bullmq-pro/telemetry.md)
 - [Batches](https://docs.bullmq.io/bullmq-pro/batches.md): Processing jobs in batches
+- [Concurrency pool](https://docs.bullmq.io/bullmq-pro/concurrency-pool.md): Share one concurrency limit between several workers in the same process
 - [NestJs](https://docs.bullmq.io/bullmq-pro/nestjs.md): How to use BullMQ Pro in a NestJS application with the @taskforcesh/nestjs-bullmq-pro module: register queues, write processors (workers), add jobs from your services and listen to queue events.
   - [Producers](https://docs.bullmq.io/bullmq-pro/nestjs/producers.md)
   - [Queue Events Listeners](https://docs.bullmq.io/bullmq-pro/nestjs/queue-events-listeners.md)
