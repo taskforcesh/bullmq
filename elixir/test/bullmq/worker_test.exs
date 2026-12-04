@@ -67,6 +67,67 @@ defmodule BullMQ.WorkerTest do
     end
   end
 
+  describe "keep_jobs_opt/3" do
+    test "preserves explicit false from job opts (string key)" do
+      job = %BullMQ.Job{
+        id: "1",
+        name: "test",
+        data: %{},
+        queue_name: "q",
+        opts: %{"removeOnComplete" => false}
+      }
+
+      assert Worker.keep_jobs_opt(job, :remove_on_complete, nil) == false
+    end
+
+    test "preserves explicit false from job opts (atom key)" do
+      job = %BullMQ.Job{
+        id: "1",
+        name: "test",
+        data: %{},
+        queue_name: "q",
+        opts: [remove_on_fail: false]
+      }
+
+      assert Worker.keep_jobs_opt(job, :remove_on_fail, %{"count" => 3}) == false
+    end
+
+    test "preserves explicit false at worker level" do
+      job = %BullMQ.Job{id: "1", name: "test", data: %{}, queue_name: "q", opts: %{}}
+
+      assert Worker.keep_jobs_opt(job, :remove_on_complete, false) == false
+    end
+
+    test "defaults to keep-forever when job and worker unset" do
+      job = %BullMQ.Job{id: "1", name: "test", data: %{}, queue_name: "q", opts: %{}}
+
+      assert Worker.keep_jobs_opt(job, :remove_on_complete, nil) == %{"count" => -1}
+    end
+
+    test "worker value used when job unset" do
+      job = %BullMQ.Job{id: "1", name: "test", data: %{}, queue_name: "q", opts: %{}}
+
+      assert Worker.keep_jobs_opt(job, :remove_on_fail, %{"count" => 5}) == %{"count" => 5}
+    end
+  end
+
+  describe "build_scheduler_job_opts/2" do
+    test "preserves explicit false removal settings" do
+      job = %BullMQ.Job{
+        id: "1",
+        name: "test",
+        data: %{},
+        queue_name: "q",
+        opts: %{"removeOnComplete" => false, "removeOnFail" => false}
+      }
+
+      opts = Worker.build_scheduler_job_opts(job, 1)
+
+      assert opts["removeOnComplete"] == false
+      assert opts["removeOnFail"] == false
+    end
+  end
+
   describe "Worker struct defaults" do
     test "has correct default values" do
       worker = %Worker{}
