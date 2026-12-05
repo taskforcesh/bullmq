@@ -10,6 +10,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import {
@@ -22,7 +23,7 @@ import {
   Worker,
 } from '../src/classes';
 import sandbox from '../src/classes/sandbox';
-import { ParentCommand } from '../src/enums';
+import { ChildCommand, ParentCommand } from '../src/enums';
 
 import {
   delay,
@@ -2133,6 +2134,81 @@ function sandboxProcessTests(
 
       const jobResult = await job.waitUntilFinished(queueEvents);
       expect(jobResult).toBe(42);
+    });
+
+    it('should kill initializing children and leave no orphans on worker force close', async () => {
+      const processFile =
+        __dirname + '/fixtures/fixture_processor_slow_init.js';
+      const worker = new Worker(queueName, processFile, {
+        autorun: false,
+        connection,
+        prefix,
+        concurrency: 2,
+        useWorkerThreads,
+      });
+      worker.on('error', () => {});
+
+      const origSend = Child.prototype.send;
+      const initializingChildren: Child[] = [];
+      let resolveBothStarted!: () => void;
+      const bothStarted = new Promise<void>(resolve => {
+        resolveBothStarted = resolve;
+      });
+
+      const sendSpy = vi
+        .spyOn(Child.prototype, 'send')
+        .mockImplementation(function (this: Child, msg: any) {
+          if (msg?.cmd === ChildCommand.Init) {
+            initializingChildren.push(this);
+            if (initializingChildren.length === 2) {
+              resolveBothStarted();
+            }
+          }
+          return origSend.call(this, msg);
+        });
+
+      try {
+        for (let i = 0; i < 4; i++) {
+          await queue.add('job', { i });
+        }
+
+        worker.run();
+
+        await bothStarted;
+        await delay(100);
+
+        expect(worker['childPool']['initializing'].size).toBe(2);
+        expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
+
+        const pids = initializingChildren
+          .map(c => c.childProcess?.pid)
+          .filter((pid): pid is number => typeof pid === 'number');
+
+        await worker.close(true);
+
+        // Wait past the 1000ms module-load window to verify no delayed completion
+        // registers an orphaned child back into the pool.
+        await delay(1050);
+
+        expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
+        expect(worker['childPool'].getAllFree()).toHaveLength(0);
+        expect(worker['childPool']['initializing'].size).toBe(0);
+
+        for (const child of initializingChildren) {
+          expect(child.killed).toBe(true);
+          expect(child.hasProcessExited()).toBe(true);
+        }
+
+        if (!useWorkerThreads) {
+          expect(pids).toHaveLength(2);
+          for (const pid of pids) {
+            expect(() => process.kill(pid, 0)).toThrow();
+          }
+        }
+      } finally {
+        sendSpy.mockRestore();
+        await worker.close(true);
+      }
     });
 
     describe('when cancelling a sandboxed job', () => {
