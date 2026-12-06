@@ -1254,11 +1254,21 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const dueLast = await backend.addJob(makeJob({ delay: 60 }), '');
-      const dueFirst = await backend.addJob(makeJob({ delay: 20 }), '');
+      // One timestamp for both, so a slow add can't change which is due first.
+      const timestamp = Date.now();
+      const dueLast = await backend.addJob(
+        makeJob({ delay: 60, timestamp }),
+        '',
+      );
+      const dueFirst = await backend.addJob(
+        makeJob({ delay: 20, timestamp }),
+        '',
+      );
       const waiting = await backend.addJob(makeJob(), '');
 
-      await new Promise(r => setTimeout(r, 100));
+      await new Promise(r =>
+        setTimeout(r, Math.max(0, timestamp + 100 - Date.now())),
+      );
 
       const claimed: string[] = [];
       for (let i = 0; i < 3; i++) {
@@ -1266,6 +1276,39 @@ describe('PostgreSQL backend operations', () => {
         claimed.push(id as string);
       }
       expect(claimed).toEqual([waiting, dueFirst, dueLast]);
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it('promoteJobs queues delayed jobs in due order and emits waiting', async () => {
+    const queue = `ops-${randomUUID()}`;
+    const backend = createPostgresBackend(queue, {
+      connection: { connectionString: url, schema, migrate: true },
+    });
+    try {
+      await backend.waitUntilReady();
+      const token = randomUUID();
+      const dueLast = await backend.addJob(makeJob({ delay: 20000 }), '');
+      const dueFirst = await backend.addJob(makeJob({ delay: 10000 }), '');
+      const waiting = await backend.addJob(makeJob(), '');
+
+      expect(await backend.promoteJobs()).toBe(2);
+
+      const claimed: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const [, id] = await backend.moveToActive(token);
+        claimed.push(id as string);
+      }
+      expect(claimed).toEqual([waiting, dueFirst, dueLast]);
+
+      const { rows } = await pool.query<{ job_id: string }>(
+        `SELECT data->>'jobId' AS job_id FROM "${schema}".event
+          WHERE queue = $1 AND event = 'waiting' AND data->>'prev' = 'delayed'
+          ORDER BY id`,
+        [queue],
+      );
+      expect(rows.map(r => r.job_id)).toEqual([dueFirst, dueLast]);
     } finally {
       await backend.close();
     }

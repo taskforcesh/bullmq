@@ -8,8 +8,14 @@
 -- ahead of the whole backlog, and due jobs ran in insertion order.
 --
 -- Promotion now assigns each due job a new seq in (process_at_ms, seq)
--- order, as promote() and promote_jobs() already do. Every other step of
--- move_to_active is unchanged from 0002.
+-- order, as promote() already does. Every other step of move_to_active is
+-- unchanged from 0002.
+--
+-- promote_jobs (Queue.promoteJobs) had the same problem in a different form:
+-- it took nextval inside a single UPDATE, which hands out values in scan
+-- order instead of due order, and it published no events. Redis
+-- moveJobsToWait LPUSHes the jobs in due order and emits 'waiting' with
+-- prev 'delayed' for each one, so promote_jobs now does the same.
 CREATE OR REPLACE FUNCTION move_to_active(
   p_queue            text,
   p_token            text,
@@ -112,5 +118,37 @@ BEGIN
     jsonb_build_object('jobId', v_id, 'prev', 'waiting'));
 
   RETURN NEXT v_job;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION promote_jobs(p_queue text, p_count integer)
+RETURNS integer
+LANGUAGE plpgsql
+SET search_path FROM CURRENT
+AS $$
+DECLARE
+  v_id    text;
+  v_moved integer := 0;
+BEGIN
+  FOR v_id IN
+    SELECT id
+      FROM job
+     WHERE queue = p_queue AND state = 'delayed'
+     ORDER BY process_at_ms, seq
+     LIMIT p_count
+       FOR UPDATE
+  LOOP
+    UPDATE job
+       SET state = 'waiting', process_at_ms = NULL, seq = nextval('job_seq')
+     WHERE queue = p_queue AND id = v_id;
+    PERFORM publish_event(p_queue, 'waiting',
+      jsonb_build_object('jobId', v_id, 'prev', 'delayed'));
+    v_moved := v_moved + 1;
+  END LOOP;
+
+  IF v_moved > 0 THEN
+    PERFORM pg_notify('bullmq_jobs', p_queue);
+  END IF;
+  RETURN v_moved;
 END;
 $$;
