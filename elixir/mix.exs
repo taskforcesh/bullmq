@@ -68,10 +68,10 @@ defmodule BullMQ.MixProject do
       {:redix, "== 1.10.0"},
 
       # PostgreSQL client (optional backend)
-      {:postgrex, "== 0.22.4", optional: true},
+      {:postgrex, "== 0.23.0", optional: true},
 
       # Connection pooling
-      {:nimble_pool, "== 1.1.0"},
+      {:nimble_pool, "== 1.2.0"},
 
       # Configuration validation
       {:nimble_options, "== 1.2.0"},
@@ -89,10 +89,10 @@ defmodule BullMQ.MixProject do
       {:elixir_uuid, "== 1.2.1"},
 
       # Telemetry for instrumentation
-      {:telemetry, "== 1.4.2"},
+      {:telemetry, "== 1.4.3"},
 
       # OpenTelemetry for distributed tracing (optional)
-      {:opentelemetry_api, "== 1.5.0", optional: true},
+      {:opentelemetry_api, "== 1.5.1", optional: true},
 
       # Development and test dependencies
       {:dialyxir, "== 1.4.9", only: [:dev, :test], runtime: false},
