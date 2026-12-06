@@ -135,18 +135,21 @@ defmodule BullMQ.Backends.Postgres.Migrator do
           )
         end
 
-        if current < @latest_schema_version do
-          Enum.each(@migrations, fn {version, file, min_client_version} ->
-            if version > current,
-              do: apply_migration(conn, version, file, min_client_version)
-          end)
-        end
+        maybe_apply_migrations(conn, current)
 
         max(current, @latest_schema_version)
       end,
       timeout: :timer.seconds(60)
     )
   end
+
+  defp maybe_apply_migrations(conn, current) when current < @latest_schema_version do
+    Enum.each(@migrations, fn {version, file, min_client_version} ->
+      if version > current, do: apply_migration(conn, version, file, min_client_version)
+    end)
+  end
+
+  defp maybe_apply_migrations(_conn, _current), do: :ok
 
   defp ensure_ledger_table(conn) do
     Postgrex.query!(
@@ -251,7 +254,7 @@ defmodule BullMQ.Backends.Postgres.Migrator do
   defp split(bin, {:dollar, tag}, acc, stmts) do
     if String.starts_with?(bin, tag) do
       len = byte_size(tag)
-      <<matched::binary-size(len), rest::binary>> = bin
+      <<matched::binary-size(^len), rest::binary>> = bin
       split(rest, :normal, [acc, matched], stmts)
     else
       case bin do
