@@ -232,6 +232,37 @@ describe('PostgreSQL Worker (end-to-end)', () => {
     await queue.close();
   });
 
+  it('emits a delayed event with the new timestamp on job.changeDelay', async () => {
+    const qname = `wq-${randomUUID()}`;
+    const queue = new Queue(qname, { connection: {} });
+    const queueEvents = new QueueEvents(qname, { connection: {} });
+    await queueEvents.waitUntilReady();
+
+    const received: { jobId: string; delay: number }[] = [];
+    queueEvents.on('delayed', ({ jobId, delay }) => {
+      received.push({ jobId, delay });
+    });
+
+    const job = await queue.add('later', {}, { delay: 60_000 });
+    // Adding a delayed job announces itself too; wait for it so the event
+    // asserted below can only come from changeDelay.
+    await vi.waitFor(() => expect(received).toHaveLength(1));
+
+    const before = Date.now();
+    await job.changeDelay(5_000);
+    const after = Date.now();
+
+    await vi.waitFor(() => expect(received).toHaveLength(2));
+    // Like Redis, the payload carries the absolute timestamp the job is now
+    // scheduled for, not the relative delay.
+    expect(received[1].jobId).toBe(job.id);
+    expect(received[1].delay).toBeGreaterThanOrEqual(before + 5_000);
+    expect(received[1].delay).toBeLessThanOrEqual(after + 5_000);
+
+    await queueEvents.close();
+    await queue.close();
+  });
+
   it('does not spin while the queue is at its global concurrency limit', async () => {
     const qname = `wq-${randomUUID()}`;
     const queue = new Queue(qname, { connection: {} });
