@@ -1249,6 +1249,28 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  it('queues promoted delayed jobs behind waiting jobs, in due order', async () => {
+    const backend = newBackend();
+    try {
+      await backend.waitUntilReady();
+      const token = randomUUID();
+      const dueLast = await backend.addJob(makeJob({ delay: 60 }), '');
+      const dueFirst = await backend.addJob(makeJob({ delay: 20 }), '');
+      const waiting = await backend.addJob(makeJob(), '');
+
+      await new Promise(r => setTimeout(r, 100));
+
+      const claimed: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const [, id] = await backend.moveToActive(token);
+        claimed.push(id as string);
+      }
+      expect(claimed).toEqual([waiting, dueFirst, dueLast]);
+    } finally {
+      await backend.close();
+    }
+  });
+
   describe('deduplication reschedule', () => {
     it.each([false, true])(
       'preserves payload and updates the due time (extend=%s)',
