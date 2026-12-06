@@ -1,3 +1,10 @@
+## [6.7.13](https://github.com/taskforcesh/bullmq/compare/v6.7.12...v6.7.13) (2026-12-06)
+
+
+### Bug Fixes
+
+* **deps:** update rust crate croner to v5.0.1 [security] ([#5267](https://github.com/taskforcesh/bullmq/issues/5267)) ([ad55224](https://github.com/taskforcesh/bullmq/commit/ad5522439afcad33c901ac4ab2401ee61a8f7b62))
+
 ## [6.7.11](https://github.com/taskforcesh/bullmq/compare/v6.7.10...v6.7.11) (2026-12-02)
 
 
