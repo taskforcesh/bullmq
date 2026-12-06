@@ -22,6 +22,7 @@ import {
   QueueBase,
   FlowProducer,
   RedisConnection,
+  RedisQueueBackend,
 } from '../src/classes';
 import { randomUUID, removeAllQueueData } from '../src/utils';
 
@@ -536,6 +537,249 @@ describe('RedisConnection', () => {
         expect(client.connect.calledOnce).toBe(true);
       },
     );
+
+    // Regression tests for https://github.com/taskforcesh/bullmq/issues/5241.
+    // ioredis Cluster sets status 'close' and emits 'close' on the next tick.
+    // When no handler moves it on, it stays parked in 'close' and never emits
+    // 'ready' or 'end'.
+    describe('on a cluster client', () => {
+      function createClusterClient(status: string) {
+        const client = createClient(status);
+        client.isCluster = true;
+        client.disconnect = sinon.stub();
+        client.duplicate = sinon.stub();
+        const statusesOnConnect: string[] = [];
+        client.connect.callsFake(async () => {
+          statusesOnConnect.push(client.status);
+          client.status = 'ready';
+        });
+        return { client, statusesOnConnect };
+      }
+
+      function park(client: any) {
+        client.status = 'close';
+        process.nextTick(() => client.emit('close'));
+      }
+
+      it('connects a client left in status close', async () => {
+        const { client, statusesOnConnect } = createClusterClient('close');
+        const connection = createConnection(client);
+
+        await connection.reconnect();
+
+        expect(statusesOnConnect).toEqual(['close']);
+      });
+
+      it('connects a client parked in status close during the wait', async () => {
+        const { client, statusesOnConnect } = createClusterClient('connecting');
+        const connection = createConnection(client);
+
+        const reconnecting = connection.reconnect();
+        await new Promise(resolve => setImmediate(resolve));
+        park(client);
+        await reconnecting;
+
+        expect(statusesOnConnect).toEqual(['close']);
+      });
+
+      it('lets a pending close handler end the client before connecting', async () => {
+        const { client, statusesOnConnect } = createClusterClient('ready');
+        client.status = 'close';
+        process.nextTick(() => {
+          // What ioredis' handleCloseEvent does for a manual disconnect.
+          client.emit('close');
+          client.status = 'end';
+          process.nextTick(() => client.emit('end'));
+        });
+        const connection = createConnection(client);
+
+        await connection.reconnect();
+
+        expect(statusesOnConnect).toEqual(['end']);
+      });
+
+      // What ioredis' Cluster disconnect() and handleCloseEvent() do to the
+      // status when the pool is already empty.
+      function emulateClusterDisconnect(client: any) {
+        client.disconnect = sinon.stub().callsFake(() => {
+          client.manuallyClosing = true;
+          client.status = 'disconnecting';
+        });
+        return () => {
+          client.status = 'close';
+          process.nextTick(() => {
+            client.emit('close');
+            client.status = client.manuallyClosing ? 'end' : 'reconnecting';
+            process.nextTick(() => client.emit(client.status));
+          });
+        };
+      }
+
+      it('disconnects a client parked in status close and reconnects it', async () => {
+        const { client, statusesOnConnect } = createClusterClient('ready');
+        emulateClusterDisconnect(client);
+        park(client);
+        const connection = createConnection(client);
+
+        await connection.disconnect(true);
+        await connection.reconnect();
+
+        expect(statusesOnConnect).toEqual(['end']);
+        expect(client.status).toBe('ready');
+      });
+
+      it('recovers when the watchdog resets a client that parks before teardown', async () => {
+        const { client, statusesOnConnect } = createClusterClient('ready');
+        emulateClusterDisconnect(client);
+        client.bzpopmin = () => new Promise(() => {}); // never settles
+        const connection = createConnection(client);
+        (connection as any).capabilities = { canDoubleTimeout: true };
+        // The pool drains between the watchdog's live check and the teardown.
+        const disconnect = connection.disconnect.bind(connection);
+        connection.disconnect = (wait?: boolean) => {
+          park(client);
+          return disconnect(wait);
+        };
+        const backend = {
+          closing: false,
+          blockingConnection: connection,
+          connection,
+          queue: {
+            keys: { marker: 'm' },
+            blockingClient: Promise.resolve(client),
+          },
+          reconnectBlocking: () => connection.reconnect(),
+        };
+
+        const result = await (
+          RedisQueueBackend.prototype.waitForJob as (
+            this: unknown,
+            blockTimeout: number,
+          ) => Promise<unknown>
+        ).call(backend, 0.001);
+
+        expect(result).toBe(null);
+        expect(statusesOnConnect).toEqual(['end']);
+        expect(client.status).toBe('ready');
+      });
+
+      it('does not abort a reconnect started after a parked client ends', async () => {
+        const { client, statusesOnConnect } = createClusterClient('close');
+        client.disconnect = sinon.stub().callsFake(() => {
+          client.status = 'disconnecting';
+          // A queued close handler ends it before the next macrotask.
+          process.nextTick(() => {
+            client.status = 'end';
+            client.emit('end');
+          });
+        });
+        client.connect.callsFake(async () => {
+          statusesOnConnect.push(client.status);
+          client.status = 'connecting';
+          await new Promise(resolve => setImmediate(resolve));
+          if (client.status !== 'connecting') {
+            throw new Error('Connection is aborted');
+          }
+          client.status = 'ready';
+        });
+        const connection = createConnection(client);
+
+        await connection.disconnect(true);
+        await connection.reconnect();
+
+        expect(statusesOnConnect).toEqual(['end']);
+        expect(client.status).toBe('ready');
+      });
+
+      it('wakes a reconnect waiting on the teardown of a parked client', async () => {
+        const { client, statusesOnConnect } = createClusterClient('close');
+        emulateClusterDisconnect(client);
+        const connection = createConnection(client);
+
+        await Promise.all([
+          connection.disconnect(true),
+          connection.reconnect(),
+        ]);
+
+        expect(statusesOnConnect).toEqual(['end']);
+        expect(client.status).toBe('ready');
+      });
+
+      it('settles concurrent disconnects of a parked client', async () => {
+        const { client } = createClusterClient('close');
+        emulateClusterDisconnect(client);
+        const connection = createConnection(client);
+
+        await Promise.all([
+          connection.disconnect(true),
+          connection.disconnect(true),
+        ]);
+
+        expect(client.status).toBe('end');
+      });
+
+      it('disconnects a client parked in status close during the wait', async () => {
+        const { client } = createClusterClient('ready');
+        emulateClusterDisconnect(client);
+        const connection = createConnection(client);
+
+        const disconnecting = connection.disconnect(true);
+        await new Promise(resolve => setImmediate(resolve));
+        park(client);
+        await disconnecting;
+
+        expect(client.status).toBe('close');
+      });
+
+      it('waits for a pending close handler to end the client on disconnect', async () => {
+        const { client } = createClusterClient('ready');
+        const closePending = emulateClusterDisconnect(client);
+        closePending();
+        const connection = createConnection(client);
+        let endEmitted = false;
+        client.once('end', () => (endEmitted = true));
+
+        await connection.disconnect(true);
+
+        expect(endEmitted).toBe(true);
+        expect(client.status).toBe('end');
+      });
+
+      it('waits for end when a live client drains on disconnect', async () => {
+        const { client } = createClusterClient('ready');
+        const drain = emulateClusterDisconnect(client);
+        const connection = createConnection(client);
+        let endEmitted = false;
+        client.once('end', () => (endEmitted = true));
+
+        const disconnecting = connection.disconnect(true);
+        await new Promise(resolve => setImmediate(resolve));
+        drain();
+        await disconnecting;
+
+        expect(endEmitted).toBe(true);
+        expect(client.status).toBe('end');
+      });
+    });
+
+    it('settles concurrent disconnects of a client that ends synchronously', async () => {
+      const client = createClient('ready');
+      client.disconnect = sinon.stub().callsFake(() => {
+        if (client.status === 'end') {
+          return;
+        }
+        client.status = 'end';
+        client.emit('end');
+      });
+      const connection = createConnection(client);
+
+      await Promise.all([
+        connection.disconnect(true),
+        connection.disconnect(true),
+      ]);
+
+      expect(client.disconnect.calledOnce).toBe(true);
+    });
 
     it('waits for a concurrent reconnect started from the end event', async () => {
       const client = createClient('closing');
