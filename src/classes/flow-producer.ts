@@ -325,8 +325,8 @@ export class FlowProducer<
    * will be processed, being able to access the children's result data.
    *
    * All Jobs can be in different queues, either children or parents,
-   * however this call would be atomic, either it fails and no jobs will
-   * be added to the queues, or it succeeds and all jobs will be added.
+   * When an insertion fails, this call throws the datastore error.
+   * Successfully inserted jobs are not rolled back.
    *
    * @param flows - an array of objects with a tree-like structure where children jobs
    * will be processed before their parents.
@@ -360,14 +360,18 @@ export class FlowProducer<
         const jobsTrees = await this.addNodes(entries, flows);
 
         const results = await this.backend.addFlow(entries);
-        for (let index = 0; index < jobsTrees.length; ++index) {
-          const result = results?.[index];
-          if (!result) {
-            continue;
+        for (let index = 0; index < results.length; ++index) {
+          const [err, jobId] = results[index];
+          if (err) {
+            throw err;
           }
-
-          const [err, jobId] = result;
-          if (!err && typeof jobId === 'string') {
+          if (typeof jobId === 'number' && jobId < 0) {
+            throw this.toFlowError(
+              jobId,
+              entries[index].parentKeyOpts.parentKey,
+            );
+          }
+          if (index < jobsTrees.length && typeof jobId === 'string') {
             jobsTrees[index].job.id = jobId;
           }
         }
@@ -442,13 +446,7 @@ export class FlowProducer<
           );
         }
 
-        const job = new this.Job(
-          queue,
-          node.name,
-          node.data,
-          jobOpts,
-          jobId,
-        );
+        const job = new this.Job(queue, node.name, node.data, jobOpts, jobId);
 
         const parentKey = getParentKey(parent?.parentOpts);
 
