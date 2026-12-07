@@ -95,7 +95,7 @@ const worker = new WorkerPro(
 - **Non-group jobs first.** If there are non-group jobs waiting in the queue, they are drained before any group jobs, ensuring that non-group jobs are never starved.
 - **Round-robin across batches.** Each batch picks the next group in rotation order. After a batch is fetched from group A, the next batch will target the next group in line.
 - **Partial batches.** If the target group has fewer jobs than `size`, or if a group concurrency / rate limit is hit mid-batch, the batch is returned with fewer jobs rather than mixing in jobs from another group.
-- **`minSize` and `timeout` support.** When `groupAffinity` is enabled, `minSize` applies to the next group in rotation: the worker waits until that group has at least `minSize` jobs before fetching a batch. The `timeout` option works as usual—if `minSize` is not reached before the timeout expires, the worker processes whatever jobs are available in that group.
+- **`minSize` and `timeout` support.** When `groupAffinity` is enabled, `minSize` applies to each group: a group is only fetched once it has at least `minSize` jobs. Groups that are still below `minSize` keep their place in the rotation and are skipped, so other groups that are ready are served in the meantime, by all the workers. With `timeout`, each group has its own timer: once the oldest job of a group has waited for `timeout` milliseconds, the group is fetched with whatever jobs it has, even if `minSize` is not reached. The time is counted from the job's timestamp, so a delayed or retried job counts from when it was created.
 
 #### Batch concurrency (one in-flight batch per group)
 
