@@ -1,3 +1,17 @@
+## [7.51.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.0...v7.51.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** update cross-spawn to 7.1.2 and minimatch to 11.0.10 ([#591](https://github.com/taskforcesh/bullmq-pro/issues/591)) ([00bd691](https://github.com/taskforcesh/bullmq-pro/commit/00bd6912a6066864e1f76e30b1f80f69b75551a2))
+
+# [7.51.0](https://github.com/taskforcesh/bullmq-pro/compare/v7.50.3...v7.51.0) (2026-12-03)
+
+
+### Features
+
+* **worker:** add ConcurrencyPool to share a concurrency limit across workers ([#581](https://github.com/taskforcesh/bullmq-pro/issues/581)) ([831339b](https://github.com/taskforcesh/bullmq-pro/commit/831339b599953961f36ee020b4373987b3f2ab72))
+
 ## [7.50.3](https://github.com/taskforcesh/bullmq-pro/compare/v7.50.2...v7.50.3) (2026-12-02)
 
 

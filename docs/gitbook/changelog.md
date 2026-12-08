@@ -1,3 +1,10 @@
+## [6.7.13](https://github.com/taskforcesh/bullmq/compare/v6.7.12...v6.7.13) (2026-12-06)
+
+
+### Bug Fixes
+
+* Nothing changed, triggered by a Rust version release ([#5267](https://github.com/taskforcesh/bullmq/issues/5267)) ([ad55224](https://github.com/taskforcesh/bullmq/commit/ad5522439afcad33c901ac4ab2401ee61a8f7b62))
+
 ## [6.7.12](https://github.com/taskforcesh/bullmq/compare/v6.7.11...v6.7.12) (2026-12-03)
 
 
