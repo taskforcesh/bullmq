@@ -247,6 +247,43 @@ class TestLockManager(unittest.IsolatedAsyncioTestCase):
         await queue.close()
 
 
+    async def test_concurrent_slots_get_distinct_tokens(self):
+        """Fetches scheduled in the same loop pass must each capture their own
+        token, otherwise concurrent runs share one and token checks cannot
+        tell them apart."""
+        queue = Queue(queueName, {"prefix": prefix})
+        for i in range(3):
+            await queue.add("slot", {"i": i})
+
+        tokens = []
+        all_started = asyncio.Event()
+
+        async def process(job: Job, token: str):
+            tokens.append(token)
+            if len(tokens) == 3:
+                all_started.set()
+            await asyncio.wait_for(all_started.wait(), 5)
+            return "done"
+
+        worker = Worker(queueName, process, {"prefix": prefix, "concurrency": 3})
+
+        completed = []
+        done = Future()
+
+        def on_completed(job, result):
+            completed.append(job.id)
+            if len(completed) == 3 and not done.done():
+                done.set_result(None)
+
+        worker.on("completed", on_completed)
+        await asyncio.wait_for(done, 10)
+
+        self.assertEqual(len(set(tokens)), 3)
+
+        await worker.close()
+        await queue.close()
+
+
 class TestLockManagerUntrack(unittest.TestCase):
 
     def test_untrack_job_ignores_earlier_run_with_different_token(self):
