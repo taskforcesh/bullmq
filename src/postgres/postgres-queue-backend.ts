@@ -636,10 +636,25 @@ export class PostgresQueueBackend
       return rows.map(r => r.id);
     }
 
-    const { rows } = await this.run<{ id: string }>('add_flow', [
-      JSON.stringify(payload),
-    ]);
-    return rows.map(r => r.id);
+    try {
+      const { rows } = await this.run<{ id: string }>('add_flow', [
+        JSON.stringify(payload),
+      ]);
+      return rows.map(r => r.id);
+    } catch (err: any) {
+      if (err && err.code === 'BM001') {
+        const missingParent = payload.find(
+          e => e.parentId != null && e.parentQueue != null,
+        );
+        throw finishedErrors({
+          code: Number(err.detail),
+          jobId: String(missingParent?.id ?? ''),
+          parentKey: (missingParent?.parentKey as string) ?? undefined,
+          command: 'addJob',
+        });
+      }
+      throw err;
+    }
   }
 
   /** Builds one entry of the JSONB batch consumed by `add_flow`. */
@@ -704,10 +719,18 @@ export class PostgresQueueBackend
           ? ([null, code] as [Error | null, number])
           : ([null, r.id] as [Error | null, string]);
       });
-    } catch (err) {
+    } catch (err: any) {
       // The single-statement function is atomic: on failure nothing was
       // inserted, so report the same error for every entry.
-      return entries.map(() => [err as Error, 0]);
+      const mapped =
+        err && err.code === 'BM001'
+          ? finishedErrors({
+              code: Number(err.detail),
+              jobId: '',
+              command: 'addFlow',
+            })
+          : (err as Error);
+      return entries.map(() => [mapped, 0]);
     }
   }
 
