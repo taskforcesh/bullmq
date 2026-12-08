@@ -936,9 +936,10 @@ defmodule BullMQ.Worker do
             backend: backend_module(state),
             keys: state.keys,
             lock_duration: state.lock_duration,
-            on_lock_renewal_failed: fn failed_job_ids ->
-              # Cancel jobs whose locks failed to renew
-              send(worker_pid, {:cancel_jobs_lock_lost, failed_job_ids})
+            on_locks_lost: fn lost ->
+              # Cancel jobs whose locks failed to renew; the token identifies
+              # which run of the job lost its lock.
+              send(worker_pid, {:cancel_jobs_lock_lost, lost})
             end
           )
 
@@ -1249,47 +1250,52 @@ defmodule BullMQ.Worker do
     {:noreply, state}
   end
 
-  def handle_info({:cancel_jobs_lock_lost, job_ids}, state) do
-    # The LockManager reports jobs whose lock could not be renewed. Record the
-    # loss independently of cancellation-token support because arity-1
-    # processors cannot be cancelled. The stalled checker remains responsible
-    # for recovering the Redis job.
-    Enum.each(job_ids, fn job_id ->
-      case Map.get(state.cancellation_tokens, job_id) do
+  def handle_info({:cancel_jobs_lock_lost, lost}, state) do
+    # The LockManager reports runs whose lock could not be renewed as
+    # `{job_id, token}`. Record the loss independently of cancellation-token
+    # support because arity-1 processors cannot be cancelled. The stalled
+    # checker remains responsible for recovering the Redis job.
+    #
+    # A job id can have two runs (it stalled and another process picked it up
+    # while the first run was still going). The failure belongs to the run
+    # that held `token`, so only act when that run is still the registered one;
+    # otherwise the newer run, which holds a healthy lock, would be cancelled.
+    Enum.each(lost, fn {job_id, token} ->
+      case lock_owner(state, job_id, token) do
         nil ->
           Logger.warning(
-            "[BullMQ.Worker] Lock lost for job #{job_id} but no cancellation token found"
+            "[BullMQ.Worker] Lock lost for job #{job_id} by a run that is no longer active, ignoring"
           )
 
-        {token, processor_pid} ->
-          Logger.warning("[BullMQ.Worker] Lock lost for job #{job_id}, cancelling processor")
-          CancellationToken.cancel(processor_pid, token, {:lock_lost, job_id})
-      end
+        owner ->
+          case Map.get(state.cancellation_tokens, job_id) do
+            {cancel_token, ^owner} ->
+              Logger.warning("[BullMQ.Worker] Lock lost for job #{job_id}, cancelling processor")
+              CancellationToken.cancel(owner, cancel_token, {:lock_lost, job_id})
 
-      # Notify the autonomous worker directly when we know which process owns
-      # the job. This is needed for processors that do not accept a cancellation token.
-      # Only the current owner is told: an older run of the same job that was
-      # already replaced must not be affected.
-      case Map.get(state.active_jobs, job_id) do
-        {_job, owner} when is_pid(owner) ->
+            _ ->
+              Logger.warning(
+                "[BullMQ.Worker] Lock lost for job #{job_id} but no cancellation token found"
+              )
+          end
+
+          # Notify the autonomous worker directly. This is needed for processors
+          # that do not accept a cancellation token.
           if Process.alive?(owner), do: send(owner, {:job_lock_lost, job_id})
 
-        _ ->
-          :ok
-      end
+          if state.max_stalled_count == 0 do
+            # Run recovery promptly. Cancel the currently scheduled check first
+            # so lock-loss recovery does not accumulate stalled-check timers.
+            if state.stalled_timer do
+              Process.cancel_timer(state.stalled_timer)
+            end
 
-      if state.max_stalled_count == 0 do
-        # Run recovery promptly. Cancel the currently scheduled check first
-        # so lock-loss recovery does not accumulate stalled-check timers.
-        if state.stalled_timer do
-          Process.cancel_timer(state.stalled_timer)
-        end
-
-        send(self(), :check_stalled)
+            send(self(), :check_stalled)
+          end
       end
     end)
 
-    Enum.each(job_ids, fn job_id ->
+    Enum.each(lost, fn {job_id, _token} ->
       if state.on_lock_renewal_failed do
         try do
           state.on_lock_renewal_failed.([job_id])
@@ -2739,6 +2745,15 @@ defmodule BullMQ.Worker do
 
   defp find_job_by_ref(active_jobs, ref) do
     Enum.find(active_jobs, fn {_id, {_job, task_ref}} -> task_ref == ref end)
+  end
+
+  # Returns the process running `job_id` when it is the run that holds `token`,
+  # or nil when the job is not registered or a newer run replaced that run.
+  defp lock_owner(state, job_id, token) do
+    case Map.get(state.active_jobs, job_id) do
+      {%{token: ^token}, owner} when is_pid(owner) -> owner
+      _ -> nil
+    end
   end
 
   # Drops the coordinator's per-job-id entries for `job_id`, but only the ones
