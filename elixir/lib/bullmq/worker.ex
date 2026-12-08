@@ -1087,24 +1087,23 @@ defmodule BullMQ.Worker do
      }}
   end
 
-  def handle_info({:worker_job_finished, worker_pid, job_id}, state) do
+  def handle_info({:worker_job_finished, worker_pid, job_id, token}, state) do
     # Keep the process in flight until it reports its next job or stops.
     # The worker handles Redis updates itself, coordinator just tracks state
     if state.lock_manager do
-      LockManager.untrack_job(state.lock_manager, job_id)
+      LockManager.untrack_job(state.lock_manager, job_id, token)
     end
 
-    active_jobs = Map.delete(state.active_jobs, job_id)
-    worker_pids = Map.delete(state.worker_pids, worker_pid)
-    cancellation_tokens = Map.delete(state.cancellation_tokens, job_id)
-
-    new_state = %{
+    new_state =
       state
-      | active_jobs: active_jobs,
-        worker_pids: worker_pids,
-        in_flight_workers: MapSet.put(state.in_flight_workers, worker_pid),
-        cancellation_tokens: cancellation_tokens
-    }
+      |> release_job_owned_by(job_id, worker_pid)
+      |> then(fn state ->
+        %{
+          state
+          | worker_pids: Map.delete(state.worker_pids, worker_pid),
+            in_flight_workers: MapSet.put(state.in_flight_workers, worker_pid)
+        }
+      end)
 
     # Check if we're closing and all jobs are done
     check_closing_or_fetch(new_state)
@@ -1269,11 +1268,15 @@ defmodule BullMQ.Worker do
 
       # Notify the autonomous worker directly when we know which process owns
       # the job. This is needed for processors that do not accept a cancellation token.
-      Enum.each(state.worker_pids, fn {worker_pid, active_job_id} ->
-        if active_job_id == job_id and Process.alive?(worker_pid) do
-          send(worker_pid, {:job_lock_lost, job_id})
-        end
-      end)
+      # Only the current owner is told: an older run of the same job that was
+      # already replaced must not be affected.
+      case Map.get(state.active_jobs, job_id) do
+        {_job, owner} when is_pid(owner) ->
+          if Process.alive?(owner), do: send(owner, {:job_lock_lost, job_id})
+
+        _ ->
+          :ok
+      end
 
       if state.max_stalled_count == 0 do
         # Run recovery promptly. Cancel the currently scheduled check first
@@ -1337,16 +1340,23 @@ defmodule BullMQ.Worker do
           )
 
           if state.lock_manager do
-            LockManager.untrack_job(state.lock_manager, job_id)
+            case Map.get(state.active_jobs, job_id) do
+              {tracked_job, ^pid} ->
+                LockManager.untrack_job(state.lock_manager, job_id, tracked_job.token)
+
+              _ ->
+                :ok
+            end
           end
 
-          active_jobs = Map.delete(state.active_jobs, job_id)
-          worker_pids = Map.delete(state.worker_pids, pid)
+          new_state =
+            state
+            |> release_job_owned_by(job_id, pid)
+            |> then(&%{&1 | worker_pids: Map.delete(&1.worker_pids, pid)})
 
           # Schedule replacement worker
           send(self(), :fetch_jobs)
 
-          new_state = %{state | active_jobs: active_jobs, worker_pids: worker_pids}
           check_closing_or_fetch(new_state)
       end
     end
@@ -1434,7 +1444,8 @@ defmodule BullMQ.Worker do
   defp do_fetch_jobs(state) do
     # Count active jobs and workers that have not yet registered their next job
     # to prevent spawning more than concurrency workers.
-    in_use = map_size(state.active_jobs) + MapSet.size(state.in_flight_workers)
+    # Count running processes, not job ids: two runs of the same job share an id.
+    in_use = map_size(state.worker_pids) + MapSet.size(state.in_flight_workers)
     available_slots = state.concurrency - in_use
 
     if available_slots > 0 do
@@ -1481,7 +1492,12 @@ defmodule BullMQ.Worker do
     # Track them immediately to prevent over-spawning on concurrent :fetch_jobs
     spawned_pids =
       for _ <- 1..count do
-        spawn_link(fn -> autonomous_worker_init(worker_ctx) end)
+        # Each process locks its jobs with its own token. A job that stalls and
+        # is picked up again by another process of this worker then holds a
+        # different token than the stale run, which can no longer be mistaken
+        # for (or finish) the current one.
+        slot_ctx = %{worker_ctx | token: "#{state.token}:#{System.unique_integer([:positive])}"}
+        spawn_link(fn -> autonomous_worker_init(slot_ctx) end)
       end
 
     # Add spawned workers to in_flight set
@@ -1637,7 +1653,7 @@ defmodule BullMQ.Worker do
     case handle_job_result(job, result, ctx) do
       {:continue, next_job} ->
         # Notify coordinator: old job finished
-        send(ctx.coordinator, {:worker_job_finished, self(), job.id})
+        send(ctx.coordinator, {:worker_job_finished, self(), job.id, job.token})
 
         # Create new cancellation token for next job if processor supports it
         next_cancel_token =
@@ -1649,12 +1665,12 @@ defmodule BullMQ.Worker do
 
       :stop ->
         # No more jobs, notify job finished and stopped
-        send(ctx.coordinator, {:worker_job_finished, self(), job.id})
+        send(ctx.coordinator, {:worker_job_finished, self(), job.id, job.token})
         send(ctx.coordinator, {:worker_stopped, self()})
 
       :retry ->
         # Job moved to delayed for retry, notify finished and try to get next job
-        send(ctx.coordinator, {:worker_job_finished, self(), job.id})
+        send(ctx.coordinator, {:worker_job_finished, self(), job.id, job.token})
 
         case try_get_next_job(ctx) do
           {:ok, next_job} ->
@@ -2286,7 +2302,7 @@ defmodule BullMQ.Worker do
 
         # Untrack job from LockManager
         if state.lock_manager do
-          LockManager.untrack_job(state.lock_manager, job.id)
+          LockManager.untrack_job(state.lock_manager, job.id, job.token)
         end
 
         # Remove completed job from active jobs and clean up cancellation token
@@ -2399,7 +2415,7 @@ defmodule BullMQ.Worker do
 
     # Untrack job from LockManager
     if state.lock_manager do
-      LockManager.untrack_job(state.lock_manager, job.id)
+      LockManager.untrack_job(state.lock_manager, job.id, job.token)
     end
 
     # Remove from active jobs, clean up cancellation token, and handle next job
@@ -2426,7 +2442,7 @@ defmodule BullMQ.Worker do
 
     # Untrack job from LockManager
     if state.lock_manager do
-      LockManager.untrack_job(state.lock_manager, job.id)
+      LockManager.untrack_job(state.lock_manager, job.id, job.token)
     end
 
     # Remove from active jobs, clean up cancellation token, and handle next job
@@ -2706,7 +2722,8 @@ defmodule BullMQ.Worker do
   end
 
   defp has_active_work?(state) do
-    map_size(state.active_jobs) > 0 or MapSet.size(state.in_flight_workers) > 0
+    map_size(state.worker_pids) > 0 or map_size(state.active_jobs) > 0 or
+      MapSet.size(state.in_flight_workers) > 0
   end
 
   defp maybe_release_pause_waiters(%{pause_waiters: []} = state), do: state
@@ -2722,6 +2739,26 @@ defmodule BullMQ.Worker do
 
   defp find_job_by_ref(active_jobs, ref) do
     Enum.find(active_jobs, fn {_id, {_job, task_ref}} -> task_ref == ref end)
+  end
+
+  # Drops the coordinator's per-job-id entries for `job_id`, but only the ones
+  # registered by `worker_pid`. When a job stalls and another process picks it
+  # up while the first run is still going, the entries belong to the newer run
+  # and must survive the older run finishing or crashing.
+  defp release_job_owned_by(state, job_id, worker_pid) do
+    active_jobs =
+      case Map.get(state.active_jobs, job_id) do
+        {_job, ^worker_pid} -> Map.delete(state.active_jobs, job_id)
+        _ -> state.active_jobs
+      end
+
+    cancellation_tokens =
+      case Map.get(state.cancellation_tokens, job_id) do
+        {_token, ^worker_pid} -> Map.delete(state.cancellation_tokens, job_id)
+        _ -> state.cancellation_tokens
+      end
+
+    %{state | active_jobs: active_jobs, cancellation_tokens: cancellation_tokens}
   end
 
   # Clean up resources for a completed/failed job
