@@ -496,14 +496,16 @@ describe('LockManager', () => {
 
       await queue.add('test', {});
 
-      const { job, result } = await completed;
+      try {
+        const { job, result } = await completed;
 
-      expect(run2Tracked).toBe(true);
-      expect(runs).toBe(2);
-      expect(result).toBe('run 2');
-      expect(job.attemptsStarted).toBe(2);
-
-      await worker.close();
+        expect(run2Tracked).toBe(true);
+        expect(runs).toBe(2);
+        expect(result).toBe('run 2');
+        expect(job.attemptsStarted).toBe(2);
+      } finally {
+        await worker.close();
+      }
     }, 30000);
 
     it('should track jobs during processing', async () => {
