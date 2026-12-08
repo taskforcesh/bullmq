@@ -1,3 +1,10 @@
+## [7.51.2](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.1...v7.51.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **groups:** keep the round-robin position of a waiting group when jobs are added ([#590](https://github.com/taskforcesh/bullmq-pro/issues/590)) ([f87ac8c](https://github.com/taskforcesh/bullmq-pro/commit/f87ac8c01935b7c97388169f8988330a77187711))
+
 ## [7.51.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.0...v7.51.1) (2026-12-07)
 
 
