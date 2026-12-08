@@ -1,9 +1,23 @@
+## [6.7.13](https://github.com/taskforcesh/bullmq/compare/v6.7.12...v6.7.13) (2026-12-06)
+
+
+### Bug Fixes
+
+* Nothing changed, triggered by a Rust version release ([#5267](https://github.com/taskforcesh/bullmq/issues/5267)) ([ad55224](https://github.com/taskforcesh/bullmq/commit/ad5522439afcad33c901ac4ab2401ee61a8f7b62))
+
+## [6.7.12](https://github.com/taskforcesh/bullmq/compare/v6.7.11...v6.7.12) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update security patches [security] ([#5200](https://github.com/taskforcesh/bullmq/issues/5200)) ([9640692](https://github.com/taskforcesh/bullmq/commit/9640692f4ac5ed805a6a31f297c19ac524ecdb1b))
+
 ## [6.7.11](https://github.com/taskforcesh/bullmq/compare/v6.7.10...v6.7.11) (2026-12-02)
 
 
 ### Bug Fixes
 
-* **deps:** update rust crate croner to v5 [security] ([#5228](https://github.com/taskforcesh/bullmq/issues/5228)) ([808ab3b](https://github.com/taskforcesh/bullmq/commit/808ab3b3fcac3809e9c1b4dc8c856d2d4c0da55b))
+* Nothing changed, triggered by a Rust version release ([#5228](https://github.com/taskforcesh/bullmq/issues/5228)) ([808ab3b](https://github.com/taskforcesh/bullmq/commit/808ab3b3fcac3809e9c1b4dc8c856d2d4c0da55b))
 
 ## [6.7.10](https://github.com/taskforcesh/bullmq/compare/v6.7.9...v6.7.10) (2026-11-24)
 
@@ -11,6 +25,13 @@
 ### Bug Fixes
 
 * **deps:** resolve minimatch vulnerability ([#5177](https://github.com/taskforcesh/bullmq/issues/5177)) ([7479e8d](https://github.com/taskforcesh/bullmq/commit/7479e8d73e1740dccd2d0da8053a44b0fb7ada9b))
+
+## [6.7.9](https://github.com/taskforcesh/bullmq/compare/v6.7.8...v6.7.9) (2026-11-24)
+
+
+### Bug Fixes
+
+* **postgres:** validate the lock token in move_active_to_wait (python) (elixir) (dotnet) ([#5215](https://github.com/taskforcesh/bullmq/issues/5215)) ([c105166](https://github.com/taskforcesh/bullmq/commit/c105166858ca2244d18130229befb920d1704927))
 
 ## [6.7.8](https://github.com/taskforcesh/bullmq/compare/v6.7.7...v6.7.8) (2026-11-19)
 
