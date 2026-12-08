@@ -1,6 +1,7 @@
 import { Child, ChildPool } from '../src/classes';
 import { ChildCommand } from '../src/enums';
 import { delay } from '../src/utils';
+import { once } from 'node:events';
 import { join } from 'node:path';
 import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 
@@ -283,5 +284,109 @@ function sandboxProcessTests(
       await expect(child.kill('SIGTERM')).resolves.toBeUndefined();
       expect(underlyingKillSpy).toHaveBeenCalledTimes(1);
     });
+
+    it('should send SIGTERM once and wait for exit in overlapping kill calls', async () => {
+      const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+      const child = await pool.retain(processor);
+      const sandbox = child.childProcess || child.worker;
+      const exitListeners = sandbox.listenerCount('exit');
+      const gracefulStop = child.childProcess
+        ? vi.spyOn(child.childProcess, 'kill')
+        : vi.spyOn(child.worker, 'postMessage');
+      const terminate = child.worker && vi.spyOn(child.worker, 'terminate');
+
+      const first = child.kill('SIGTERM').then(() => child.hasProcessExited());
+      const second = child.kill('SIGTERM').then(() => child.hasProcessExited());
+
+      expect(child.hasProcessExited()).toBe(false);
+      expect(sandbox.listenerCount('exit')).toBe(exitListeners + 1);
+      expect(gracefulStop.mock.calls).toEqual([
+        child.childProcess ? ['SIGTERM'] : [{ cmd: ChildCommand.Stop }],
+      ]);
+      if (terminate) {
+        expect(terminate).not.toHaveBeenCalled();
+      }
+
+      expect(await Promise.all([first, second])).toEqual([true, true]);
+    });
+
+    it.each([
+      { mode: 'explicit', timeout: undefined },
+      { mode: 'timeout-driven', timeout: 50 },
+    ])(
+      'should escalate SIGTERM to SIGKILL with $mode termination',
+      async ({ timeout }) => {
+        const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+        const child = await pool.retain(processor);
+        const killProcess = child.childProcess?.kill.bind(child.childProcess);
+        // Hold the graceful stop so only forced termination can end the test.
+        const gracefulStop = killProcess
+          ? vi
+              .spyOn(child.childProcess, 'kill')
+              .mockImplementation(signal =>
+                signal === 'SIGTERM' ? true : killProcess(signal),
+              )
+          : vi.spyOn(child.worker, 'postMessage').mockImplementation(() => {});
+        const terminate = child.worker && vi.spyOn(child.worker, 'terminate');
+        const gracefulCall = child.childProcess
+          ? ['SIGTERM']
+          : [{ cmd: ChildCommand.Stop }];
+
+        try {
+          if (timeout !== undefined) {
+            vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+          }
+
+          const kills = [
+            child.kill('SIGTERM', timeout).then(() => child.hasProcessExited()),
+          ];
+          expect(gracefulStop.mock.calls).toEqual([gracefulCall]);
+          expect(child.hasProcessExited()).toBe(false);
+
+          if (timeout === undefined) {
+            kills.push(
+              child.kill('SIGKILL').then(() => child.hasProcessExited()),
+              child.kill('SIGKILL').then(() => child.hasProcessExited()),
+            );
+          } else {
+            kills.push(
+              child.kill('SIGTERM').then(() => child.hasProcessExited()),
+            );
+            vi.advanceTimersByTime(timeout - 1);
+            expect(gracefulStop.mock.calls).toEqual([gracefulCall]);
+            if (terminate) {
+              expect(terminate).not.toHaveBeenCalled();
+            }
+            expect(child.hasProcessExited()).toBe(false);
+            vi.advanceTimersByTime(1);
+          }
+
+          if (terminate) {
+            expect(gracefulStop.mock.calls).toEqual([gracefulCall]);
+            expect(terminate).toHaveBeenCalledTimes(1);
+          } else {
+            expect(gracefulStop.mock.calls).toEqual([
+              gracefulCall,
+              ['SIGKILL'],
+            ]);
+          }
+          expect(await Promise.all(kills)).toEqual(kills.map(() => true));
+        } finally {
+          vi.useRealTimers();
+          gracefulStop.mockRestore();
+          terminate?.mockRestore();
+          if (!child.hasProcessExited()) {
+            // Ensure cleanup even if the escalation under test sent no signal.
+            const exited = once(child, 'exit');
+            if (child.childProcess) {
+              child.childProcess.kill('SIGKILL');
+            } else {
+              await child.worker.terminate();
+            }
+            await exited;
+          }
+        }
+      },
+    );
   });
 }
