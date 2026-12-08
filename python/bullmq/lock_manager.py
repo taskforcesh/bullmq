@@ -98,10 +98,16 @@ class LockManager:
         }
         return controller
 
-    def untrack_job(self, job_id: str) -> None:
+    def untrack_job(self, job_id: str, token: Optional[str] = None) -> None:
         """Stop renewing the lock for the given job. Called when the job
-        completes, fails, or is moved away from the active state."""
-        self.tracked_jobs.pop(job_id, None)
+        completes, fails, or is moved away from the active state.
+
+        When `token` is given, the entry is removed only if it still holds
+        that token, so a finished run cannot untrack a newer run of the same
+        job (e.g. one started after the job stalled)."""
+        tracked = self.tracked_jobs.get(job_id)
+        if tracked is not None and (token is None or tracked["token"] == token):
+            del self.tracked_jobs[job_id]
 
     def cancel_job(self, job_id: str, reason: Optional[str] = None) -> bool:
         """Abort the `AbortSignal` for the given job, if one was created.

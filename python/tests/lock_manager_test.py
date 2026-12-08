@@ -187,5 +187,93 @@ class TestLockManager(unittest.IsolatedAsyncioTestCase):
             await queue.close()
 
 
+    async def test_rerun_keeps_lock_when_earlier_run_of_same_job_finishes(self):
+        """When a lock is lost while the processor keeps running, the job is
+        picked up again in another slot of the same worker. The earlier run
+        finishing must not stop lock renewal for the newer run."""
+        queue = Queue(queueName, {"prefix": prefix})
+        await queue.add("rerun", {"foo": "bar"})
+
+        tokens = []
+        second_run_started = asyncio.Event()
+        run2_tracked = []
+
+        async def process(job: Job, token: str):
+            tokens.append(token)
+            run = len(tokens)
+            if run == 1:
+                # Lose the lock while the processor keeps running.
+                await queue.client.delete(queue.toKey(f"{job.id}:lock"))
+                await second_run_started.wait()
+                await asyncio.sleep(0.2)
+                return "run 1"
+            if run == 2:
+                second_run_started.set()
+                await asyncio.sleep(0.3)
+                run2_tracked.append(job.id in worker.lockManager.get_tracked_job_ids())
+                # Outlive more than two lock durations: only lock renewal keeps
+                # this run from stalling again.
+                await asyncio.sleep(2.5)
+                return "run 2"
+            return f"run {run}"
+
+        worker = Worker(
+            queueName,
+            process,
+            {
+                "prefix": prefix,
+                "concurrency": 2,
+                "lockDuration": 1000,
+                "stalledInterval": 250,
+                "maxStalledCount": 10,
+            },
+        )
+        worker.on("error", lambda *args: None)
+
+        completed = Future()
+        worker.on(
+            "completed",
+            lambda job, result: completed.done() or completed.set_result((job, result)),
+        )
+
+        job, result = await asyncio.wait_for(completed, 15)
+
+        self.assertEqual(len(tokens), 2)
+        self.assertNotEqual(tokens[0], tokens[1])
+        self.assertEqual(run2_tracked, [True])
+        self.assertEqual(result, "run 2")
+
+        await worker.close()
+        await queue.close()
+
+
+class TestLockManagerUntrack(unittest.TestCase):
+
+    def test_untrack_job_ignores_earlier_run_with_different_token(self):
+        """A finished run must not untrack a newer run of the same job."""
+        manager = LockManager(None, 1000, 2000, "worker-1")
+
+        manager.track_job("job-1", "token-1", 1)
+        manager.track_job("job-1", "token-2", 1)
+        self.assertEqual(manager.get_active_job_count(), 1)
+
+        manager.untrack_job("job-1", "token-1")
+        self.assertEqual(manager.get_tracked_job_ids(), ["job-1"])
+        self.assertEqual(manager.tracked_jobs["job-1"]["token"], "token-2")
+
+        manager.untrack_job("job-1", "token-2")
+        self.assertEqual(manager.get_active_job_count(), 0)
+
+    def test_untrack_job_without_token_removes_entry(self):
+        manager = LockManager(None, 1000, 2000, "worker-1")
+
+        manager.track_job("job-1", "token-1", 1)
+        manager.untrack_job("job-1")
+        self.assertEqual(manager.get_active_job_count(), 0)
+
+        # Untracking an unknown job is a no-op.
+        manager.untrack_job("job-1", "token-1")
+
+
 if __name__ == "__main__":
     unittest.main()

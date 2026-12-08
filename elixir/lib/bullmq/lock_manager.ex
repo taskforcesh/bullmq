@@ -67,10 +67,14 @@ defmodule BullMQ.LockManager do
 
   @doc """
   Stops tracking a job (call when job completes or fails).
+
+  When `token` is given, the job is untracked only if it is still tracked with
+  that token, so a finished run cannot untrack a newer run of the same job
+  (for example one started after the job stalled).
   """
-  @spec untrack_job(pid(), String.t()) :: :ok
-  def untrack_job(manager, job_id) do
-    GenServer.cast(manager, {:untrack_job, job_id})
+  @spec untrack_job(pid(), String.t(), String.t() | nil) :: :ok
+  def untrack_job(manager, job_id, token \\ nil) do
+    GenServer.cast(manager, {:untrack_job, job_id, token})
   end
 
   @doc """
@@ -148,8 +152,16 @@ defmodule BullMQ.LockManager do
     end
   end
 
-  def handle_cast({:untrack_job, job_id}, state) do
-    tracked_jobs = Map.delete(state.tracked_jobs, job_id)
+  def handle_cast({:untrack_job, job_id, token}, state) do
+    tracked_jobs =
+      case Map.get(state.tracked_jobs, job_id) do
+        %{token: tracked_token} when is_nil(token) or tracked_token == token ->
+          Map.delete(state.tracked_jobs, job_id)
+
+        _ ->
+          state.tracked_jobs
+      end
+
     {:noreply, %{state | tracked_jobs: tracked_jobs}}
   end
 

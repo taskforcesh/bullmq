@@ -561,7 +561,7 @@ class Worker(EventEmitter):
                 self.emit("error", err, job)
         finally:
             self.jobs.discard((job, token))
-            self.lockManager.untrack_job(job.id)
+            self.lockManager.untrack_job(job.id, token)
 
         # Outside the try so an error here never moves the finished job to failed.
         if next_job_data:
