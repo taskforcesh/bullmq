@@ -34,7 +34,7 @@
     },
     "require-dev": {
         "phpunit/phpunit": "10.5.67",
-        "phpstan/phpstan": "2.3.7",
+        "phpstan/phpstan": "2.4.0",
         "squizlabs/php_codesniffer": "4.0.4"
     },
     "autoload": {
