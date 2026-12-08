@@ -2832,13 +2832,13 @@ coveralls-next@6.0.2:
     js-yaml "4.2.0"
     lcov-parse "1.0.0"
 
-cpx2@9.1.0:
-  version "9.1.0"
-  resolved "https://registry.yarnpkg.com/cpx2/-/cpx2-9.1.0.tgz#ccd1be495bc74c82d17b9c01d93491ea020e8b3d"
-  integrity sha512-rNV9nWf0X25ddDkUYdvd7+RGxGb9AOQxvXfmHqreiwke0U/synSnuZssokeWH+XAgS8naDv2tutCRMbpOgablg==
+cpx2@9.1.1:
+  version "9.1.1"
+  resolved "https://registry.yarnpkg.com/cpx2/-/cpx2-9.1.1.tgz#e439c41d1f434b098519e5b3a56c5d5b9148a66c"
+  integrity sha512-Sjm4HTerg8Dv+VCt6pS2XC3S/WISG5OCHn9wO8qJgqGmBPoG2jXKcwa0Mt/iAxCA/NgdyhF3PsF0J/HVC0GjKg==
   dependencies:
     debounce "^4.0.0"
-    glob "^14.0.3"
+    glob "^15.0.0"
     glob2base "0.0.12"
     ignore "^7.0.5"
     minimatch "^11.0.3"
@@ -2859,9 +2859,9 @@ cron-parser@5.10.7:
     luxon "^3.7.2"
 
 cross-spawn@^7.0.3, cross-spawn@^7.0.6:
-  version "7.0.6"
-  resolved "https://registry.yarnpkg.com/cross-spawn/-/cross-spawn-7.0.6.tgz#8a58fe78f00dcd70c370451759dfbfaf03e8ee9f"
-  integrity sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==
+  version "7.1.2"
+  resolved "https://registry.yarnpkg.com/cross-spawn/-/cross-spawn-7.1.2.tgz#3e2739b30512a074fd9d40681f087ec1dc961f43"
+  integrity sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==
   dependencies:
     path-key "^3.1.0"
     shebang-command "^2.0.0"
@@ -3610,16 +3610,7 @@ glob2base@0.0.12:
   dependencies:
     find-index "^0.1.1"
 
-glob@^13.0.0:
-  version "13.0.7"
-  resolved "https://registry.yarnpkg.com/glob/-/glob-13.0.7.tgz#6cc3139d83abc42119391aad16274b5e1f3b9e56"
-  integrity sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==
-  dependencies:
-    minimatch "^10.2.2"
-    minipass "^7.1.3"
-    path-scurry "^2.0.2"
-
-glob@^13.0.6:
+glob@^13.0.0, glob@^13.0.6:
   version "13.0.7"
   resolved "https://registry.yarnpkg.com/glob/-/glob-13.0.7.tgz#6cc3139d83abc42119391aad16274b5e1f3b9e56"
   integrity sha512-wfsFgXQ8A3SEI9XGf7Nl3Y9l7ffSrGh7SUCT7vU/2CzYPep9kjxAn1S40F9OPKxAMGCVl7HtNlJhrCJUeUq83g==
@@ -3637,6 +3628,14 @@ glob@^14.0.3, glob@^14.0.5:
     minipass "^7.1.3"
     path-scurry "^3.0.0"
 
+glob@^15.0.0:
+  version "15.0.0"
+  resolved "https://registry.yarnpkg.com/glob/-/glob-15.0.0.tgz#24c9eee52c056525883ffe2a857b51ba8508922c"
+  integrity sha512-tiRK5MxAsWTadBLU7T3r2hanLM785BdqH9cfQ9wSTQNU+yULR5gTNiHjB1jpp88qIbX1U+rdrCUXhNv9A2G91g==
+  dependencies:
+    minimatch "^11.0.5"
+    path-scurry "^4.1.0"
+
 global-directory@^5.0.0:
   version "5.0.0"
   resolved "https://registry.yarnpkg.com/global-directory/-/global-directory-5.0.0.tgz#0f66a94212acd0f81ee838d0a991e88d1c2836cf"
@@ -3644,10 +3643,10 @@ global-directory@^5.0.0:
   dependencies:
     ini "6.0.0"
 
-globals@17.14.0:
-  version "17.14.0"
-  resolved "https://registry.yarnpkg.com/globals/-/globals-17.14.0.tgz#5bbbe515622ba24229bd94d4a7c441740e1b50dd"
-  integrity sha512-UtdkTVyAJePQv0J2M9Xe4L0ruNSDV314XiIJsADI2Zf40bcdAonE/D/OhAU8AT99oij9mhLByb+NvA3QWZYgCg==
+globals@17.15.0:
+  version "17.15.0"
+  resolved "https://registry.yarnpkg.com/globals/-/globals-17.15.0.tgz#7d310b41777bcaa28fd4dfe893d6cf0c9250ca49"
+  integrity sha512-OyBOdPnzu9B2lFpums9/4wcyNHx4haAxY2X5PgO9LqCvXJgKYMMr/1y4TU7om/vTy4eYqRsVes1ZTJEJYKap8Q==
 
 gonzales-pe@^4.3.0:
   version "4.3.0"
@@ -3957,10 +3956,10 @@ init-package-json@^9.0.0:
     semver "^7.7.2"
     validate-npm-package-name "^8.0.0"
 
-ioredis@6.1.0:
-  version "6.1.0"
-  resolved "https://registry.yarnpkg.com/ioredis/-/ioredis-6.1.0.tgz#6bdd63b4aad001c1ba1a38acf2c1ec68b201b62d"
-  integrity sha512-0ooWUoxEiWEcCA0FFBsmCnYHnjiFgWPQwA144NxpQzLIVkW20JUjAoKtMg+7spFn+6OAI68XwpcLcGKW5xe4UA==
+ioredis@6.1.1:
+  version "6.1.1"
+  resolved "https://registry.yarnpkg.com/ioredis/-/ioredis-6.1.1.tgz#51031d821d8848dd49f2cdcd8cc4da5c1a064663"
+  integrity sha512-aLLXoW/hhTysX3B2DFhVRZSaJ2J58xWDh7Z96Eyvph8sYQI7TBTzQ2emR7dqdHO+2+JpfVJut5zaXHYFJQRhVQ==
   dependencies:
     "@ioredis/commands" "2.4.0"
     debug "4.4.3"
@@ -4829,10 +4828,10 @@ mimic-fn@^4.0.0:
   resolved "https://registry.yarnpkg.com/mimic-fn/-/mimic-fn-4.0.0.tgz#60a90550d5cb0b239cca65d893b1a53b29871ecc"
   integrity sha512-vqiC06CuhBTUdZH+RYl8sFrL096vA45Ok5ISO6sE/Mr1jRbGH4Csnhi8f3wKVl7x8mO4Au7Ir9D3Oyv1VYMFJw==
 
-minimatch@11.0.9, minimatch@^10.0.3, minimatch@^10.1.1, minimatch@^10.2.2, minimatch@^10.2.5, minimatch@^11.0.1, minimatch@^11.0.2, minimatch@^11.0.3, minimatch@^11.0.5, minimatch@^11.0.9:
-  version "11.0.9"
-  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.9.tgz#00d0088671fa0d872ba1e2578f5abf3be0fe878e"
-  integrity sha512-KCFkfyjqerNlSstjlhIGNXIKZGA/6O4V4RlhZ+Dsr621SPPw0mzlypE9D9ZOoPiVefHID+j7/XuMMlqfD/F60Q==
+minimatch@11.0.10, minimatch@^10.0.3, minimatch@^10.1.1, minimatch@^10.2.2, minimatch@^10.2.5, minimatch@^11.0.1, minimatch@^11.0.2, minimatch@^11.0.3, minimatch@^11.0.5, minimatch@^11.0.9:
+  version "11.0.10"
+  resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.10.tgz#082ab490cc2f93849ecd04eed8175060fdd7c5c8"
+  integrity sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==
   dependencies:
     "@isaacs/nonrecursive-glob-match" "^1.1.0"
     brace-expansion "^5.0.12"
@@ -5735,6 +5734,11 @@ path-scurry@^3.0.0:
     lru-cache "^11.0.0"
     minipass "^7.1.2"
 
+path-scurry@^4.1.0:
+  version "4.1.0"
+  resolved "https://registry.yarnpkg.com/path-scurry/-/path-scurry-4.1.0.tgz#47642fbbd383557982af4b3b533e34fbe7748ab2"
+  integrity sha512-V/lmmLwmIUkQzwMR7vAvmTfFH6Pq3QLJryRRO7QSEH5ZpjxpWXA5hGVH1fVnUaT8q8qb1J08NGaaTu501JLRnA==
+
 path-type@^4.0.0:
   version "4.0.0"
   resolved "https://registry.yarnpkg.com/path-type/-/path-type-4.0.0.tgz#84ed01c0a7ba380afe09d90a8c180dcd9d03043b"
@@ -5923,10 +5927,10 @@ prettier-linter-helpers@^1.0.1:
   dependencies:
     fast-diff "^1.1.2"
 
-prettier@3.10.1:
-  version "3.10.1"
-  resolved "https://registry.yarnpkg.com/prettier/-/prettier-3.10.1.tgz#00b1c1872f9650ec22093d5bdafdca0fe6760f77"
-  integrity sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==
+prettier@3.10.2:
+  version "3.10.2"
+  resolved "https://registry.yarnpkg.com/prettier/-/prettier-3.10.2.tgz#b5cecbafb490b54f749723ca735ee3407a5834c9"
+  integrity sha512-VQGIFOC0JNYLvfT57+Tre9wvgpc1Njx0JcnTDwRD6IFQGPTfPMghvi2A7gSwa/I0emKTK4KpBIN4mWYHyCDNDQ==
 
 pretty-ms@^7.0.1:
   version "7.0.1"
