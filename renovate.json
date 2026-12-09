@@ -327,10 +327,9 @@
       "schedule": ["before 9am"]
     },
     {
-      "description": "Do not pin the redis-py runtime dependency of the Python library, keep its compatible range so consumers can resolve it alongside their own redis pin",
+      "description": "bullmq is a library: keep the Python runtime dependencies as compatible ranges so consumers can resolve them alongside their own pins; widen instead of pinning",
       "matchManagers": ["pep621"],
       "matchDepTypes": ["project.dependencies"],
-      "matchPackageNames": ["redis"],
       "rangeStrategy": "widen"
     }
   ],
