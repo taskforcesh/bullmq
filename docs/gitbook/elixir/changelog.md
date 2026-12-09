@@ -1,3 +1,10 @@
+## [2.5.1](https://github.com/taskforcesh/bullmq/compare/vex2.5.0...vex2.5.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update elixir dependencies [elixir] ([#5253](https://github.com/taskforcesh/bullmq/issues/5253)) ([5993498](https://github.com/taskforcesh/bullmq/commit/59934981ecb5b9c974d04c75f1f5f6a4d8b27b59))
+
 # [2.5.0](https://github.com/taskforcesh/bullmq/compare/vex2.4.3...vex2.5.0) (2026-11-26)
 
 
