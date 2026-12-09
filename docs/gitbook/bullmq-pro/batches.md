@@ -97,6 +97,14 @@ const worker = new WorkerPro(
 - **Partial batches.** If the target group has fewer jobs than `size`, or if a group concurrency / rate limit is hit mid-batch, the batch is returned with fewer jobs rather than mixing in jobs from another group.
 - **`minSize` and `timeout` support.** When `groupAffinity` is enabled, `minSize` applies to each group: a group is only fetched once it has at least `minSize` jobs. Groups that are still below `minSize` keep their place in the rotation and are skipped, so other groups that are ready are served in the meantime, by all the workers. With `timeout`, each group has its own timer: once the oldest job of a group has waited for `timeout` milliseconds, the group is fetched with whatever jobs it has, even if `minSize` is not reached. The time is counted from the job's timestamp, so a delayed or retried job counts from when it was created.
 
+{% hint style="info" %}
+Per-group `minSize` and `timeout` require BullMQ Pro 7.51.4 or newer. In earlier versions the worker waited for the next group in the rotation, so a group below `minSize` held back the groups behind it.
+{% endhint %}
+
+{% hint style="warning" %}
+To keep each fetch fast, a worker checks at most 1,000 groups that are below `minSize` per fetch, and reads at most 10,000 jobs to find their oldest job. If more groups than that are below `minSize` at the same time, a group that is ready behind them can be delayed until the groups ahead of it are fetched. A group with more than 10,000 jobs below `minSize` may be fetched later than its own `timeout`. In both cases `timeout` still applies to the queue as a whole: when no batch has been fetched for `timeout` milliseconds, the next group in the rotation is fetched with whatever jobs it has.
+{% endhint %}
+
 #### Batch concurrency (one in-flight batch per group)
 
 If you need to ensure that only one batch per group is being processed at a time, set `group.concurrency` equal to `batch.size`. Since one full batch fills all the concurrency slots for that group, no second batch can start until the first completes:
