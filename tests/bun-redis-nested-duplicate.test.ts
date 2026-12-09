@@ -7,7 +7,7 @@
  *
  * Run with: yarn vitest run --no-file-parallelism tests/bun-redis-nested-duplicate.test.ts
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBunRedisClient } from '../src/classes/bun-redis-client';
 
 class FakeRaw {
@@ -39,6 +39,30 @@ class FakeRaw {
     return 0;
   }
 }
+
+describe('bun adapter shutdown', () => {
+  it.each(['disconnect', 'quit'] as const)(
+    '%s cancels a pending reconnect after an unexpected drop',
+    async method => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const raw = new FakeRaw();
+        const adapter = createBunRedisClient(raw as any, { lazyConnect: true });
+        await adapter.connect();
+
+        raw.connected = false;
+        raw.onclose?.();
+        expect(vi.getTimerCount()).toBe(1);
+
+        await adapter[method]();
+        expect(vi.getTimerCount()).toBe(0);
+        expect(adapter.status).toBe('end');
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+});
 
 describe('bun adapter nested duplicate (#4706)', () => {
   it('single duplicate() still materializes a raw client', async () => {
