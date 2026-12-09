@@ -1,3 +1,17 @@
+## [7.51.3](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.2...v7.51.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **groups:** count the jobs of all groups in getGroupsJobsCount ([#599](https://github.com/taskforcesh/bullmq-pro/issues/599)) ([8ac9eaf](https://github.com/taskforcesh/bullmq-pro/commit/8ac9eaf039ca827cc833cf78c4e48ae50352fb7a))
+
+## [7.51.2](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.1...v7.51.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **groups:** keep the round-robin position of a waiting group when jobs are added ([#590](https://github.com/taskforcesh/bullmq-pro/issues/590)) ([f87ac8c](https://github.com/taskforcesh/bullmq-pro/commit/f87ac8c01935b7c97388169f8988330a77187711))
+
 ## [7.51.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.0...v7.51.1) (2026-12-07)
 
 
