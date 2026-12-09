@@ -88,7 +88,11 @@ const worker = new WorkerPro(
 - **Non-group jobs first.** If there are non-group jobs waiting in the queue, they are drained before any group jobs, ensuring that non-group jobs are never starved.
 - **Round-robin across batches.** Each batch picks the next group in rotation order. After a batch is fetched from group A, the next batch will target the next group in line.
 - **Partial batches.** If the target group has fewer jobs than `size`, or if a group concurrency / rate limit is hit mid-batch, the batch is returned with fewer jobs rather than mixing in jobs from another group.
-- **`minSize` and `timeout` support.** When `groupAffinity` is enabled, `minSize` applies to the next group in rotation: the worker waits until that group has at least `minSize` jobs before fetching a batch. The `timeout` option works as usual—if `minSize` is not reached before the timeout expires, the worker processes whatever jobs are available in that group.
+- **`minSize` and `timeout` support.** When `groupAffinity` is enabled, `minSize` applies to each group: a group is only fetched once it has at least `minSize` jobs. Groups that are still below `minSize` keep their place in the rotation and are skipped, so other groups that are ready are served in the meantime, by all the workers. With `timeout`, each group has its own timer: once the oldest job of a group has waited for `timeout` milliseconds, the group is fetched with whatever jobs it has, even if `minSize` is not reached. The time is counted from the job's timestamp, so a delayed or retried job counts from when it was created.
+
+> **Note:** Per-group `minSize` and `timeout` require BullMQ Pro 7.51.4 or newer. In earlier versions the worker waited for the next group in the rotation, so a group below `minSize` held back the groups behind it.
+
+> **Warning:** To keep each fetch fast, a worker checks at most 1,000 groups that are below `minSize` per fetch, and reads at most 10,000 jobs to find their oldest job. If more groups than that are below `minSize` at the same time, a group that is ready behind them can be delayed until the groups ahead of it are fetched. A group with more than 10,000 jobs below `minSize` may be fetched later than its own `timeout`. In both cases `timeout` still applies to the queue as a whole: when no batch has been fetched for `timeout` milliseconds, the next group in the rotation is fetched with whatever jobs it has.
 
 #### Batch concurrency (one in-flight batch per group)
 
