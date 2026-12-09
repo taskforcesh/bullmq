@@ -1,3 +1,9 @@
+## [7.51.3](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.2...v7.51.3) (2026-12-09)
+
+### Bug Fixes
+
+* **groups:** count the jobs of all groups in getGroupsJobsCount ([#599](https://github.com/taskforcesh/bullmq-pro/issues/599)) ([8ac9eaf](https://github.com/taskforcesh/bullmq-pro/commit/8ac9eaf039ca827cc833cf78c4e48ae50352fb7a))
+
 ## [7.51.2](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.1...v7.51.2) (2026-12-07)
 
 ### Bug Fixes
