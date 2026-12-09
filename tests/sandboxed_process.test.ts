@@ -2211,6 +2211,88 @@ function sandboxProcessTests(
       }
     });
 
+    it.each([
+      { force: true, boundary: 'job FIFO' },
+      { force: true, boundary: 'sandbox acquisition' },
+      { force: false, boundary: 'job FIFO' },
+    ])(
+      'should settle a job gated at $boundary on close(force=$force)',
+      async ({ force, boundary }) => {
+        const processFile = __dirname + '/fixtures/fixture_processor_bar.js';
+        const worker = new Worker(queueName, processFile, {
+          autorun: false,
+          connection,
+          prefix,
+          useWorkerThreads,
+        });
+        const pool = worker['childPool'];
+        const onError = vi.fn();
+        worker.on('error', onError);
+
+        let signalJobBlocked!: () => void;
+        const jobBlocked = new Promise<void>(resolve => {
+          signalJobBlocked = resolve;
+        });
+        let releaseJob!: () => void;
+        const resumeJob = new Promise<void>(resolve => {
+          releaseJob = resolve;
+        });
+
+        if (boundary === 'job FIFO') {
+          worker.once('active', () => {
+            const fifo = worker['mainLoopQueue'];
+            const fetch = fifo.fetch.bind(fifo);
+            vi.spyOn(fifo, 'fetch').mockImplementationOnce(async () => {
+              signalJobBlocked();
+              await resumeJob;
+              return fetch();
+            });
+          });
+        } else {
+          const retain = pool.retain.bind(pool);
+          vi.spyOn(pool, 'retain').mockImplementationOnce(async file => {
+            signalJobBlocked();
+            await resumeJob;
+            return retain(file);
+          });
+        }
+
+        const job = await queue.add('job', {});
+        const init = vi.spyOn(Child.prototype, 'init');
+        const run = worker.run();
+        try {
+          await jobBlocked;
+          if (boundary === 'job FIFO') {
+            expect(worker['mainLoopQueue'].numQueued()).toBe(1);
+          }
+
+          const closing = worker.close(force);
+          if (force) {
+            // Force close must settle while the main loop is still gated.
+            await closing;
+            expect(worker.isRunning()).toBe(true);
+          }
+          releaseJob();
+          await Promise.all([closing, run]);
+
+          expect(init).toHaveBeenCalledTimes(force ? 0 : 1);
+          expect(pool.retained).toEqual({});
+          expect(pool.getAllFree()).toHaveLength(0);
+          expect(pool['initializing'].size).toBe(0);
+          expect(onError).not.toHaveBeenCalled();
+          if (!force) {
+            expect(await job.getState()).toBe('completed');
+          }
+        } finally {
+          releaseJob();
+          await worker.close(true);
+          await run;
+          await pool.clean();
+          init.mockRestore();
+        }
+      },
+    );
+
     describe('when cancelling a sandboxed job', () => {
       it('should cancel a running job and fail it', async () => {
         const processFile = __dirname + '/fixtures/fixture_processor_cancel.js';

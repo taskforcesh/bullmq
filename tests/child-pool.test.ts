@@ -268,6 +268,51 @@ function sandboxProcessTests(
       }
     });
 
+    it('should reject acquisitions during and after close without starting a child', async () => {
+      const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+      const child = await pool.retain(processor);
+      const killChild = child.kill.bind(child);
+      let allowExit!: () => void;
+      const exitAllowed = new Promise<void>(resolve => {
+        allowExit = resolve;
+      });
+      const kill = vi
+        .spyOn(child, 'kill')
+        .mockImplementationOnce(async (...args) => {
+          await exitAllowed;
+          return killChild(...args);
+        });
+      const init = vi.spyOn(Child.prototype, 'init');
+
+      const closing = pool.close();
+      try {
+        expect(kill).toHaveBeenCalledOnce();
+        expect(child.hasProcessExited()).toBe(false);
+        expect(pool.retained).toEqual({});
+        expect(pool.getAllFree()).toHaveLength(0);
+        expect(pool['initializing'].size).toBe(0);
+        await expect(pool.retain(processor)).rejects.toThrow(
+          'Child pool is closed',
+        );
+
+        allowExit();
+        await closing;
+
+        await expect(pool.retain(processor)).rejects.toThrow(
+          'Child pool is closed',
+        );
+        expect(child.hasProcessExited()).toBe(true);
+        expect(init).not.toHaveBeenCalled();
+        expect(pool.retained).toEqual({});
+        expect(pool.getAllFree()).toHaveLength(0);
+        expect(pool['initializing'].size).toBe(0);
+      } finally {
+        allowExit();
+        await closing;
+        init.mockRestore();
+      }
+    });
+
     it('should not throw or double-kill when killing an already-exited child', async () => {
       const processor = __dirname + '/fixtures/fixture_processor_bar.js';
       const child = await pool.retain(processor);

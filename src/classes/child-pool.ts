@@ -21,6 +21,8 @@ export class ChildPool {
   free: { [key: string]: Child[] } = {};
   private initializing = new Set<Child>();
   private cleanGeneration = 0;
+  private closed = false;
+  private closing?: Promise<void>;
   private opts: ChildPoolOpts;
 
   constructor({
@@ -40,6 +42,10 @@ export class ChildPool {
   }
 
   async retain(processFile: string): Promise<Child> {
+    if (this.closed) {
+      throw new Error('Child pool is closed');
+    }
+
     let child = this.getFree(processFile).pop();
 
     if (child) {
@@ -140,6 +146,12 @@ export class ChildPool {
   ): Promise<void> {
     this.remove(child);
     return child.kill(signal, CHILD_KILL_TIMEOUT);
+  }
+
+  /** Permanently stops acquisitions and waits for existing children to exit. */
+  close(): Promise<void> {
+    this.closed = true;
+    return (this.closing ??= this.clean());
   }
 
   async clean(): Promise<void> {
