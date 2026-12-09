@@ -313,6 +313,58 @@ function sandboxProcessTests(
       }
     });
 
+    it('should wait for a pending clean and children retained before close', async () => {
+      const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+      const firstChild = await pool.retain(processor);
+      const killChild = firstChild.kill.bind(firstChild);
+      let allowExit!: () => void;
+      const exitAllowed = new Promise<void>(resolve => {
+        allowExit = resolve;
+      });
+      const kill = vi
+        .spyOn(firstChild, 'kill')
+        .mockImplementationOnce(async (...args) => {
+          await exitAllowed;
+          return killChild(...args);
+        });
+
+      const cleaning = pool.clean();
+      let closing: Promise<void> | undefined;
+      try {
+        expect(kill).toHaveBeenCalledOnce();
+        expect(pool.retained).toEqual({});
+        const secondChild = await pool.retain(processor);
+        const secondExited = once(secondChild, 'exit');
+        let closeResolved = false;
+        closing = pool.close().then(() => {
+          closeResolved = true;
+        });
+
+        await expect(pool.retain(processor)).rejects.toThrow(
+          'Child pool is closed',
+        );
+        expect(secondChild.killed).toBe(true);
+        await secondExited;
+        await new Promise<void>(resolve => setImmediate(resolve));
+        expect(firstChild.hasProcessExited()).toBe(false);
+        expect(closeResolved).toBe(false);
+
+        allowExit();
+        await Promise.all([cleaning, closing]);
+        expect(firstChild.hasProcessExited()).toBe(true);
+        expect(secondChild.hasProcessExited()).toBe(true);
+        expect(closeResolved).toBe(true);
+        expect(pool.retained).toEqual({});
+        expect(pool.free).toEqual({});
+        expect(pool['initializing'].size).toBe(0);
+        expect(pool['pendingCleanups'].size).toBe(0);
+      } finally {
+        allowExit();
+        kill.mockRestore();
+        await Promise.all([cleaning, closing]);
+      }
+    });
+
     it('should not throw or double-kill when killing an already-exited child', async () => {
       const processor = __dirname + '/fixtures/fixture_processor_bar.js';
       const child = await pool.retain(processor);

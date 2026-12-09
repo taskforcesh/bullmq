@@ -20,6 +20,7 @@ export class ChildPool {
   retained: { [key: number]: Child } = {};
   free: { [key: string]: Child[] } = {};
   private initializing = new Set<Child>();
+  private pendingCleanups = new Set<Promise<void>>();
   private cleanGeneration = 0;
   private closed = false;
   private closing?: Promise<void>;
@@ -164,10 +165,22 @@ export class ChildPool {
     this.free = {};
     this.initializing.clear();
 
-    await Promise.all([
+    const priorCleanups = Array.from(this.pendingCleanups);
+    const cleanup = Promise.allSettled([
+      ...priorCleanups,
       ...activeChildren.map(c => this.kill(c, 'SIGTERM')),
       ...initializingChildren.map(c => this.kill(c, 'SIGKILL')),
-    ]);
+    ]).then(results => {
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) {
+        throw failure.reason;
+      }
+    });
+    const tracked = cleanup.finally(() => {
+      this.pendingCleanups.delete(tracked);
+    });
+    this.pendingCleanups.add(tracked);
+    return tracked;
   }
 
   getFree(id: string): Child[] {
