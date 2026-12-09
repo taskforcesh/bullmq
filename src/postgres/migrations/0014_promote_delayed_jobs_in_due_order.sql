@@ -44,7 +44,7 @@ BEGIN
      WHERE queue = p_queue
        AND state = 'delayed'
        AND process_at_ms <= p_now
-     ORDER BY process_at_ms, seq
+     ORDER BY process_at_ms, abs(seq)
        FOR UPDATE
   LOOP
     UPDATE job
@@ -134,7 +134,7 @@ BEGIN
     SELECT id
       FROM job
      WHERE queue = p_queue AND state = 'delayed'
-     ORDER BY process_at_ms, seq
+     ORDER BY process_at_ms, abs(seq)
      LIMIT p_count
        FOR UPDATE
   LOOP

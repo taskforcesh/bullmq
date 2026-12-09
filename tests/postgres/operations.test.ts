@@ -1314,6 +1314,40 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  it.each(['moveToActive', 'promoteJobs'] as const)(
+    'promotes LIFO delayed jobs with the same due time in enqueue order (%s)',
+    async path => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const token = randomUUID();
+        const timestamp = Date.now();
+        const delay = path === 'promoteJobs' ? 10000 : 20;
+        const lifoJob = (): JobJson =>
+          makeJob({ delay, timestamp, opts: { attempts: 3, lifo: true } });
+        const first = await backend.addJob(lifoJob(), '');
+        const second = await backend.addJob(lifoJob(), '');
+
+        if (path === 'promoteJobs') {
+          expect(await backend.promoteJobs()).toBe(2);
+        } else {
+          await new Promise(r =>
+            setTimeout(r, Math.max(0, timestamp + 60 - Date.now())),
+          );
+        }
+
+        const claimed: string[] = [];
+        for (let i = 0; i < 2; i++) {
+          const [, id] = await backend.moveToActive(token);
+          claimed.push(id as string);
+        }
+        expect(claimed).toEqual([first, second]);
+      } finally {
+        await backend.close();
+      }
+    },
+  );
+
   describe('deduplication reschedule', () => {
     it.each([false, true])(
       'preserves payload and updates the due time (extend=%s)',
