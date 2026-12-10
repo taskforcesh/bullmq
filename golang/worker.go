@@ -8,7 +8,6 @@ import (
 	"math"
 	"math/rand/v2"
 	"runtime/debug"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -148,23 +147,11 @@ type Worker struct {
 	limitUntil atomic.Int64
 	blockUntil atomic.Int64
 
-	mu     sync.Mutex
-	active map[string]*activeJob
+	// locks tracks the jobs being processed and renews their locks.
+	locks *lockManager
 
 	// manual holds the state of a worker without a processor.
 	manual manualState
-}
-
-type activeJob struct {
-	job *Job
-	// cancel cancels the job's context with a cause: ErrLockLost, or a
-	// cancelledError for Worker.CancelJob.
-	cancel context.CancelCauseFunc
-	// lockLost is set once the job's lock could not be renewed. It is
-	// guarded by Worker.mu and keeps the entry out of later renewal
-	// snapshots, so a processor that is slow to honor cancellation cannot
-	// produce a lock event on every tick.
-	lockLost bool
 }
 
 // clientNameSuffix returns the suffix of a worker's blocking connection name:
@@ -214,8 +201,10 @@ func NewWorker(queueName string, proc Processor, opts *WorkerOptions) (*Worker, 
 		slots:   slotState{limit: o.Concurrency},
 		wake:    make(chan struct{}, 1),
 		ctrl:    make(chan struct{}, 1),
-		active:  make(map[string]*activeJob),
 	}
+	w.locks = newLockManager(o.LockRenewTime, func(ctx context.Context, locks []JobLock) ([]string, error) {
+		return w.backend.ExtendLocks(ctx, locks, w.opts.LockDuration)
+	}, w.emit, w.emitError)
 	return w, nil
 }
 
@@ -331,9 +320,7 @@ func (w *Worker) IsPaused() bool { return w.paused.Load() }
 
 // ActiveCount returns how many jobs are currently being processed.
 func (w *Worker) ActiveCount() int {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return len(w.active)
+	return w.locks.count()
 }
 
 // CancelJob cancels the context of a job this worker is processing, with a
@@ -345,23 +332,13 @@ func (w *Worker) ActiveCount() int {
 // returns no error completes the job. It reports whether the job was being
 // processed.
 func (w *Worker) CancelJob(jobID, reason string) bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	a, ok := w.active[jobID]
-	if ok {
-		a.cancel(&cancelledError{reason: reason})
-	}
-	return ok
+	return w.locks.cancelJob(jobID, &cancelledError{reason: reason})
 }
 
 // CancelAllJobs cancels every job this worker is processing, as CancelJob
 // does.
 func (w *Worker) CancelAllJobs(reason string) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for _, a := range w.active {
-		a.cancel(&cancelledError{reason: reason})
-	}
+	w.locks.cancelAll(&cancelledError{reason: reason})
 }
 
 // Run starts the worker and blocks until it stops.
@@ -439,7 +416,7 @@ func (w *Worker) run(ctx context.Context) error {
 		w.wg.Add(1)
 		go func() {
 			defer w.wg.Done()
-			w.lockRenewalLoop(renewCtx)
+			w.locks.run(renewCtx)
 		}()
 	}
 
@@ -887,16 +864,9 @@ func (w *Worker) processJob(runCtx context.Context, job *Job) nextFetch {
 	defer release()
 
 	jobCtx, cancel := context.WithCancelCause(runCtx)
-	entry := &activeJob{job: job, cancel: cancel}
-	w.mu.Lock()
-	w.active[job.ID] = entry
-	w.mu.Unlock()
+	run := w.locks.track(job, cancel)
 	defer func() {
-		w.mu.Lock()
-		if current, ok := w.active[job.ID]; ok && current == entry {
-			delete(w.active, job.ID)
-		}
-		w.mu.Unlock()
+		w.locks.untrack(run)
 		cancel(nil)
 	}()
 
@@ -1305,117 +1275,6 @@ func (w *Worker) finishOptions(job *Job, target JobState) FinishOptions {
 		Limiter:      w.opts.Limiter,
 		Metrics:      w.opts.Metrics,
 	}
-}
-
-// lockRenewalLoop periodically extends the locks of all active jobs.
-//
-// All locks are renewed with a single extendLocks script call per tick, so the
-// time spent renewing does not grow with the number of active jobs, and each
-// call is bounded by LockRenewTime so a slow Redis cannot delay the next tick
-// past the renewal interval.
-func (w *Worker) lockRenewalLoop(ctx context.Context) {
-	ticker := time.NewTicker(w.opts.LockRenewTime)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-
-		w.mu.Lock()
-		snapshot := make([]*activeJob, 0, len(w.active))
-		for _, a := range w.active {
-			// A job without a token holds no lock to renew, and one whose
-			// lock was already lost has nothing left to renew either.
-			if a.job.token != "" && !a.lockLost {
-				snapshot = append(snapshot, a)
-			}
-		}
-		w.mu.Unlock()
-
-		if len(snapshot) == 0 {
-			continue
-		}
-
-		callCtx, cancel := context.WithTimeout(ctx, w.opts.LockRenewTime)
-		failed, err := w.extendLocks(callCtx, snapshot)
-		cancel()
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			// Transient error (e.g. network blip or timeout): keep the jobs
-			// running and just report it; the next tick retries.
-			w.emitError(err)
-			continue
-		}
-
-		var lost []string
-		for _, id := range failed {
-			w.mu.Lock()
-			current, ok := w.active[id]
-			// Skip jobs that finished, or were replaced, since the snapshot,
-			// and those already reported as lock-lost.
-			if ok && current.lockLost {
-				ok = false
-			}
-			if ok {
-				ok = snapshotContains(snapshot, current)
-			}
-			if ok {
-				current.lockLost = true
-			}
-			w.mu.Unlock()
-			if !ok {
-				continue
-			}
-			// The lock is gone: another worker may own the job now, so stop
-			// processing it locally.
-			current.cancel(ErrLockLost)
-			lost = append(lost, id)
-		}
-		if len(lost) > 0 {
-			w.emit(Event{Type: EventLockRenewalFailed, JobIDs: lost})
-			for _, id := range lost {
-				w.emitError(fmt.Errorf("bullmq: could not renew the lock of job %s: %w", id, ErrLockLost))
-			}
-		}
-		if renewed := renewedIDs(snapshot, failed); len(renewed) > 0 {
-			w.emit(Event{Type: EventLocksRenewed, JobIDs: renewed})
-		}
-	}
-}
-
-// renewedIDs returns the ids of the snapshot jobs that are not in failed.
-func renewedIDs(snapshot []*activeJob, failed []string) []string {
-	ids := make([]string, 0, len(snapshot))
-	for _, a := range snapshot {
-		if !slices.Contains(failed, a.job.ID) {
-			ids = append(ids, a.job.ID)
-		}
-	}
-	return ids
-}
-
-func snapshotContains(snapshot []*activeJob, a *activeJob) bool {
-	for _, s := range snapshot {
-		if s == a {
-			return true
-		}
-	}
-	return false
-}
-
-// extendLocks renews the locks of the given jobs with one backend call and
-// returns the ids whose lock could not be renewed (missing or owned by
-// another token).
-func (w *Worker) extendLocks(ctx context.Context, jobs []*activeJob) ([]string, error) {
-	locks := make([]JobLock, 0, len(jobs))
-	for _, a := range jobs {
-		locks = append(locks, JobLock{JobID: a.job.ID, Token: a.job.token})
-	}
-	return w.backend.ExtendLocks(ctx, locks, w.opts.LockDuration)
 }
 
 // stalledCheckLoop moves jobs whose lock expired back to the wait list. It
