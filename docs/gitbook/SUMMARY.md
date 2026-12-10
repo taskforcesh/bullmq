@@ -136,6 +136,7 @@
   - [Sandboxes for groups](bullmq-pro/groups/sandboxes-for-groups.md)
 - [Telemetry](bullmq-pro/telemetry.md)
 - [Batches](bullmq-pro/batches.md)
+- [Concurrency pool](bullmq-pro/concurrency-pool.md)
 - [NestJs](bullmq-pro/nestjs/README.md)
   - [Producers](bullmq-pro/nestjs/producers.md)
   - [Queue Events Listeners](bullmq-pro/nestjs/queue-events-listeners.md)
