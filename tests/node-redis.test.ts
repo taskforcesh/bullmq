@@ -275,6 +275,40 @@ describe('node-redis adapter', () => {
       expect(jobs.map(j => j.name)).toEqual(['bulk1', 'bulk2', 'bulk3']);
     });
 
+    it('should recover addBulk after SCRIPT FLUSH (NOSCRIPT)', async () => {
+      const first = await queue.addBulk([{ name: 'before-flush', data: {} }]);
+      expect(first).toHaveLength(1);
+
+      await rawClient.scriptFlush();
+
+      const afterFlush = await queue.addBulk([
+        { name: 'after-flush-1', data: { n: 1 } },
+        { name: 'after-flush-2', data: { n: 2 }, opts: { delay: 60000 } },
+        { name: 'after-flush-3', data: { n: 3 } },
+      ]);
+      expect(afterFlush).toHaveLength(3);
+      expect(afterFlush.map(j => j.name)).toEqual([
+        'after-flush-1',
+        'after-flush-2',
+        'after-flush-3',
+      ]);
+
+      // Partial NOSCRIPT: flush, cache only standard job script via add(), then
+      // run addBulk mixing standard and delayed jobs.
+      await rawClient.scriptFlush();
+      await queue.add('solo-cache-standard', {});
+
+      const mixed = await queue.addBulk([
+        { name: 'mixed-std', data: {} },
+        { name: 'mixed-delayed', data: {}, opts: { delay: 60000 } },
+      ]);
+      expect(mixed).toHaveLength(2);
+
+      const counts = await queue.getJobCounts('wait', 'delayed');
+      expect(counts.wait).toBe(5);
+      expect(counts.delayed).toBe(2);
+    });
+
     it('should get job counts', async () => {
       await queue.add('count-job', { x: 1 });
       const counts = await queue.getJobCounts('wait', 'active', 'completed');
