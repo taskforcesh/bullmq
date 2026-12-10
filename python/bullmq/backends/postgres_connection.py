@@ -203,6 +203,7 @@ class PostgresConnection:
         self._ready_lock = asyncio.Lock()
         self._listen_conn: Optional[psycopg.AsyncConnection] = None
         self._listen_lock = asyncio.Lock()
+        self._close_count = 0
         self._job_channel_listening = False
         self._application_name: Optional[str] = None
 
@@ -248,12 +249,20 @@ class PostgresConnection:
                     return PgResult(columns, rows, cur.rowcount)
                 return PgResult([], [], cur.rowcount)
 
+    @staticmethod
+    async def _close_quietly(conn: "psycopg.AsyncConnection") -> None:
+        try:
+            await conn.close()
+        except Exception:
+            pass
+
     async def listen_connection(self) -> "psycopg.AsyncConnection":
         """The dedicated autocommit connection used for LISTEN/NOTIFY waits."""
         if self._listen_conn is None or self._listen_conn.closed:
             async with self._listen_lock:
                 if self._listen_conn is None or self._listen_conn.closed:
-                    self._listen_conn = await psycopg.AsyncConnection.connect(
+                    close_count = self._close_count
+                    conn = await psycopg.AsyncConnection.connect(
                         self.conninfo,
                         autocommit=True,
                         options=self._options,
@@ -265,11 +274,24 @@ class PostgresConnection:
                         **_LISTEN_KEEPALIVE_PARAMS,
                     )
                     if self._application_name:
-                        await self._listen_conn.execute(
-                            "SELECT set_config('application_name', %s, false)",
-                            (self._application_name,),
+                        try:
+                            await conn.execute(
+                                "SELECT set_config('application_name', %s, false)",
+                                (self._application_name,),
+                            )
+                        except BaseException:  # also on cancel, so the connection does not leak
+                            await self._close_quietly(conn)
+                            raise
+                    if self._close_count != close_count:
+                        # close() ran while this connection was opening and could not see it.
+                        await self._close_quietly(conn)
+                        raise psycopg.OperationalError(
+                            "the connection was closed while the LISTEN connection was opening"
                         )
+                    # No await between these two lines: callers on the fast path must not see
+                    # the new connection while the flag still belongs to the old one.
                     self._job_channel_listening = False
+                    self._listen_conn = conn
         return self._listen_conn
 
     async def ensure_job_channel(self) -> "psycopg.AsyncConnection":
@@ -305,6 +327,7 @@ class PostgresConnection:
             await conn.execute("SELECT set_config('application_name', %s, false)", (name,))
 
     async def close(self) -> None:
+        self._close_count += 1
         if self._listen_conn is not None:
             try:
                 await self._listen_conn.close()
