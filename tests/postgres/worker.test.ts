@@ -235,7 +235,12 @@ describe('PostgreSQL Worker (end-to-end)', () => {
   it('emits a delayed event with the new timestamp on job.changeDelay', async () => {
     const qname = `wq-${randomUUID()}`;
     const queue = new Queue(qname, { connection: {} });
-    const queueEvents = new QueueEvents(qname, { connection: {} });
+    // Read from the start of this fresh queue: waitUntilReady() does not wait
+    // for the event loop's first cursor query, so '$' could skip the add event.
+    const queueEvents = new QueueEvents(qname, {
+      connection: {},
+      lastEventId: '0',
+    });
     await queueEvents.waitUntilReady();
 
     const received: { jobId: string; delay: number }[] = [];
