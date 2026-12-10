@@ -386,9 +386,13 @@ class TestPostgresWorkerListing(unittest.IsolatedAsyncioTestCase):
             return None
 
         worker = Worker(queue_name, process, {"name": "py-w"})
-        try:
+
+        async def started():
             while not worker.running:
                 await asyncio.sleep(0.01)
+
+        try:
+            await asyncio.wait_for(started(), timeout=5)
 
             workers = await queue.get_workers()
         finally:
