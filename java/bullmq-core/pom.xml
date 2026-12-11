@@ -36,16 +36,6 @@
             <groupId>com.fasterxml.jackson.module</groupId>
             <artifactId>jackson-module-parameter-names</artifactId>
         </dependency>
-        <!-- MessagePack - optional for now due to network issues -->
-        <!-- <dependency>
-            <groupId>org.msgpack</groupId>
-            <artifactId>msgpack-jackson</artifactId>
-        </dependency> -->
-        <!-- Micrometer - optional for now due to network issues -->
-        <!-- <dependency>
-            <groupId>io.micrometer</groupId>
-            <artifactId>micrometer-api</artifactId>
-        </dependency> -->
         <dependency>
             <groupId>org.slf4j</groupId>
             <artifactId>slf4j-api</artifactId>
