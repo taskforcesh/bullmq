@@ -1,0 +1,118 @@
+name: Java CI
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - 'java/**'
+      - '.github/workflows/java.yml'
+  pull_request:
+    branches: [main, master]
+    paths:
+      - 'java/**'
+      - '.github/workflows/java.yml'
+
+jobs:
+  build:
+    name: Build and Test (Java ${{ matrix.java }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        java: [17, 21]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK ${{ matrix.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+          cache-key-prefix: bullmq-java-${{ matrix.java }}
+
+      - name: Build with Maven
+        working-directory: ./java
+        run: mvn -B clean compile --file pom.xml
+
+      - name: Run unit tests
+        working-directory: ./java
+        run: mvn -B test --file pom.xml
+
+      - name: Run integration tests
+        working-directory: ./java
+        run: mvn -B verify -DskipITs=false --file pom.xml
+        env:
+          TESTCONTAINERS_RYUK_DISABLED: true
+
+      - name: Upload JaCoCo coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: jacoco-coverage-java-${{ matrix.java }}
+          path: java/**/target/site/jacoco/
+          retention-days: 7
+
+  checkstyle:
+    name: Checkstyle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+          cache-key-prefix: bullmq-java-checkstyle
+
+      - name: Run Checkstyle
+        working-directory: ./java
+        run: mvn -B checkstyle:check --file pom.xml
+
+  spotless:
+    name: Spotless
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+          cache-key-prefix: bullmq-java-spotless
+
+      - name: Run Spotless Check
+        working-directory: ./java
+        run: mvn -B spotless:check --file pom.xml
+
+  dependency-check:
+    name: Dependency Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: maven
+          cache-key-prefix: bullmq-java-depcheck
+
+      - name: Run OWASP Dependency Check
+        working-directory: ./java
+        run: mvn -B org.owasp:dependency-check-maven:check --file pom.xml
+        continue-on-error: true
+
+      - name: Upload Dependency Check Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          path: java/**/target/dependency-check-report.html
+          retention-days: 7
