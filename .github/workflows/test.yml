@@ -277,7 +277,7 @@ jobs:
       - name: Install dependencies with ioredis 6
         if: env.should_run == 'true'
         run: |
-          npm pkg set resolutions.ioredis=6.1.1
+          npm pkg set dependencies.ioredis=^6.1.1
           yarn install --ignore-engines --non-interactive
           node -e "const v = require('ioredis/package.json').version; console.log('ioredis', v); if (!v.startsWith('6.')) process.exit(1)"
       - if: env.should_run == 'true'
