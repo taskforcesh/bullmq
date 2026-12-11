@@ -301,7 +301,12 @@
       "enabled": false
     },
     {
-      "description": "Cargo resolves ONE version per crate: crates pinned with `=` in both [dependencies] and [dev-dependencies] (e.g. tokio) must move in the same PR, so keep Rust dev-dependencies in the Rust groups",
+      "description": "Keep compatible crate ranges for BullMQ consumers and update Cargo.lock for in-range releases",
+      "matchManagers": ["cargo"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
+      "description": "Group Rust runtime and dev updates together for shared crates such as tokio",
       "matchCategories": ["rust"],
       "matchDepTypes": ["dev-dependencies"],
       "groupName": "Rust dependencies",
