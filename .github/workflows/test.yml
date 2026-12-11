@@ -238,6 +238,55 @@ jobs:
       - if: env.should_run == 'true'
         run: yarn test:ioredis
 
+  # BullMQ 5.x depends on ioredis 5, but users can override it with ioredis 6
+  # (for example to pick up the fix for CVE-2026-93435 in redis-parser, which
+  # ioredis 5 uses). ioredis 6 requires Node.js 20 or newer and talks RESP3 by
+  # default, so run the suite with it to keep that override working.
+  ioredis-6:
+    runs-on: ubuntu-latest
+    needs: [changes, ioredis-redis]
+
+    name: testing ioredis@6 node@${{ matrix.node-version }}, redis@${{ matrix.redis-version }}
+
+    env:
+      should_run: ${{ needs.changes.outputs.node == 'true' || needs.changes.outputs.lua == 'true' }}
+
+    strategy:
+      matrix:
+        node-version: [lts/*]
+        redis-version: [7-alpine]
+
+    steps:
+      - name: Skip when node/lua inputs are unchanged
+        if: env.should_run != 'true'
+        run: echo "No node/lua changes detected; skipping ioredis 6 test steps."
+      - name: Checkout repository
+        if: env.should_run == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Use Node.js ${{ matrix.node-version }}
+        if: env.should_run == 'true'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'yarn'
+      - name: Start Redis
+        if: env.should_run == 'true'
+        uses: supercharge/redis-github-action@bc274cb7238cd63a45029db04ee48c07a72609fd # 1.8.1
+        with:
+          redis-version: ${{ matrix.redis-version }}
+      - name: Install dependencies with ioredis 6
+        if: env.should_run == 'true'
+        run: |
+          npm pkg set dependencies.ioredis=^6.1.1
+          yarn install --ignore-engines --non-interactive
+          node -e "const v = require('ioredis/package.json').version; console.log('ioredis', v); if (!v.startsWith('6.')) process.exit(1)"
+      - if: env.should_run == 'true'
+        run: yarn build
+      - if: env.should_run == 'true'
+        run: yarn test
+      - if: env.should_run == 'true'
+        run: yarn test:ioredis
+
   node-redis:
     runs-on: ubuntu-latest
     needs: [changes, ioredis-redis]
