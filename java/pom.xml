@@ -23,8 +23,8 @@
         <spring-boot.version>3.2.5</spring-boot.version>
         <lettuce.version>6.3.0.RELEASE</lettuce.version>
         <jackson.version>2.17.0</jackson.version>
-        <msgpack.version>0.8.26</msgpack.version>
-        <micrometer.version>1.11.4</micrometer.version>
+        <msgpack.version>0.6.12</msgpack.version>
+        <micrometer.version>1.10.0</micrometer.version>
         <opentelemetry.version>1.36.0</opentelemetry.version>
         <testcontainers.version>1.19.8</testcontainers.version>
         <junit.version>5.10.2</junit.version>
@@ -77,15 +77,15 @@
                 <version>${jackson.version}</version>
             </dependency>
 
-            <!-- MessagePack -->
-            <dependency>
+            <!-- MessagePack - optional (version not in Maven Central) -->
+            <!-- <dependency>
                 <groupId>org.msgpack</groupId>
                 <artifactId>msgpack-jackson</artifactId>
                 <version>${msgpack.version}</version>
-            </dependency>
+            </dependency> -->
 
-            <!-- Micrometer -->
-            <dependency>
+            <!-- Micrometer - optional (version not in Maven Central) -->
+            <!-- <dependency>
                 <groupId>io.micrometer</groupId>
                 <artifactId>micrometer-api</artifactId>
                 <version>${micrometer.version}</version>
@@ -94,7 +94,7 @@
                 <groupId>io.micrometer</groupId>
                 <artifactId>micrometer-registry-prometheus</artifactId>
                 <version>${micrometer.version}</version>
-            </dependency>
+            </dependency> -->
 
             <!-- OpenTelemetry -->
             <dependency>
