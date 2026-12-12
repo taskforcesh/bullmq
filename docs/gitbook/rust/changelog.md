@@ -1,3 +1,24 @@
+## [1.5.4](https://github.com/taskforcesh/bullmq/compare/vrs1.5.3...vrs1.5.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update crate serde_json to v1.0.157 [rust] ([#5291](https://github.com/taskforcesh/bullmq/issues/5291)) ([c6dca4a](https://github.com/taskforcesh/bullmq/commit/c6dca4a4b8a7cb889c0067a63ee53ed50d252081))
+
+## [1.5.3](https://github.com/taskforcesh/bullmq/compare/vrs1.5.2...vrs1.5.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** update security patches [rust] [security] ([#5181](https://github.com/taskforcesh/bullmq/issues/5181)) ([f4c636c](https://github.com/taskforcesh/bullmq/commit/f4c636cef9858165de11480542244e7c78baea27))
+
+## [1.5.2](https://github.com/taskforcesh/bullmq/compare/vrs1.5.1...vrs1.5.2) (2026-11-18)
+
+
+### Bug Fixes
+
+* **deps:** update crate redis to v1.8.2 [rust] ([#5151](https://github.com/taskforcesh/bullmq/issues/5151)) ([c7004d6](https://github.com/taskforcesh/bullmq/commit/c7004d65be47aadc89e037f0d93f2d17ae58f52b))
+
 ## [1.5.1](https://github.com/taskforcesh/bullmq/compare/vrs1.5.0...vrs1.5.1) (2026-11-12)
 
 
