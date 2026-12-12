@@ -251,7 +251,7 @@ export function getParentKey(opts: ParentOptions): string | undefined {
 }
 
 export const clientCommandMessageReg =
-  /ERR unknown command ['`]\s*client\s*['`]/;
+  /ERR unknown command ['`]\s*client\s*['`]/i;
 
 export const DELAY_TIME_5 = 5000;
 
