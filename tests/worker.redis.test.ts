@@ -319,6 +319,52 @@ describe('workers (redis-only)', () => {
   });
 
   describe('when prioritized jobs are added', () => {
+    it.each([false, true])(
+      'preserves priority when recovering a stalled job (paused: %s)',
+      async paused => {
+        const worker = new Worker(queueName, null, {
+          connection,
+          prefix,
+          autorun: false,
+        });
+        try {
+          const client = await getRedisClient(queue);
+          const backend = worker.getBackend();
+          const stalled = await queue.add('stalled', {}, { priority: 10 });
+          const active = await worker.getNextJob('first', { block: false });
+          expect(active?.id).toBe(stalled.id);
+
+          // Mark the active job, then simulate loss of the worker's lock.
+          await backend.moveStalledJobsToWait();
+          await client.del(queue.toKey(`${stalled.id}:lock`));
+          await client.del(queue.toKey('stalled-check'));
+          const urgent = await queue.add('urgent', {}, { priority: 1 });
+          const peer = await queue.add('peer', {}, { priority: 10 });
+          if (paused) {
+            await queue.pause();
+          }
+          await client.del(queue.toKey('marker'));
+
+          expect(await backend.moveStalledJobsToWait()).toEqual([stalled.id]);
+          const marker = await client.zscore(queue.toKey('marker'), '0');
+          expect(marker !== null).toBe(!paused);
+          if (paused) {
+            await queue.resume();
+          }
+
+          // Urgent work wins, but the recovered job keeps its place ahead
+          // of new work at the same priority.
+          for (const expected of [urgent, stalled, peer]) {
+            const job = await worker.getNextJob('next', { block: false });
+            expect(job?.id).toBe(expected.id);
+            await job!.moveToCompleted('done', 'next', false);
+          }
+        } finally {
+          await worker.close();
+        }
+      },
+    );
+
     describe('when priority counter is having a high number', () => {
       it('should process jobs by priority', async () => {
         let processor;
