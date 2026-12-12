@@ -1,0 +1,19 @@
+# Maven
+target/
+*.class
+
+# IDE
+.classpath
+.settings/
+*.iml
+.idea/
+*.ipr
+*.iws
+
+# Logs
+*.log
+hs_err_pid*
+
+# OS
+.DS_Store
+Thumbs.db
