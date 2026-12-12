@@ -276,7 +276,56 @@ var workerOpts = WorkerOptions.builder()
     .build();
 ```
 
-### 4. Use FlowProducer for job dependencies
+### 4. Use QueueEvents for real-time event consumption
+
+```java
+import io.github.taskforcesh.bullmq.QueueEvents;
+import io.github.taskforcesh.bullmq.model.EventEntry;
+
+// Create a QueueEvents consumer
+var queueEvents = queue.createQueueEvents();
+
+// Listen for specific events
+queueEvents.on("completed", event -> {
+    System.out.println("Job completed: " + event.getJobId() + " - " + event.getJobName());
+});
+
+queueEvents.on("failed", event -> {
+    System.out.println("Job failed: " + event.getJobId() + " - " + event.getFailedReason());
+});
+
+// Listen for all events
+queueEvents.on(event -> {
+    System.out.println("Event: " + event.getEvent() + " - Job: " + event.getJobId());
+});
+
+// Start consuming events
+queueEvents.start();
+
+// Graceful shutdown
+Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+    queueEvents.close(Duration.ofSeconds(10)).toCompletableFuture().join();
+}));
+```
+
+#### QueueEvents with options
+```java
+import io.github.taskforcesh.bullmq.opts.QueueEventsOptions;
+
+var queueEventsOpts = QueueEventsOptions.builder()
+    .startFrom("0-0")  // Start from beginning of stream
+    .build();
+
+var queueEvents = queue.createQueueEvents(queueEventsOpts);
+
+queueEvents.on("added", event -> System.out.println("Job added: " + event.getJobId()));
+queueEvents.on("progress", event -> System.out.println("Progress: " + event.getJobId() + " = " + event.getJobData()));
+queueEvents.on("stalled", event -> System.out.println("Job stalled: " + event.getJobId()));
+
+queueEvents.start();
+```
+
+### 5. Use FlowProducer for job dependencies
 
 ```java
 import io.github.taskforcesh.bullmq.FlowProducer;
@@ -311,7 +360,7 @@ List<String> jobIds = flowProducer.addFlow(List.of(
 )).toCompletableFuture().join();
 ```
 
-### 5. Use JobScheduler for repeatable/cron jobs
+### 6. Use JobScheduler for repeatable/cron jobs
 
 ```java
 import io.github.taskforcesh.bullmq.JobScheduler;
@@ -350,7 +399,7 @@ List<SchedulerData> schedulers = scheduler.getJobSchedulers(0, 10).toCompletable
 scheduler.removeJobScheduler("cleanup-job:every:300000").toCompletableFuture().join();
 ```
 
-### 6. Spring Boot Integration
+### 7. Spring Boot Integration
 
 Add the starter:
 ```xml
@@ -388,7 +437,7 @@ public class EmailWorker {
 }
 ```
 
-### 7. Testing with Testcontainers
+### 8. Testing with Testcontainers
 
 ```xml
 <dependency>
