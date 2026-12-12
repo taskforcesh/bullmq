@@ -147,6 +147,178 @@ bullmq:
           delay: 1000
 ```
 
+## Quick Start
+
+### 1. Add dependencies (Maven)
+
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>io.github.taskforcesh.bullmq</groupId>
+      <artifactId>bullmq-bom</artifactId>
+      <version>1.0.0-SNAPSHOT</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+<dependencies>
+  <dependency>
+    <groupId>io.github.taskforcesh.bullmq</groupId>
+    <artifactId>bullmq-core</artifactId>
+  </dependency>
+</dependencies>
+```
+
+### 2. Create a queue and add jobs
+
+```java
+import io.github.taskforcesh.bullmq.backend.BackendBuilder;
+import io.github.taskforcesh.bullmq.backend.IQueueBackend;
+import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
+import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
+import io.github.taskforcesh.bullmq.opts.QueueOptions;
+
+import java.time.Duration;
+import java.util.concurrent.CompletionStage;
+
+public class QuickStart {
+    public static void main(String[] args) {
+        // Configure connection
+        var connectionOpts = ConnectionOptions.builder()
+            .host("localhost")
+            .port(6379)
+            .build();
+
+        var queueOpts = QueueOptions.builder()
+            .name("my-queue")
+            .prefix("bull")
+            .connection(connectionOpts)
+            .build();
+
+        // Build backend
+        var backend = BackendBuilder.create(connectionOpts, queueOpts)
+            .buildAndWaitReady(Duration.ofSeconds(30), Duration.ofSeconds(1));
+
+        // Add a job
+        CompletionStage<String> jobIdFuture = backend.addJob(AddJobOptions.builder()
+            .name("send-email")
+            .data("{\"to\":\"user@example.com\",\"subject\":\"Hello\"}")
+            .priority(1)
+            .attempts(3)
+            .backoff(BackoffOptions.exponential(1000))
+            .build());
+
+        String jobId = jobIdFuture.toCompletableFuture().join();
+        System.out.println("Job added: " + jobId);
+
+        // Process jobs with a worker (see Worker example below)
+        // ...
+
+        // Clean shutdown
+        backend.close();
+    }
+}
+```
+
+### 3. Process jobs with a Worker
+
+```java
+import io.github.taskforcesh.bullmq.Worker;
+import io.github.taskforcesh.bullmq.WorkerOptions;
+
+var worker = Worker.create(queueOpts, job -> {
+    String data = job.getData();
+    System.out.println("Processing: " + data);
+    
+    // Your job logic here
+    sendEmail(data);
+    
+    return CompletableFuture.completedFuture("done");
+});
+
+worker.start();
+
+// Graceful shutdown
+Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+    worker.close();
+    backend.close();
+}));
+```
+
+### 4. Spring Boot Integration
+
+Add the starter:
+```xml
+<dependency>
+  <groupId>io.github.taskforcesh.bullmq</groupId>
+  <artifactId>bullmq-spring-boot-starter</artifactId>
+</dependency>
+```
+
+Configure in `application.yml`:
+```yaml
+bullmq:
+  redis:
+    host: localhost
+    port: 6379
+  queues:
+    my-queue:
+      default-job-options:
+        attempts: 3
+        backoff:
+          type: exponential
+          delay: 1000
+```
+
+Use `@BullWorker` annotation:
+```java
+@Component
+public class EmailWorker {
+    
+    @BullWorker(queue = "my-queue")
+    public void processEmail(JobData job) {
+        String email = job.getData();
+        // process email
+    }
+}
+```
+
+### 5. Testing with Testcontainers
+
+```xml
+<dependency>
+  <groupId>io.github.taskforcesh.bullmq</groupId>
+  <artifactId>bullmq-test-support</artifactId>
+  <scope>test</scope>
+</dependency>
+```
+
+```java
+@SpringBootTest
+@Testcontainers
+class MyQueueTest {
+    
+    @Container
+    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    
+    @Autowired
+    IQueueBackend backend;
+    
+    @Test
+    void testAddJob() {
+        String jobId = backend.addJob(AddJobOptions.builder()
+            .name("test-job")
+            .data("test-data")
+            .build()).toCompletableFuture().join();
+        
+        assertNotNull(jobId);
+    }
+}
+```
+
 ## License
 
 MIT License - see LICENSE file for details.
