@@ -3,6 +3,7 @@ import unittest
 import time
 from types import SimpleNamespace
 from typing import cast
+from uuid import uuid4
 from unittest.mock import AsyncMock, patch
 
 import psycopg
@@ -14,6 +15,7 @@ from bullmq.backends.postgres_connection import (
     quote_schema_name,
     run_migrations,
 )
+from bullmq import Queue, Worker
 from bullmq.job import Job
 
 
@@ -129,17 +131,6 @@ class _FakeConnection:
         return self._cursor
 
 
-class _CursorContext:
-    def __init__(self, cursor):
-        self._cursor = cursor
-
-    async def __aenter__(self):
-        return self._cursor
-
-    async def __aexit__(self, exc_type, exc, tb):
-        return False
-
-
 class TestRunMigrations(unittest.IsolatedAsyncioTestCase):
     async def test_returns_last_applied_migration_version(self):
         cursor = _FakeCursor(current_version=1)
@@ -216,14 +207,9 @@ class TestPostgresConnection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(connect.await_count, 2)
         second_conn.execute.assert_awaited_once_with("LISTEN bullmq_jobs")
 
-    async def test_listen_connection_applies_last_application_name_when_created(self):
-        main_cursor = SimpleNamespace(execute=AsyncMock())
-        main_conn = SimpleNamespace(
-            closed=False,
-            cursor=lambda: _CursorContext(main_cursor),
-        )
+    async def test_set_application_name_names_only_the_listen_connection(self):
         listen_conn = SimpleNamespace(closed=False, execute=AsyncMock())
-        connect = AsyncMock(side_effect=[main_conn, listen_conn])
+        connect = AsyncMock(return_value=listen_conn)
         connection = PostgresConnection()
         connection.wait_until_ready = AsyncMock()
 
@@ -233,18 +219,137 @@ class TestPostgresConnection(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertIsNone(connection._listen_conn)
             await connection.set_application_name("tenant_a:queue:w:1")
-            self.assertIsNone(connection._listen_conn)
-            await connection.listen_connection()
 
-        main_cursor.execute.assert_awaited_once_with(
-            "SELECT set_config('application_name', %s, false)",
-            ("tenant_a:queue:w:1",),
-        )
+        self.assertEqual(connect.await_count, 1)
+        self.assertIs(connection._listen_conn, listen_conn)
+        self.assertIsNone(connection._conn)
         connection.wait_until_ready.assert_awaited_once()
         listen_conn.execute.assert_awaited_once_with(
             "SELECT set_config('application_name', %s, false)",
             ("tenant_a:queue:w:1",),
         )
+
+    async def test_listen_connection_reapplies_name_after_reconnect(self):
+        first_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        second_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        connect = AsyncMock(side_effect=[first_conn, second_conn])
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            await connection.set_application_name("tenant_a:queue:w:1")
+            first_conn.closed = True
+            await connection.listen_connection()
+
+        self.assertEqual(connect.await_count, 2)
+        self.assertIsNone(connection._conn)
+        second_conn.execute.assert_awaited_once_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:1",),
+        )
+
+    async def test_concurrent_set_application_name_opens_one_listen_connection(self):
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+
+        async def slow_connect(*args, **kwargs):
+            await asyncio.sleep(0)
+            return listen_conn
+
+        connect = AsyncMock(side_effect=slow_connect)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            await asyncio.gather(
+                connection.set_application_name("tenant_a:queue:w:1"),
+                connection.set_application_name("tenant_a:queue:w:1"),
+            )
+
+        self.assertEqual(connect.await_count, 1)
+        listen_conn.execute.assert_awaited_once_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:1",),
+        )
+        self.assertIsNone(connection._conn)
+
+    async def test_concurrent_set_application_name_keeps_last_name(self):
+        naming = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_execute(query, params):
+            naming.set()
+            await release.wait()
+
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock(side_effect=slow_execute))
+        connect = AsyncMock(return_value=listen_conn)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            first = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:1"))
+            await naming.wait()  # the new connection is being named with w:1
+            second = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:2"))
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(first, second)
+
+        self.assertEqual(connect.await_count, 1)
+        listen_conn.execute.assert_awaited_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:2",),
+        )
+        self.assertEqual(connection._application_name, "tenant_a:queue:w:2")
+
+    async def test_concurrent_rename_back_to_previous_name_is_not_skipped(self):
+        naming = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_execute(query, params):
+            if params == ("tenant_a:queue:w:2",):
+                naming.set()
+                await release.wait()
+
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock(side_effect=slow_execute))
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+        connection._listen_conn = listen_conn
+        connection._listen_conn_name = "tenant_a:queue:w:1"
+
+        first = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:2"))
+        await naming.wait()  # the connection is being renamed to w:2
+        second = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:1"))
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(first, second)
+
+        listen_conn.execute.assert_awaited_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:1",),
+        )
+        self.assertEqual(connection._listen_conn_name, "tenant_a:queue:w:1")
+
+    async def test_set_application_name_ignores_empty_name(self):
+        connect = AsyncMock()
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            await connection.set_application_name("")
+
+        connect.assert_not_awaited()
+        self.assertIsNone(connection._application_name)
 
     async def test_listen_connection_enables_tcp_keepalives(self):
         # A worker may block on the LISTEN connection for up to an hour, so a
@@ -265,13 +370,8 @@ class TestPostgresConnection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kwargs["keepalives_idle"], 10)
 
     async def test_set_application_name_updates_existing_listen_connection(self):
-        main_cursor = SimpleNamespace(execute=AsyncMock())
-        main_conn = SimpleNamespace(
-            closed=False,
-            cursor=lambda: _CursorContext(main_cursor),
-        )
         listen_conn = SimpleNamespace(closed=False, execute=AsyncMock())
-        connect = AsyncMock(side_effect=[listen_conn, main_conn])
+        connect = AsyncMock(return_value=listen_conn)
         connection = PostgresConnection()
         connection.wait_until_ready = AsyncMock()
 
@@ -284,15 +384,224 @@ class TestPostgresConnection(unittest.IsolatedAsyncioTestCase):
             listen_conn.execute.assert_not_awaited()
             await connection.set_application_name("tenant_a:queue:w:2")
 
-        main_cursor.execute.assert_awaited_once_with(
-            "SELECT set_config('application_name', %s, false)",
-            ("tenant_a:queue:w:2",),
-        )
+        self.assertEqual(connect.await_count, 1)
+        self.assertIsNone(connection._conn)
         connection.wait_until_ready.assert_awaited_once()
         listen_conn.execute.assert_awaited_once_with(
             "SELECT set_config('application_name', %s, false)",
             ("tenant_a:queue:w:2",),
         )
+
+    async def test_set_application_name_twice_keeps_last_name_on_listen_connection(self):
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        connect = AsyncMock(return_value=listen_conn)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            await connection.set_application_name("tenant_a:queue:w:1")
+            await connection.set_application_name("tenant_a:queue:w:2")
+
+        self.assertEqual(connect.await_count, 1)
+        self.assertIsNone(connection._conn)
+        self.assertEqual(listen_conn.execute.await_count, 2)
+        listen_conn.execute.assert_awaited_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:2",),
+        )
+
+    async def test_set_application_name_raises_connect_error_and_retries(self):
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        connect = AsyncMock(
+            side_effect=[psycopg.OperationalError("connection refused"), listen_conn]
+        )
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            with self.assertRaises(psycopg.OperationalError):
+                await connection.set_application_name("tenant_a:queue:w:1")
+            await connection.set_application_name("tenant_a:queue:w:1")
+
+        self.assertEqual(connect.await_count, 2)
+        listen_conn.execute.assert_awaited_once_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:1",),
+        )
+
+    async def test_ensure_job_channel_listens_when_rebuild_is_in_progress(self):
+        entered = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def second_execute(query, params=None):
+            if query.startswith("SELECT set_config"):
+                entered.set()
+                await gate.wait()
+
+        first_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        second_conn = SimpleNamespace(
+            closed=False, execute=AsyncMock(side_effect=second_execute)
+        )
+        connect = AsyncMock(side_effect=[first_conn, second_conn])
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            await connection.set_application_name("tenant_a:queue:w:1")
+            await connection.ensure_job_channel()
+            first_conn.closed = True
+
+            rebuild = asyncio.create_task(connection.listen_connection())
+            await entered.wait()
+            subscribe = asyncio.create_task(connection.ensure_job_channel())
+            await asyncio.sleep(0)
+            gate.set()
+            results = await asyncio.gather(rebuild, subscribe)
+
+        second_conn.execute.assert_any_await("LISTEN bullmq_jobs")
+        self.assertEqual(results, [second_conn, second_conn])
+        self.assertIs(connection._job_channel_listening, True)
+
+    async def test_listen_connection_closes_new_connection_when_naming_fails(self):
+        old_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        failing_conn = SimpleNamespace(
+            closed=False,
+            execute=AsyncMock(side_effect=psycopg.OperationalError("naming failed")),
+            close=AsyncMock(),
+        )
+        next_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        connect = AsyncMock(side_effect=[old_conn, failing_conn, next_conn])
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            await connection.set_application_name("tenant_a:queue:w:1")
+            old_conn.closed = True
+            with self.assertRaises(psycopg.OperationalError):
+                await connection.listen_connection()
+            failing_conn.close.assert_awaited_once()
+            self.assertIs(connection._listen_conn, old_conn)
+
+            self.assertIs(await connection.listen_connection(), next_conn)
+
+        self.assertEqual(connect.await_count, 3)
+
+    async def test_listen_connection_raises_naming_error_when_close_fails(self):
+        failing_conn = SimpleNamespace(
+            closed=False,
+            execute=AsyncMock(side_effect=psycopg.OperationalError("naming failed")),
+            close=AsyncMock(side_effect=RuntimeError("close failed")),
+        )
+        connect = AsyncMock(return_value=failing_conn)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            with self.assertRaisesRegex(psycopg.OperationalError, "naming failed"):
+                await connection.set_application_name("tenant_a:queue:w:1")
+
+        failing_conn.close.assert_awaited_once()
+        self.assertIsNone(connection._listen_conn)
+
+    async def test_listen_connection_closes_new_connection_when_cancelled(self):
+        entered = asyncio.Event()
+
+        async def hang(query, params=None):
+            entered.set()
+            await asyncio.Event().wait()
+
+        new_conn = SimpleNamespace(
+            closed=False, execute=AsyncMock(side_effect=hang), close=AsyncMock()
+        )
+        connect = AsyncMock(return_value=new_conn)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            task = asyncio.create_task(
+                connection.set_application_name("tenant_a:queue:w:1")
+            )
+            await entered.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        new_conn.close.assert_awaited_once()
+        self.assertIsNone(connection._listen_conn)
+
+    async def test_listen_connection_closes_new_connection_when_closed_during_rebuild(self):
+        entered = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def wait_for_gate(query, params=None):
+            entered.set()
+            await gate.wait()
+
+        new_conn = SimpleNamespace(
+            closed=False, execute=AsyncMock(side_effect=wait_for_gate), close=AsyncMock()
+        )
+        connect = AsyncMock(return_value=new_conn)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            task = asyncio.create_task(
+                connection.set_application_name("tenant_a:queue:w:1")
+            )
+            await entered.wait()
+            await connection.close()
+            gate.set()
+            with self.assertRaises(psycopg.OperationalError):
+                await task
+
+        new_conn.close.assert_awaited_once()
+        self.assertIsNone(connection._listen_conn)
+
+
+class TestPostgresWorkerListing(unittest.IsolatedAsyncioTestCase):
+    async def test_get_workers_lists_python_worker_once(self):
+        queue_name = f"__test_queue__{uuid4().hex}"
+        queue = Queue(queue_name)
+
+        async def process(job, token):
+            return None
+
+        worker = Worker(queue_name, process, {"name": "py-w"})
+
+        async def started():
+            while not worker.running:
+                await asyncio.sleep(0.01)
+
+        try:
+            await asyncio.wait_for(started(), timeout=5)
+
+            workers = await queue.get_workers()
+        finally:
+            await worker.close(force=True)
+            await queue.close()
+
+        self.assertEqual(len(workers), 1)
 
 
 class _FailingNotifiesConnection:
