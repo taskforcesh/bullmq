@@ -24,6 +24,18 @@ public final class RateLimiterOptions {
     this.groupKey = groupKey;
   }
 
+  public int maxJobs() {
+    return max;
+  }
+
+  public long windowMs() {
+    return duration;
+  }
+
+  public String key() {
+    return groupKey != null ? groupKey : "default";
+  }
+
   public static Builder builder() {
     return new Builder();
   }
