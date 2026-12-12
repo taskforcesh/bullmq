@@ -98,7 +98,7 @@ export interface MinimalJob<
    */
   timestamp: number;
   /**
-   * Number of attempts after the job has failed.
+   * Number of attempts that have finished, whether the job completed or failed.
    * @defaultValue 0
    */
   attemptsMade: number;
