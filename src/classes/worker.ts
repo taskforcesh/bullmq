@@ -1403,7 +1403,7 @@ export class Worker<
               return force || this.whenCurrentJobsFinished(false);
             },
             () => this.lockManager.close(),
-            () => this.childPool?.clean(),
+            () => this.childPool?.close(),
             () => this.backend.close(force),
           ];
 
