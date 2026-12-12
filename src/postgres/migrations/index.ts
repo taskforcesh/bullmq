@@ -121,8 +121,13 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 14,
+    name: '0014_add_flow_missing_parent_error',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_add_flow_missing_parent_error.sql'),
+  },
 ];
-
 /**
  * The highest schema version this BullMQ build knows how to produce. Explicit
  * migration applies older pending versions.
