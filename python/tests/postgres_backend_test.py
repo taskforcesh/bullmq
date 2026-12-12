@@ -278,6 +278,65 @@ class TestPostgresConnection(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(connection._conn)
 
+    async def test_concurrent_set_application_name_keeps_last_name(self):
+        naming = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_execute(query, params):
+            naming.set()
+            await release.wait()
+
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock(side_effect=slow_execute))
+        connect = AsyncMock(return_value=listen_conn)
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            first = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:1"))
+            await naming.wait()  # the new connection is being named with w:1
+            second = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:2"))
+            await asyncio.sleep(0)
+            release.set()
+            await asyncio.gather(first, second)
+
+        self.assertEqual(connect.await_count, 1)
+        listen_conn.execute.assert_awaited_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:2",),
+        )
+        self.assertEqual(connection._application_name, "tenant_a:queue:w:2")
+
+    async def test_concurrent_rename_back_to_previous_name_is_not_skipped(self):
+        naming = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_execute(query, params):
+            if params == ("tenant_a:queue:w:2",):
+                naming.set()
+                await release.wait()
+
+        listen_conn = SimpleNamespace(closed=False, execute=AsyncMock(side_effect=slow_execute))
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+        connection._listen_conn = listen_conn
+        connection._listen_conn_name = "tenant_a:queue:w:1"
+
+        first = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:2"))
+        await naming.wait()  # the connection is being renamed to w:2
+        second = asyncio.create_task(connection.set_application_name("tenant_a:queue:w:1"))
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(first, second)
+
+        listen_conn.execute.assert_awaited_with(
+            "SELECT set_config('application_name', %s, false)",
+            ("tenant_a:queue:w:1",),
+        )
+        self.assertEqual(connection._listen_conn_name, "tenant_a:queue:w:1")
+
     async def test_set_application_name_ignores_empty_name(self):
         connect = AsyncMock()
         connection = PostgresConnection()

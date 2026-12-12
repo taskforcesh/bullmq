@@ -206,6 +206,7 @@ class PostgresConnection:
         self._close_count = 0
         self._job_channel_listening = False
         self._application_name: Optional[str] = None
+        self._listen_conn_name: Optional[str] = None
 
     async def wait_until_ready(self) -> None:
         if self._ready:
@@ -273,11 +274,12 @@ class PostgresConnection:
                         # default keepalive idle time (typically two hours) elapses.
                         **_LISTEN_KEEPALIVE_PARAMS,
                     )
-                    if self._application_name:
+                    name = self._application_name
+                    if name:
                         try:
                             await conn.execute(
                                 "SELECT set_config('application_name', %s, false)",
-                                (self._application_name,),
+                                (name,),
                             )
                         except BaseException:  # also on cancel, so the connection does not leak
                             await self._close_quietly(conn)
@@ -292,6 +294,7 @@ class PostgresConnection:
                     # the new connection while the flag still belongs to the old one.
                     self._job_channel_listening = False
                     self._listen_conn = conn
+                    self._listen_conn_name = name
         return self._listen_conn
 
     async def ensure_job_channel(self) -> "psycopg.AsyncConnection":
@@ -321,10 +324,14 @@ class PostgresConnection:
         # Only the LISTEN connection is named (like Node), so each worker shows
         # up once in pg_stat_activity. Opening it here makes the worker visible
         # before its first blocking wait.
-        existed = self._listen_conn is not None and not self._listen_conn.closed
         conn = await self.listen_connection()  # names a new connection itself
-        if existed:
-            await conn.execute("SELECT set_config('application_name', %s, false)", (name,))
+        # The lock keeps the compare, the rename and the update atomic across calls.
+        async with self._listen_lock:
+            # Read the latest name: another call may have changed it while this one waited.
+            name = self._application_name
+            if self._listen_conn_name != name:
+                await conn.execute("SELECT set_config('application_name', %s, false)", (name,))
+                self._listen_conn_name = name
 
     async def close(self) -> None:
         self._close_count += 1
