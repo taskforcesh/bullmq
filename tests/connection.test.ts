@@ -466,6 +466,25 @@ describe('RedisConnection', () => {
       expect(fakeCluster.connect.called).toBe(false);
       expect(fakeCluster.once.called).toBe(false);
     });
+
+    it('settles when a cluster client reaches "connect" while waiting', async () => {
+      const cluster = Object.assign(new EventEmitter(), {
+        status: 'connecting',
+        isCluster: true,
+        connect: sinon.stub().resolves(),
+        disconnect: sinon.stub(),
+        duplicate: sinon.stub(),
+      });
+
+      const waiting = RedisConnection.waitUntilReady(cluster as any);
+      // ioredis Cluster stays in 'connect' while its ready check is pending.
+      cluster.status = 'connect';
+      cluster.emit('connect');
+
+      await expect(waiting).resolves.toBeUndefined();
+      expect(cluster.listenerCount('connect')).toBe(0);
+      expect(cluster.listenerCount('ready')).toBe(0);
+    });
   });
 
   describe('reconnect()', () => {
@@ -574,6 +593,99 @@ describe('RedisConnection', () => {
       await Promise.all([reconnecting, concurrentReconnect!]);
       expect(client.connect.calledOnce).toBe(true);
       waitUntilReady.restore();
+    });
+
+    describe('on an ioredis cluster', () => {
+      // An EventEmitter, so waitUntilReady() really waits for its events.
+      function createEmittingCluster(overrides: Record<string, any> = {}) {
+        const {
+          on: _on,
+          once: _once,
+          off: _off,
+          removeListener: _removeListener,
+          getMaxListeners: _getMaxListeners,
+          setMaxListeners: _setMaxListeners,
+          ...fields
+        } = createMockClusterClient();
+        const cluster = Object.assign(new EventEmitter(), fields) as any;
+        // A pool that is already empty: disconnecting never reaches 'end'.
+        cluster.disconnect = sinon.stub().callsFake(() => {
+          cluster.status = 'disconnecting';
+        });
+        cluster.connect = sinon.stub().callsFake(async () => {
+          cluster.status = 'connect';
+          cluster.emit('connect');
+        });
+        return Object.assign(cluster, overrides);
+      }
+
+      async function connectionFor(cluster: any, blocking: boolean) {
+        const connection = new RedisConnection(cluster, {
+          blocking,
+          skipVersionCheck: true,
+          skipWaitingForReady: true,
+          clusterReconnectTimeoutMs: 20,
+        });
+        await connection.client;
+        return connection;
+      }
+
+      it('restarts a blocking cluster client stuck in a status that settles no wait', async () => {
+        const cluster = createEmittingCluster();
+        const connection = await connectionFor(cluster, true);
+        cluster.status = 'disconnecting';
+
+        const started = Date.now();
+        await connection.reconnect();
+
+        // Between one and two timeouts, then one restart.
+        expect(Date.now() - started).toBeGreaterThanOrEqual(19);
+        expect(cluster.disconnect.calledOnceWith(false)).toBe(true);
+        expect(cluster.connect.calledOnce).toBe(true);
+        expect(cluster.status).toBe('connect');
+
+        await connection.close(true);
+      });
+
+      it('stops waiting for the connect() of an ended cluster after the timeout', async () => {
+        const cluster = createEmittingCluster({
+          // The ready check never answers, so connect() never settles.
+          connect: sinon.stub().returns(new Promise<void>(() => {})),
+        });
+        const connection = await connectionFor(cluster, true);
+        cluster.status = 'end';
+
+        await expect(connection.reconnect()).rejects.toThrow(
+          /cluster reconnect timed out after 20ms/i,
+        );
+        expect(cluster.connect.calledOnce).toBe(true);
+
+        await connection.close(true);
+      });
+
+      it('keeps the plain wait for a cluster client it would not restart', async () => {
+        const cluster = createEmittingCluster();
+        // Not a blocking connection, so reconnectCluster() would not act.
+        const connection = await connectionFor(cluster, false);
+        cluster.status = 'disconnecting';
+        const readyListeners = cluster.listenerCount('ready');
+
+        let reconnected = false;
+        const reconnecting = connection.reconnect().then(() => {
+          reconnected = true;
+        });
+        await new Promise(resolve => setTimeout(resolve, 100));
+
+        expect(reconnected).toBe(false);
+        expect(cluster.connect.called).toBe(false);
+        // One waiter: no timeouts stacking new waits behind it.
+        expect(cluster.listenerCount('ready')).toBe(readyListeners + 1);
+
+        cluster.status = 'ready';
+        cluster.emit('ready');
+        await reconnecting;
+        expect(cluster.connect.called).toBe(false);
+      });
     });
   });
 

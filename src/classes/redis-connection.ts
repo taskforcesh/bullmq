@@ -333,6 +333,9 @@ export class RedisConnection extends EventEmitter {
     let handleReady: () => void;
     let handleEnd: () => void;
     let handleError: (e: Error) => void;
+    // 'ready', 'end' and 'error', plus 'connect' on a cluster.
+    const cluster = isRedisCluster(client);
+    const listeners = cluster ? 4 : 3;
     try {
       await new Promise<void>((resolve, reject) => {
         let lastError: Error;
@@ -361,9 +364,15 @@ export class RedisConnection extends EventEmitter {
           }
         };
 
-        increaseMaxListeners(client, 3);
+        increaseMaxListeners(client, listeners);
 
         client.once('ready', handleReady);
+        // A cluster counts as connected in 'connect' (checked above) and stays
+        // there while its ready check is unanswered, so reaching 'connect'
+        // during the wait settles it too.
+        if (cluster) {
+          client.once('connect', handleReady);
+        }
         client.on('end', handleEnd);
         client.once('error', handleError);
       });
@@ -371,8 +380,9 @@ export class RedisConnection extends EventEmitter {
       client.removeListener('end', handleEnd);
       client.removeListener('error', handleError);
       client.removeListener('ready', handleReady);
+      client.removeListener('connect', handleReady);
 
-      decreaseMaxListeners(client, 3);
+      decreaseMaxListeners(client, listeners);
     }
   }
 
@@ -756,12 +766,26 @@ export class RedisConnection extends EventEmitter {
         return;
       }
 
+      if (client.status === 'end' && isRedisCluster(client)) {
+        // A cluster's connect() settles only once its ready check answers:
+        // stop waiting after the timeout, and the next call finds the client
+        // connecting and bounds that wait too.
+        return RedisConnection.connectClusterWithTimeout(
+          client as unknown as BlockingClusterClient,
+          this.clusterReconnectTimeoutMs(),
+        );
+      }
+
       if (client.status === 'wait' || client.status === 'end') {
         return client.connect();
       }
 
       try {
-        await RedisConnection.waitUntilReady(client);
+        if (this.canRestartCluster(client)) {
+          await this.waitUntilClusterReady(client);
+        } else {
+          await RedisConnection.waitUntilReady(client);
+        }
       } catch (error) {
         if (
           !['end', 'connecting', 'connect', 'reconnecting'].includes(
@@ -771,6 +795,66 @@ export class RedisConnection extends EventEmitter {
           throw error;
         }
       }
+    }
+  }
+
+  private clusterReconnectTimeoutMs(): number {
+    return (
+      this.extraOptions.clusterReconnectTimeoutMs ??
+      DEFAULT_CLUSTER_RECONNECT_TIMEOUT_MS
+    );
+  }
+
+  /**
+   * Whether reconnectCluster() would restart this client: a cluster patched
+   * for blocking reads that is not being closed. Other clients keep the plain
+   * wait.
+   */
+  private canRestartCluster(client: RedisClient): boolean {
+    return (
+      isRedisCluster(client) &&
+      !RedisConnection.isReconnectingDisabled(
+        client as unknown as BlockingClusterClient,
+      )
+    );
+  }
+
+  /**
+   * Waits for a cluster client to be ready for a bounded time, then restarts
+   * it. A cluster can sit in a state that settles no wait (for example
+   * 'disconnecting' or 'close' with an empty node pool, which never emits
+   * 'ready' or 'end'), and a Worker whose blocking client waits on it forever
+   * stops fetching jobs. The caller's loop checks the client's status again
+   * afterwards.
+   */
+  private async waitUntilClusterReady(client: RedisClient): Promise<void> {
+    const timeoutMs = this.clusterReconnectTimeoutMs();
+    // Between one and two timeouts: the blocking clients of many Workers
+    // usually lose Redis at the same moment, and restarting them all at once
+    // would load Redis and the event loop together.
+    const waitMs = timeoutMs + Math.random() * timeoutMs;
+    const ready = RedisConnection.waitUntilReady(client).then(
+      (): boolean => false,
+    );
+    // May settle after the race below is decided: never leave it unhandled.
+    ready.catch((): void => undefined);
+
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<boolean>(resolve => {
+      timeoutHandle = setTimeout(() => resolve(true), waitMs);
+      // Don't keep the event loop alive solely for this timer.
+      timeoutHandle.unref?.();
+    });
+
+    try {
+      if (await Promise.race([ready, expired])) {
+        await RedisConnection.reconnectCluster(
+          client as unknown as BlockingClusterClient,
+          timeoutMs,
+        );
+      }
+    } finally {
+      clearTimeout(timeoutHandle);
     }
   }
 
