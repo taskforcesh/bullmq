@@ -58,7 +58,7 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "handlebars": "4.7.10",
-    "minimatch": "11.0.10",
-    "tar": "8.0.2"
+    "minimatch": "11.0.12",
+    "tar": "8.1.5"
   }
 }

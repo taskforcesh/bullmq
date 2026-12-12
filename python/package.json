@@ -65,10 +65,10 @@
   },
   "packageManager": "yarn@1.22.22",
   "resolutions": {
-    "brace-expansion": "5.0.12",
-    "minimatch": "11.0.10",
+    "brace-expansion": "5.1.4",
+    "minimatch": "11.0.12",
     "picomatch": "4.0.7",
-    "tar": "8.0.2",
+    "tar": "8.1.5",
     "smol-toml": "1.9.1"
   }
 }

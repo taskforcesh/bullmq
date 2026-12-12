@@ -249,9 +249,9 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "fast-uri": "3.1.9",
-    "js-yaml": "5.5.0",
-    "minimatch": "11.0.10",
-    "tar": "8.0.2",
+    "js-yaml": "5.5.1",
+    "minimatch": "11.0.12",
+    "tar": "8.1.5",
     "yaml": "2.9.1"
   }
 }
