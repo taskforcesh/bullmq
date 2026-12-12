@@ -18,6 +18,8 @@
     "allowSyntheticDefaultImports": false,
     "strictNullChecks": false,
     "baseUrl": ".",
+    "ignoreDeprecations": "6.0",
+    "rootDir": "./src",
     "lib": ["esnext", "DOM"]
   },
   "include": ["src"],
