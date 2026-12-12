@@ -51,7 +51,7 @@ With a fixed backoff, it will retry after `delay` milliseconds, so with a delay 
 ```typescript
 import { Queue } from 'bullmq';
 
-const myQueue = new Queue('foo');
+const queue = new Queue('foo');
 
 await queue.add(
   'test-retry',
@@ -66,12 +66,12 @@ await queue.add(
 );
 ```
 
-You can also provide a [jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) option, it will generate random delays between `delay` and 0 milliseconds depending on the percentage of jitter usage. For example, you can provide a jitter value of 0.5 value and a delay of 1000 milliseconds, it will generate a delay between `1000` milliseconds = 1 second and `1000 * 0.5` milliseconds = 500ms.
+Use [jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) to randomly reduce the delay by up to the configured fraction. For example, a delay of 1000 milliseconds with `jitter: 0.5` produces a delay from 500 to 999 milliseconds.
 
 ```typescript
 import { Queue } from 'bullmq';
 
-const myQueue = new Queue('foo');
+const queue = new Queue('foo');
 
 await queue.add(
   'test-retry',
@@ -89,14 +89,14 @@ await queue.add(
 
 #### Exponential
 
-With exponential backoff, it will retry after `2 ^ (attempts - 1) * delay` milliseconds. For example, with a delay of 3000 milliseconds, for the 7th attempt, it will retry `2^6 * 3000` milliseconds = 3.2 minutes after the previous attempt.
+With exponential backoff, the delay before each retry is `2 ** (attemptsMade - 1) * delay` milliseconds, rounded to the nearest millisecond. Here, `attemptsMade` includes the attempt that just failed.
 
-The code below shows how to specify the built-in "exponential" backoff function with a 1-second delay as a seed value, so it will retry at most 2 times (after the first attempt, reaching a total 3 attempts) spaced after 1 second, 2 seconds, and 4 seconds respectively:
+With `attempts: 3` and a base delay of 1 second, BullMQ waits 1 second after the first failure and 2 seconds after the second. It does not retry after the third failure:
 
 ```typescript
 import { Queue } from 'bullmq';
 
-const myQueue = new Queue('foo');
+const queue = new Queue('foo');
 
 await queue.add(
   'test-retry',
@@ -111,12 +111,12 @@ await queue.add(
 );
 ```
 
-You can also provide a [jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-jitter/) option, it will generate random delays between `2 ^ (attempts - 1) * delay` and 0 milliseconds depending on the percentage of jitter usage. For example, you can provide a jitter value of 0.5 value and a delay of 3000 milliseconds, for the 7th attempt, it will generate a delay between `2^6 * 3000` milliseconds = 192000ms and `2^6 * 3000 * 0.5` milliseconds = 96000ms after the previous attempt.
+Jitter reduces the calculated exponential delay by up to the configured fraction. With a base delay of 3000 milliseconds and `jitter: 0.5`, a retry after the seventh failure is delayed from 96,000 to 191,999 milliseconds.
 
 ```typescript
 import { Queue } from 'bullmq';
 
-const myQueue = new Queue('foo');
+const queue = new Queue('foo');
 
 await queue.add(
   'test-retry',
@@ -137,7 +137,7 @@ You can also define the back-off strategy in the queue's `defaultJobOptions`, an
 ```typescript
 import { Queue } from 'bullmq';
 
-const myQueue = new Queue('foo', {
+const queue = new Queue('foo', {
   defaultJobOptions: {
     attempts: 3,
     backoff: {
@@ -181,7 +181,7 @@ You can then use your custom strategy when adding jobs:
 ```typescript
 import { Queue } from 'bullmq';
 
-const myQueue = new Queue('foo');
+const queue = new Queue('foo');
 
 await queue.add(
   'test-retry',
