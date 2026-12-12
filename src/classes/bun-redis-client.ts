@@ -45,8 +45,15 @@ function normalizeScriptArgs(args: any[]): any[] {
  * Returns true when the error is one that Bun's Redis client throws because
  * the underlying TCP connection has been closed or is in the process of being
  * closed (either intentionally via disconnect()/quit() or unexpectedly).
+ *
+ * When Bun gives up reconnecting (`maxRetries` exhausted) it rejects queued
+ * commands with `ERR_REDIS_CONNECTION_CLOSED` / "Max reconnection attempts
+ * reached", so the code is checked as well as the known messages.
  */
 function isBunConnectionClosedError(err: any): boolean {
+  if (err?.code === 'ERR_REDIS_CONNECTION_CLOSED') {
+    return true;
+  }
   const msg: string = err?.message ?? '';
   return (
     msg === 'Socket closed unexpectedly' ||
@@ -1474,6 +1481,11 @@ class BunRedisTransaction implements IRedisTransaction {
         await raw.send('DISCARD', []);
       } catch {
         // ignore
+      }
+      // EXEC goes straight to `raw`, so map connection errors here the same
+      // way `sendCommand()` does, otherwise BullMQ treats them as job errors.
+      if (isBunConnectionClosedError(err)) {
+        throw new ConnectionClosedError((err as Error).message, err);
       }
       throw err;
     }
