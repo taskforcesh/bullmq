@@ -55,6 +55,19 @@ public final class RedisBackend implements IQueueBackend {
   }
 
   @Override
+  public io.lettuce.core.api.StatefulConnection<byte[], byte[]> getBlockingConnection() {
+    return connection.blockingConnection();
+  }
+
+  /**
+   * Gets the underlying RedisConnection for advanced operations.
+   * @return RedisConnection instance
+   */
+  public RedisConnection getConnection() {
+    return connection;
+  }
+
+  @Override
   public void waitUntilReady(Duration timeout, Duration interval) {
     connection.waitUntilReady(timeout, interval);
   }

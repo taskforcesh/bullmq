@@ -14,6 +14,12 @@ public interface IQueueBackend {
 
   void connectBlocking();
 
+  /**
+   * Gets the blocking connection for XREAD BLOCK operations.
+   * @return Blocking connection or null if not connected
+   */
+  io.lettuce.core.api.StatefulConnection<byte[], byte[]> getBlockingConnection();
+
   void waitUntilReady(java.time.Duration timeout, java.time.Duration interval);
 
   boolean ping();
