@@ -2799,6 +2799,86 @@ defmodule BullMQ.WorkerIntegrationTest do
     end
 
     @tag :integration
+    @tag timeout: 15_000
+    test "keeps the lock of a re-run when an earlier run of the same job finishes", %{
+      conn: conn,
+      queue_name: queue_name
+    } do
+      test_pid = self()
+      {:ok, runs} = Agent.start_link(fn -> 0 end)
+
+      {:ok, worker} =
+        Worker.start_link(
+          queue: queue_name,
+          connection: conn,
+          prefix: @test_prefix,
+          concurrency: 2,
+          lock_duration: 1_000,
+          stalled_interval: 250,
+          max_stalled_count: 10,
+          processor: fn job ->
+            run = Agent.get_and_update(runs, fn n -> {n + 1, n + 1} end)
+
+            case run do
+              1 ->
+                # Lose the lock while the processor keeps running, then outlive
+                # the moment the job is picked up again by the other slot.
+                {:ok, _} =
+                  BullMQ.RedisConnection.command(conn, [
+                    "DEL",
+                    Keys.lock(Keys.context(@test_prefix, queue_name), job.id)
+                  ])
+
+                send(test_pid, {:first_run, self()})
+
+                receive do
+                  :second_run_started -> :ok
+                after
+                  5_000 -> :ok
+                end
+
+                Process.sleep(200)
+                :ok
+
+              2 ->
+                send(test_pid, {:second_run, self()})
+                Process.sleep(300)
+                send(test_pid, :second_run_after_first_finished)
+                # Outlive more than two lock durations: only lock renewal keeps
+                # this run from stalling again.
+                Process.sleep(2_500)
+                :ok
+
+              _ ->
+                :ok
+            end
+          end,
+          on_completed: fn job, _result -> send(test_pid, {:completed, job.id}) end
+        )
+
+      {:ok, job} =
+        Queue.add(queue_name, "rerun", %{}, connection: conn, prefix: @test_prefix)
+
+      job_id = job.id
+
+      assert_receive {:first_run, first_pid}, 8_000
+      assert_receive {:second_run, _second_pid}, 8_000
+
+      # The first run finishes while the second one is still going.
+      send(first_pid, :second_run_started)
+      assert_receive :second_run_after_first_finished, 5_000
+
+      state = :sys.get_state(worker)
+      assert BullMQ.LockManager.is_tracked?(state.lock_manager, job_id)
+
+      assert_receive {:completed, ^job_id}, 8_000
+      assert Agent.get(runs, & &1) == 2
+
+      Worker.close(worker)
+      Agent.stop(runs)
+    end
+
+    @tag :integration
     @tag timeout: 10_000
     test "fails a stalled job when max stalled count is exhausted", %{
       conn: conn,
