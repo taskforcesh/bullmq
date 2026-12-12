@@ -228,24 +228,52 @@ public class QuickStart {
 ```java
 import io.github.taskforcesh.bullmq.Worker;
 import io.github.taskforcesh.bullmq.WorkerOptions;
+import io.github.taskforcesh.bullmq.opts.RateLimiterOptions;
 
-var worker = Worker.create(queueOpts, job -> {
+// Create a queue and backend first (see section 2)
+var queue = new Queue(backend, "my-queue");
+
+// Create worker with options
+var workerOpts = WorkerOptions.builder()
+    .concurrency(10)                          // Process up to 10 jobs concurrently
+    .lockDuration(30000)                      // Lock job for 30 seconds
+    .lockRenewalInterval(10000)               // Renew lock every 10 seconds
+    .stalledInterval(30000)                   // Check for stalled jobs every 30 seconds
+    .maxStalledCount(2)                       // Max times a job can be stalled before moving back to wait
+    .limiter(RateLimiterOptions.builder()     // Rate limiting (optional)
+        .max(100)
+        .duration(60000)
+        .groupKey("my-queue")
+        .build())
+    .build();
+
+var worker = Worker.create(queue, workerOpts, job -> {
     String data = job.getData();
     System.out.println("Processing: " + data);
     
     // Your job logic here
     sendEmail(data);
     
-    return CompletableFuture.completedFuture("done");
+    // Return result (will be stored as job return value)
+    return CompletableFuture.completedFuture("email sent");
 });
 
 worker.start();
 
 // Graceful shutdown
 Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-    worker.close();
+    worker.close(Duration.ofSeconds(30)).toCompletableFuture().join();
     backend.close();
 }));
+```
+
+#### Worker with virtual threads (Java 21+)
+```java
+// Worker automatically uses virtual threads on Java 21+
+// For high concurrency workloads, just increase the concurrency setting:
+var workerOpts = WorkerOptions.builder()
+    .concurrency(1000)  // Virtual threads handle this efficiently
+    .build();
 ```
 
 ### 4. Use FlowProducer for job dependencies

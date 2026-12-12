@@ -62,6 +62,13 @@ public final class Queue {
         return keys;
     }
 
+    /**
+     * Gets the backend implementation.
+     */
+    public IQueueBackend getBackend() {
+        return backend;
+    }
+
     // =========================================================================
     // Job Operations
     // =========================================================================
