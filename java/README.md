@@ -248,7 +248,81 @@ Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 }));
 ```
 
-### 4. Spring Boot Integration
+### 4. Use FlowProducer for job dependencies
+
+```java
+import io.github.taskforcesh.bullmq.FlowProducer;
+import io.github.taskforcesh.bullmq.backend.AddJobOptions;
+import io.github.taskforcesh.bullmq.backend.AddParentJobOptions;
+
+var flowProducer = new FlowProducer(backend);
+
+// Add a parent job
+String parentId = backend.addJob(AddJobOptions.builder()
+    .name("parent-job")
+    .data("{\"orderId\": 123}")
+    .build()).toCompletableFuture().join();
+
+// Add child job that depends on parent
+String childId = backend.addJob(AddJobOptions.builder()
+    .name("child-job")
+    .data("{\"email\": \"user@example.com\"}")
+    .build()).toCompletableFuture().join();
+
+// Create dependency
+flowProducer.addParentJob(new AddParentJobOptions(
+    parentId, "my-queue", childId, "my-queue", 
+    "child-job", "{\"email\": \"user@example.com\"}", null
+)).toCompletableFuture().join();
+
+// Or use flow helpers for common patterns
+List<String> jobIds = flowProducer.addFlow(List.of(
+    AddJobOptions.builder().name("step1").data("{}").build(),
+    AddJobOptions.builder().name("step2").data("{}").build(),
+    AddJobOptions.builder().name("step3").data("{}").build()
+)).toCompletableFuture().join();
+```
+
+### 5. Use JobScheduler for repeatable/cron jobs
+
+```java
+import io.github.taskforcesh.bullmq.JobScheduler;
+import io.github.taskforcesh.bullmq.opts.RepeatOptions;
+
+var scheduler = new JobScheduler(backend, "my-queue");
+
+// Add a job that runs every 5 minutes
+scheduler.addRepeatableJob(
+    "cleanup-job",
+    "{\"retentionDays\": 30}",
+    5 * 60 * 1000, // 5 minutes in ms
+    RepeatOptions.builder().build()
+).toCompletableFuture().join();
+
+// Add a cron job (daily at midnight)
+scheduler.addCronJob(
+    "daily-report",
+    "{\"reportType\": \"daily\"}",
+    "0 0 * * *", // Cron expression
+    RepeatOptions.builder().tz("UTC").build()
+).toCompletableFuture().join();
+
+// Add a one-time delayed job (runs once after 1 hour)
+scheduler.addDelayedJob(
+    "delayed-notification",
+    "{\"userId\": 456}",
+    60 * 60 * 1000, // 1 hour in ms
+    RepeatOptions.builder().build()
+).toCompletableFuture().join();
+
+// List all schedulers
+List<SchedulerData> schedulers = scheduler.getJobSchedulers(0, 10).toCompletableFuture().join();
+
+// Remove a scheduler
+scheduler.removeJobScheduler("cleanup-job:every:300000").toCompletableFuture().join();
+```
+
+### 6. Spring Boot Integration
 
 Add the starter:
 ```xml
@@ -286,7 +360,7 @@ public class EmailWorker {
 }
 ```
 
-### 5. Testing with Testcontainers
+### 7. Testing with Testcontainers
 
 ```xml
 <dependency>
