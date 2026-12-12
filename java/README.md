@@ -415,6 +415,12 @@ bullmq:
   redis:
     host: localhost
     port: 6379
+    password: ""  # optional
+    database: 0
+    client-name: "bullmq-java"
+    timeout: 5s
+    use-ssl: false
+  prefix: "bull"
   queues:
     my-queue:
       default-job-options:
@@ -422,19 +428,150 @@ bullmq:
         backoff:
           type: exponential
           delay: 1000
+      settings:
+        max-jobs-per-dispatch: 100
+      limiter:
+        max: 1000
+        duration: 60000
+        group-key: "my-queue"
+    emails:
+      default-job-options:
+        attempts: 5
+        priority: 1
 ```
 
-Use `@BullWorker` annotation:
+#### 7.1. Using `@BullWorker` annotation
+
 ```java
 @Component
 public class EmailWorker {
     
-    @BullWorker(queue = "my-queue")
-    public void processEmail(JobData job) {
-        String email = job.getData();
-        // process email
+    @BullWorker(
+        queue = "emails",
+        concurrency = 10,
+        lockDuration = 30000,
+        lockRenewalInterval = 10000,
+        stalledInterval = 30000,
+        maxStalledCount = 2
+    )
+    public String processEmail(Job job) {
+        String emailData = job.getData();
+        // process email logic here
+        return "email sent";
     }
 }
+```
+
+**@BullWorker attributes:**
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| `queue` | "default" | Queue name to process |
+| `concurrency` | 1 | Max concurrent jobs |
+| `lockDuration` | 30000 | Job lock duration (ms) |
+| `lockRenewalInterval` | 10000 | Lock renewal interval (ms) |
+| `stalledInterval` | 30000 | Stalled check interval (ms) |
+| `maxStalledCount` | 2 | Max stalled before retry |
+| `skipStalledCheck` | false | Skip stalled detection |
+| `limiterMax` | 0 | Rate limiter max jobs |
+| `limiterDuration` | 0 | Rate limiter window (ms) |
+| `limiterGroupKey` | "" | Rate limiter group key |
+
+#### 7.2. Using `@BullListener` for event consumption
+
+```java
+@Component
+public class JobEventListener {
+    
+    @BullListener(queue = "my-queue", events = {"completed", "failed"})
+    public void onJobEvent(EventEntry event) {
+        System.out.println("Event: " + event.getEvent() + " - Job: " + event.getJobId());
+    }
+    
+    @BullListener(queue = "emails", events = {"progress"})
+    public void onProgress(EventEntry event) {
+        System.out.println("Job progress: " + event.getJobId() + " = " + event.getJobData());
+    }
+}
+```
+
+**@BullListener attributes:**
+| Attribute | Default | Description |
+|-----------|---------|-------------|
+| `queue` | "default" | Queue name to listen to |
+| `events` | {} | Event types (empty = all) |
+| `startFromBeginning` | false | Start from stream beginning |
+
+#### 7.3. Programmatic Worker/QueueEvents creation
+
+```java
+@Service
+public class QueueService {
+    
+    private final io.github.taskforcesh.bullmq.spring.lifecycle.BullMQLifecycleAutoConfiguration.WorkerFactory workerFactory;
+    private final io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration.BullMQMetricsBinder metricsBinder;
+    
+    public QueueService(
+        io.github.taskforcesh.bullmq.spring.lifecycle.BullMQLifecycleAutoConfiguration.WorkerFactory workerFactory,
+        io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration.BullMQMetricsBinder metricsBinder
+    ) {
+        this.workerFactory = workerFactory;
+        this.metricsBinder = metricsBinder;
+    }
+    
+    public void setupWorker() {
+        var queueOpts = io.github.taskforcesh.bullmq.opts.QueueBaseOptions.builder()
+            .name("my-queue")
+            .prefix("bull")
+            .build();
+        
+        Worker worker = workerFactory.createWorker("my-queue", queueOpts, job -> {
+            String data = job.getData();
+            // process job
+            return CompletableFuture.completedFuture("done");
+        });
+        
+        // Register metrics
+        metricsBinder.registerWorkerMetrics("my-worker", worker);
+    }
+}
+```
+
+#### 7.4. Distributed Tracing with OpenTelemetry
+
+```java
+@Service
+public class TracedQueueService {
+    
+    private final io.github.taskforcesh.bullmq.spring.tracing.BullMQTracingAutoConfiguration.BullMQTracer tracer;
+    
+    public TracedQueueService(io.github.taskforcesh.bullmq.spring.tracing.BullMQTracingAutoConfiguration.BullMQTracer tracer) {
+        this.tracer = tracer;
+    }
+    
+    public void addTracedJob(String queueName, String jobName, String data) {
+        Span span = tracer.startJobEnqueueSpan(queueName, jobName);
+        try (Scope scope = span.makeCurrent()) {
+            // Add job - span automatically captures queue/job attributes
+        } finally {
+            span.end();
+        }
+    }
+    
+    public Worker createTracedWorker(Queue queue, Function<Job, CompletionStage<String>> processor) {
+        return tracer.createTracedWorker(queue, processor, WorkerOptions.builder().build());
+    }
+}
+```
+
+Enable tracing in `application.yml`:
+```yaml
+management:
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    tracing:
+      endpoint: http://localhost:4318/v1/traces
 ```
 
 ### 8. Testing with Testcontainers
@@ -466,6 +603,111 @@ class MyQueueTest {
             .build()).toCompletableFuture().join();
         
         assertNotNull(jobId);
+    }
+}
+```
+
+#### 8.1. Testing Workers with `@BullWorker`
+
+```java
+@SpringBootTest
+@Testcontainers
+class WorkerIntegrationTest {
+    
+    @Container
+    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    
+    @Autowired
+    IQueueBackend backend;
+    
+    @Autowired
+    BullMQLifecycleAutoConfiguration.SmartLifecycleRegistry lifecycleRegistry;
+    
+    @Test
+    void testWorkerProcessing() throws Exception {
+        // Add test job
+        String jobId = backend.addJob(AddJobOptions.builder()
+            .name("test-job")
+            .data("{\"message\": \"hello\"}")
+            .build()).toCompletableFuture().join();
+        
+        // Wait for processing
+        Thread.sleep(2000);
+        
+        // Verify job completed
+        JobData job = backend.getJob(jobId).toCompletableFuture().join();
+        assertEquals(JobState.COMPLETED.getValue(), job.getState().getValue());
+    }
+}
+```
+
+#### 8.2. Testing with QueueEvents
+
+```java
+@SpringBootTest
+@Testcontainers
+class QueueEventsTest {
+    
+    @Container
+    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    
+    @Autowired
+    IQueueBackend backend;
+    
+    @Test
+    void testQueueEvents() throws Exception {
+        Queue queue = new Queue(backend, "test-queue");
+        QueueEvents queueEvents = queue.createQueueEvents();
+        
+        CountDownLatch latch = new CountDownLatch(1);
+        EventEntry receivedEvent = new AtomicReference<>();
+        
+        queueEvents.on("added", event -> {
+            receivedEvent.set(event);
+            latch.countDown();
+        });
+        
+        queueEvents.start();
+        
+        // Add a job
+        backend.addJob(AddJobOptions.builder()
+            .name("event-job")
+            .data("test")
+            .build()).toCompletableFuture().join();
+        
+        // Wait for event
+        assertTrue(latch.await(5, TimeUnit.SECONDS));
+        assertEquals("added", receivedEvent.get().getEvent());
+        
+        queueEvents.close(Duration.ofSeconds(5)).toCompletableFuture().join();
+    }
+}
+```
+
+#### 8.3. Testing Metrics
+
+```java
+@SpringBootTest
+@Testcontainers
+class MetricsTest {
+    
+    @Container
+    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    
+    @Autowired
+    MeterRegistry meterRegistry;
+    
+    @Autowired
+    BullMQMetricsAutoConfiguration.BullMQMetricsBinder metricsBinder;
+    
+    @Test
+    void testMetricsRegistered() {
+        Queue queue = new Queue(backend, "metrics-queue");
+        metricsBinder.registerQueueMetrics("metrics-queue", queue);
+        
+        // Verify metrics exist
+        assertNotNull(meterRegistry.get("bullmq.queue.metrics_queue.jobs.waiting").gauge());
+        assertNotNull(meterRegistry.get("bullmq.queue.metrics_queue.size").gauge());
     }
 }
 ```
