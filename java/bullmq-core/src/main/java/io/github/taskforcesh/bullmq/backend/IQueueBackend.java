@@ -16,6 +16,7 @@ public interface IQueueBackend {
 
   /**
    * Gets the blocking connection for XREAD BLOCK operations.
+   *
    * @return Blocking connection or null if not connected
    */
   io.lettuce.core.api.StatefulConnection<byte[], byte[]> getBlockingConnection();

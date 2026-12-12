@@ -61,6 +61,7 @@ public final class RedisBackend implements IQueueBackend {
 
   /**
    * Gets the underlying RedisConnection for advanced operations.
+   *
    * @return RedisConnection instance
    */
   public RedisConnection getConnection() {
