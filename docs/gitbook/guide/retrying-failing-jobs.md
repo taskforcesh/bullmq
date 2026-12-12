@@ -51,7 +51,9 @@ With a fixed backoff, it will retry after `delay` milliseconds, so with a delay 
 ```typescript
 import { Queue } from 'bullmq';
 
-const queue = new Queue('foo');
+const queue = new Queue('foo', {
+  connection: { host: 'localhost', port: 6379 },
+});
 
 await queue.add(
   'test-retry',
@@ -71,7 +73,9 @@ Use [jitter](https://aws.amazon.com/blogs/architecture/exponential-backoff-and-j
 ```typescript
 import { Queue } from 'bullmq';
 
-const queue = new Queue('foo');
+const queue = new Queue('foo', {
+  connection: { host: 'localhost', port: 6379 },
+});
 
 await queue.add(
   'test-retry',
@@ -96,7 +100,9 @@ With `attempts: 3` and a base delay of 1 second, BullMQ waits 1 second after the
 ```typescript
 import { Queue } from 'bullmq';
 
-const queue = new Queue('foo');
+const queue = new Queue('foo', {
+  connection: { host: 'localhost', port: 6379 },
+});
 
 await queue.add(
   'test-retry',
@@ -116,7 +122,9 @@ Jitter reduces the calculated exponential delay by up to the configured fraction
 ```typescript
 import { Queue } from 'bullmq';
 
-const queue = new Queue('foo');
+const queue = new Queue('foo', {
+  connection: { host: 'localhost', port: 6379 },
+});
 
 await queue.add(
   'test-retry',
@@ -138,6 +146,7 @@ You can also define the back-off strategy in the queue's `defaultJobOptions`, an
 import { Queue } from 'bullmq';
 
 const queue = new Queue('foo', {
+  connection: { host: 'localhost', port: 6379 },
   defaultJobOptions: {
     attempts: 3,
     backoff: {
@@ -181,7 +190,9 @@ You can then use your custom strategy when adding jobs:
 ```typescript
 import { Queue } from 'bullmq';
 
-const queue = new Queue('foo');
+const queue = new Queue('foo', {
+  connection: { host: 'localhost', port: 6379 },
+});
 
 await queue.add(
   'test-retry',
