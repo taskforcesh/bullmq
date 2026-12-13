@@ -247,6 +247,43 @@ export interface QueueEventsListener<ReturnType = any> extends IoredisListener {
   'waiting-children': (args: { jobId: string }, id: string) => void;
 }
 
+/**
+ * List of all BullMQ event names emitted by {@link QueueEvents}.
+ */
+export const queueEventNames = [
+  'active',
+  'added',
+  'cleaned',
+  'completed',
+  'deduplicated',
+  'delayed',
+  'drained',
+  'duplicated',
+  'error',
+  'failed',
+  'paused',
+  'progress',
+  'removed',
+  'resumed',
+  'retries-exhausted',
+  'stalled',
+  'waiting',
+  'waiting-children',
+] as const satisfies readonly (keyof QueueEventsListener)[];
+
+/**
+ * Union of all BullMQ event names emitted by {@link QueueEvents}.
+ */
+export type QueueEventName = (typeof queueEventNames)[number];
+
+type AssertNever<T extends never> = T;
+// Compile-time exhaustiveness check: fails tsc if a QueueEventsListener event
+// is missing from queueEventNames or an IoredisListener key is included.
+type _AssertQueueEventNamesExhaustive = AssertNever<
+  | Exclude<keyof QueueEventsListener, QueueEventName | keyof IoredisListener>
+  | Extract<QueueEventName, keyof IoredisListener>
+>;
+
 type CustomParameters<T> = T extends (...args: infer Args) => void
   ? Args
   : never;
