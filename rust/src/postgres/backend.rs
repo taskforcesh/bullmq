@@ -905,8 +905,10 @@ impl Backend for PostgresBackend {
             opts.worker_name.as_deref(),
             opts.limiter.as_ref(),
         );
-        let now = now_ms();
+        // Sample the clock after readiness: connecting or migrating can outlast
+        // the lock, which would hand the worker an already-expired lock.
         let pool = self.ready().await?;
+        let now = now_ms();
         let rows = sqlx::query(cmd::MOVE_TO_ACTIVE)
             .bind(&self.name)
             .bind(&args.token)
@@ -958,10 +960,10 @@ impl Backend for PostgresBackend {
         opts: &MoveToDelayedOptions,
     ) -> Result<Option<FetchResult>, Error> {
         let ms = to_i64(delay);
-        let process_at = now_ms().saturating_add(ms);
         let (reason, trace) = failure_args(opts.failure.as_ref());
         let token_arg = lock_token(token);
         let pool = self.ready().await?;
+        let process_at = now_ms().saturating_add(ms);
         sqlx::query(cmd::MOVE_TO_DELAYED)
             .bind(&self.name)
             .bind(job_id)
@@ -2092,15 +2094,35 @@ impl Backend for PostgresBackend {
 
     async fn remove_child_dependency(&self, job_id: &str, parent_key: &str) -> Result<bool, Error> {
         let pool = self.ready().await?;
+        let map = |e| for_job(map_sqlx(e), job_id, "waiting-children");
+        // The shared SQL function detaches whichever parent the child stores
+        // and ignores `parent_key`. Lock the child row and compare the stored
+        // key first, in the same transaction, so a different parent's key
+        // reports "no relationship" (as Redis does) and nothing is detached.
+        let mut tx = pool.begin().await.map_err(map)?;
+        let stored: Option<Option<String>> = sqlx::query_scalar(
+            "SELECT parent_key FROM job WHERE queue = $1 AND id = $2 FOR UPDATE",
+        )
+        .bind(&self.name)
+        .bind(job_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map)?;
+        // A missing job falls through so the function raises its usual error.
+        if matches!(&stored, Some(Some(key)) if key != parent_key) {
+            return Ok(false);
+        }
         let row = sqlx::query(cmd::REMOVE_CHILD_DEPENDENCY)
             .bind(&self.name)
             .bind(job_id)
             .bind(parent_key)
             .bind(now_ms())
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
-            .map_err(|e| for_job(map_sqlx(e), job_id, "waiting-children"))?;
-        Ok(scalar(&row)? == 0)
+            .map_err(map)?;
+        let removed = scalar(&row)? == 0;
+        tx.commit().await.map_err(map)?;
+        Ok(removed)
     }
 
     async fn remove_unprocessed_children(&self, job_id: &str) -> Result<(), Error> {
