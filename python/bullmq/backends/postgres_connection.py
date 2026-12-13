@@ -302,7 +302,9 @@ class PostgresConnection:
         conn = await self.listen_connection()
         if not self._job_channel_listening:
             await conn.execute("LISTEN bullmq_jobs")
-            self._job_channel_listening = True
+            # A rebuild may have replaced conn during the await; its flag must stay False.
+            if self._listen_conn is conn:
+                self._job_channel_listening = True
         return conn
 
     async def reset_job_channel(self) -> None:

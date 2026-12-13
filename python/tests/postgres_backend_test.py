@@ -471,6 +471,102 @@ class TestPostgresConnection(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results, [second_conn, second_conn])
         self.assertIs(connection._job_channel_listening, True)
 
+    async def test_ensure_job_channel_does_not_mark_rebuilt_connection_as_listening(self):
+        entered = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def first_execute(query, params=None):
+            if query == "LISTEN bullmq_jobs":
+                entered.set()
+                await gate.wait()
+
+        first_conn = SimpleNamespace(
+            closed=False, execute=AsyncMock(side_effect=first_execute)
+        )
+        second_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        connect = AsyncMock(side_effect=[first_conn, second_conn])
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            subscribe = asyncio.create_task(connection.ensure_job_channel())
+            await entered.wait()
+            first_conn.closed = True
+            self.assertIs(await connection.listen_connection(), second_conn)
+            gate.set()
+            await subscribe
+
+            self.assertIs(connection._job_channel_listening, False)
+            result = await connection.ensure_job_channel()
+
+        second_conn.execute.assert_awaited_once_with("LISTEN bullmq_jobs")
+        self.assertIs(result, second_conn)
+
+    async def test_ensure_job_channel_keeps_flag_set_by_newer_caller(self):
+        entered = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def first_execute(query, params=None):
+            if query == "LISTEN bullmq_jobs":
+                entered.set()
+                await gate.wait()
+
+        first_conn = SimpleNamespace(
+            closed=False, execute=AsyncMock(side_effect=first_execute)
+        )
+        second_conn = SimpleNamespace(closed=False, execute=AsyncMock())
+        connect = AsyncMock(side_effect=[first_conn, second_conn])
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            stale = asyncio.create_task(connection.ensure_job_channel())
+            await entered.wait()
+            first_conn.closed = True
+            await connection.ensure_job_channel()
+            gate.set()
+            await stale
+
+        self.assertIs(connection._listen_conn, second_conn)
+        self.assertIs(connection._job_channel_listening, True)
+        second_conn.execute.assert_awaited_once_with("LISTEN bullmq_jobs")
+
+    async def test_ensure_job_channel_does_not_mark_closed_connection_as_listening(self):
+        entered = asyncio.Event()
+        gate = asyncio.Event()
+
+        async def first_execute(query, params=None):
+            if query == "LISTEN bullmq_jobs":
+                entered.set()
+                await gate.wait()
+
+        first_conn = SimpleNamespace(
+            closed=False, execute=AsyncMock(side_effect=first_execute), close=AsyncMock()
+        )
+        connect = AsyncMock(side_effect=[first_conn])
+        connection = PostgresConnection()
+        connection.wait_until_ready = AsyncMock()
+
+        with patch(
+            "bullmq.backends.postgres_connection.psycopg.AsyncConnection.connect",
+            connect,
+        ):
+            subscribe = asyncio.create_task(connection.ensure_job_channel())
+            await entered.wait()
+            await connection.close()
+            gate.set()
+            await subscribe
+
+        self.assertIsNone(connection._listen_conn)
+        self.assertIs(connection._job_channel_listening, False)
+        self.assertEqual(connect.await_count, 1)
+
     async def test_listen_connection_closes_new_connection_when_naming_fails(self):
         old_conn = SimpleNamespace(closed=False, execute=AsyncMock())
         failing_conn = SimpleNamespace(
