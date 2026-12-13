@@ -7,6 +7,20 @@ pub enum Error {
     #[error("redis error: {0}")]
     Redis(#[from] redis::RedisError),
 
+    /// A non-Redis backend (for example PostgreSQL) failed.
+    ///
+    /// `transient` is `true` for connectivity or availability problems that are
+    /// worth retrying.
+    #[error("{backend} backend error: {message}")]
+    Backend {
+        /// Backend identifier (for example `"postgres"`).
+        backend: &'static str,
+        /// Human-readable error message.
+        message: String,
+        /// Whether retrying may succeed.
+        transient: bool,
+    },
+
     /// JSON serialization/deserialization error.
     #[error("serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
@@ -113,6 +127,19 @@ pub mod error_code {
 }
 
 impl Error {
+    /// The BullMQ protocol code of a queue-semantics failure, whichever variant
+    /// a backend reported it with.
+    pub(crate) fn script_code(&self) -> Option<i64> {
+        match self {
+            Error::Script { code, .. } => Some(*code),
+            Error::JobNotFound(_) => Some(error_code::JOB_NOT_EXIST),
+            Error::JobLockNotExist(_) => Some(error_code::JOB_LOCK_NOT_EXIST),
+            Error::JobNotInState(..) => Some(error_code::JOB_NOT_IN_STATE),
+            Error::JobHasFailedChildren(_) => Some(error_code::JOB_HAS_FAILED_CHILDREN),
+            _ => None,
+        }
+    }
+
     /// Create a script error from an error code returned by Lua.
     pub fn from_script_code(code: i64) -> Self {
         let message = match code {

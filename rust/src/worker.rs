@@ -9,12 +9,15 @@ use tokio::task::JoinHandle;
 use tracing::{debug, error, warn};
 use uuid::Uuid;
 
+use crate::backend::{
+    BackendCapabilities, BackendFactory, BackendOptions, FailureInfo, FinishOptions, JobLock,
+    MoveToActiveOptions, MoveToDelayedOptions, SharedBackend, StalledOptions,
+};
 use crate::error::Error;
 use crate::job::Job;
-use crate::keys::{validate_prefix, validate_queue_name, QueueKeys};
+use crate::keys::{validate_prefix, validate_queue_name};
 use crate::options::{JobOptions, WorkerOptions};
-use crate::redis_connection::{BlockingRedisConnection, RedisConnection};
-use crate::types::RemoveOnFinish;
+use crate::redis_backend::RedisBackendFactory;
 
 /// Type alias for the processor function.
 ///
@@ -172,11 +175,9 @@ pub enum WorkerEvent {
 /// # }
 /// ```
 pub struct Worker {
-    keys: QueueKeys,
     opts: WorkerOptions,
     id: String,
-    conn: RedisConnection,
-    blocking_conn: BlockingRedisConnection,
+    backend: SharedBackend,
     processor: ProcessorFn,
     running: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
@@ -204,7 +205,7 @@ struct ActiveJob {
 }
 
 /// Result from a moveToActive attempt.
-enum FetchResult {
+enum FetchOutcome {
     /// A job is ready for processing.
     Job(Box<Job>),
     /// No job ready, but there's a delayed job at this timestamp (ms).
@@ -231,11 +232,11 @@ fn processing_drained(active_job_count: usize, active_fetchers: usize) -> bool {
 
 /// Shared context for all worker loops within a single Worker instance.
 ///
-/// Pre-computes keys and holds all shared state needed by the processing loops,
-/// avoiding excessive cloning and keeping the loop body focused on logic.
+/// Holds all shared state needed by the processing loops, avoiding excessive
+/// cloning and keeping the loop body focused on logic.
 struct LoopContext {
-    conn: RedisConnection,
-    keys: QueueKeys,
+    backend: SharedBackend,
+    caps: BackendCapabilities,
     opts: WorkerOptions,
     processor: ProcessorFn,
     progress_tx: broadcast::Sender<crate::job::JobProgressEvent>,
@@ -246,15 +247,6 @@ struct LoopContext {
     desired_concurrency: Arc<AtomicUsize>,
     concurrency_gate: Arc<Notify>,
     active_fetchers: Arc<AtomicUsize>,
-    // Pre-computed keys (avoid re-generating on every call)
-    move_to_active_keys: Vec<String>,
-    move_to_finished_base_keys: Vec<String>,
-    completed_key: String,
-    failed_key: String,
-    metrics_completed_key: String,
-    metrics_failed_key: String,
-    marker_key: String,
-    prefix_bytes: Vec<u8>,
 
     // Token generation
     worker_id: String,
@@ -283,8 +275,7 @@ impl Drop for ConcurrencySlotGuard {
 impl LoopContext {
     #[allow(clippy::too_many_arguments)]
     fn new(
-        conn: RedisConnection,
-        keys: QueueKeys,
+        backend: SharedBackend,
         opts: WorkerOptions,
         worker_id: String,
         processor: ProcessorFn,
@@ -297,41 +288,9 @@ impl LoopContext {
         concurrency_gate: Arc<Notify>,
         active_fetchers: Arc<AtomicUsize>,
     ) -> Self {
-        let move_to_active_keys = vec![
-            keys.wait(),
-            keys.active(),
-            keys.prioritized(),
-            keys.events(),
-            keys.stalled(),
-            keys.limiter(),
-            keys.delayed(),
-            keys.paused(),
-            keys.meta(),
-            keys.pc(),
-            keys.marker(),
-        ];
-        let move_to_finished_base_keys = vec![
-            keys.wait(),
-            keys.active(),
-            keys.prioritized(),
-            keys.events(),
-            keys.stalled(),
-            keys.limiter(),
-            keys.delayed(),
-            keys.paused(),
-            keys.meta(),
-            keys.pc(),
-        ];
-        let completed_key = keys.completed();
-        let failed_key = keys.failed();
-        let metrics_completed_key = keys.get("metrics:completed");
-        let metrics_failed_key = keys.get("metrics:failed");
-        let marker_key = keys.marker();
-        let prefix_bytes = keys.key_prefix().into_bytes();
-
         Self {
-            conn,
-            keys,
+            caps: backend.capabilities(),
+            backend,
             opts,
             processor,
             progress_tx,
@@ -342,14 +301,6 @@ impl LoopContext {
             desired_concurrency,
             concurrency_gate,
             active_fetchers,
-            move_to_active_keys,
-            move_to_finished_base_keys,
-            completed_key,
-            failed_key,
-            metrics_completed_key,
-            metrics_failed_key,
-            marker_key,
-            prefix_bytes,
             worker_id,
             token_counter: std::sync::atomic::AtomicU64::new(0),
         }
@@ -360,42 +311,6 @@ impl LoopContext {
         let seq = self.token_counter.fetch_add(1, Ordering::Relaxed);
         format!("{}:{}", self.worker_id, seq)
     }
-}
-
-fn pack_move_to_active_opts(token: &str, opts: &WorkerOptions) -> Vec<u8> {
-    use rmp::encode::*;
-
-    let mut len = 2;
-    if opts.name.is_some() {
-        len += 1;
-    }
-    if opts.limiter.is_some() {
-        len += 1;
-    }
-
-    let mut buf = Vec::with_capacity(96);
-    write_map_len(&mut buf, len).unwrap();
-    write_str(&mut buf, "token").unwrap();
-    write_str(&mut buf, token).unwrap();
-    write_str(&mut buf, "lockDuration").unwrap();
-    write_uint(&mut buf, opts.lock_duration).unwrap();
-
-    if let Some(name) = opts.name.as_deref() {
-        write_str(&mut buf, "name").unwrap();
-        write_str(&mut buf, name).unwrap();
-    }
-
-    if let Some(ref limiter) = opts.limiter {
-        write_str(&mut buf, "limiter").unwrap();
-        // Encode limiter as a sub-map {max, duration}
-        write_map_len(&mut buf, 2).unwrap();
-        write_str(&mut buf, "max").unwrap();
-        write_uint(&mut buf, limiter.max).unwrap();
-        write_str(&mut buf, "duration").unwrap();
-        write_uint(&mut buf, limiter.duration).unwrap();
-    }
-
-    buf
 }
 
 /// Map a negative status code returned by `moveToFinished` / `moveToCompleted`
@@ -424,123 +339,6 @@ fn finished_error(code: i64, job_id: &str, command: &str, state: &str) -> Error 
             job_id, command
         )),
         _ => Error::from_script_code(code),
-    }
-}
-
-fn pack_move_to_finished_opts(
-    token: &str,
-    opts: &WorkerOptions,
-    job_opts: &JobOptions,
-    attempts: u32,
-    target: &str,
-) -> Vec<u8> {
-    use rmp::encode::*;
-
-    let mut len = 9;
-    if opts.name.is_some() {
-        len += 1;
-    }
-    if opts.limiter.is_some() {
-        len += 1;
-    }
-
-    let mut buf = Vec::with_capacity(160);
-    write_map_len(&mut buf, len).unwrap();
-
-    write_str(&mut buf, "token").unwrap();
-    write_str(&mut buf, token).unwrap();
-
-    write_str(&mut buf, "keepJobs").unwrap();
-    // Job-level options take priority over worker-level options
-    let keep_policy = if target == "completed" {
-        job_opts
-            .remove_on_complete
-            .as_ref()
-            .or(opts.remove_on_complete.as_ref())
-    } else {
-        job_opts
-            .remove_on_fail
-            .as_ref()
-            .or(opts.remove_on_fail.as_ref())
-    };
-    write_keep_jobs(&mut buf, keep_policy);
-
-    write_str(&mut buf, "lockDuration").unwrap();
-    write_uint(&mut buf, opts.lock_duration).unwrap();
-
-    write_str(&mut buf, "attempts").unwrap();
-    write_uint(&mut buf, attempts as u64).unwrap();
-
-    write_str(&mut buf, "maxMetricsSize").unwrap();
-    // When metrics are enabled, this is the max number of data points to keep.
-    // An empty string disables metrics collection in the Lua script.
-    match opts.metrics.as_ref() {
-        Some(m) => write_str(&mut buf, &m.max_data_points.to_string()).unwrap(),
-        None => write_str(&mut buf, "").unwrap(),
-    }
-
-    for key in ["fpof", "cpof", "idof", "rdof"] {
-        write_str(&mut buf, key).unwrap();
-        write_bool(&mut buf, false).unwrap();
-    }
-
-    if let Some(name) = opts.name.as_deref() {
-        write_str(&mut buf, "name").unwrap();
-        write_str(&mut buf, name).unwrap();
-    }
-
-    // Include the limiter so that, when the script fetches the next job in the
-    // same round-trip (`fetchNext`), rate limiting is still honoured. Mirrors
-    // the Node.js `moveToFinishedArgs` opts (`limiter: opts.limiter`).
-    if let Some(ref limiter) = opts.limiter {
-        write_str(&mut buf, "limiter").unwrap();
-        write_map_len(&mut buf, 2).unwrap();
-        write_str(&mut buf, "max").unwrap();
-        write_uint(&mut buf, limiter.max).unwrap();
-        write_str(&mut buf, "duration").unwrap();
-        write_uint(&mut buf, limiter.duration).unwrap();
-    }
-
-    buf
-}
-
-fn write_keep_jobs(buf: &mut Vec<u8>, policy: Option<&RemoveOnFinish>) {
-    use rmp::encode::*;
-
-    match policy {
-        Some(RemoveOnFinish::Bool(true)) => {
-            write_map_len(buf, 1).unwrap();
-            write_str(buf, "count").unwrap();
-            write_sint(buf, 0).unwrap();
-        }
-        Some(RemoveOnFinish::Bool(false)) | None => {
-            write_map_len(buf, 1).unwrap();
-            write_str(buf, "count").unwrap();
-            write_sint(buf, -1).unwrap();
-        }
-        Some(RemoveOnFinish::Count(count)) => {
-            write_map_len(buf, 1).unwrap();
-            write_str(buf, "count").unwrap();
-            write_uint(buf, *count as u64).unwrap();
-        }
-        Some(RemoveOnFinish::Options(keep_jobs)) => {
-            let len = keep_jobs.age.is_some() as u32
-                + keep_jobs.count.is_some() as u32
-                + keep_jobs.limit.is_some() as u32;
-            write_map_len(buf, len).unwrap();
-            if let Some(age) = keep_jobs.age {
-                write_str(buf, "age").unwrap();
-                write_uint(buf, age).unwrap();
-            }
-            if let Some(count) = keep_jobs.count {
-                write_str(buf, "count").unwrap();
-                write_uint(buf, count as u64).unwrap();
-            }
-            if let Some(limit) = keep_jobs.limit {
-                write_str(buf, "limit").unwrap();
-                write_uint(buf, limit as u64).unwrap();
-            }
-        }
     }
 }
 
@@ -599,20 +397,37 @@ impl Worker {
             ));
         }
 
-        let conn = RedisConnection::new_managed_only(&opts.connection).await?;
-        let blocking_conn = BlockingRedisConnection::new_managed(&conn).await?;
-        let keys = QueueKeys::new(queue_name, Some(&opts.prefix));
-
-        // Register the blocking connection's client name so that
-        // `Queue::get_workers` can discover this worker via `CLIENT LIST`.
-        // Best-effort: some managed Redis providers reject `CLIENT SETNAME`.
+        let factory: Arc<dyn BackendFactory> = match opts.backend {
+            Some(ref factory) => factory.clone(),
+            None => Arc::new(RedisBackendFactory::new(
+                opts.connection.clone(),
+                &opts.prefix,
+            )),
+        };
         let client_name_suffix = opts
             .name
             .as_deref()
             .map(|n| format!(":w:{n}"))
             .unwrap_or_default();
-        let _ = blocking_conn
-            .managed_set_name(&keys.client_name(&client_name_suffix))
+        let backend = factory
+            .create(
+                queue_name,
+                BackendOptions {
+                    with_blocking_connection: true,
+                    client_name_suffix: client_name_suffix.clone(),
+                    block_timeout_ms: opts
+                        .drain_delay
+                        .saturating_mul(1000)
+                        .max(opts.maximum_rate_limit_delay),
+                },
+            )
+            .await?;
+
+        // Register the blocking connection's name so that `Queue::get_workers`
+        // can discover this worker. Best-effort: some managed providers reject
+        // naming connections.
+        let _ = backend
+            .set_name(&backend.client_name(&client_name_suffix))
             .await;
 
         let id = Uuid::new_v4().to_string();
@@ -620,11 +435,9 @@ impl Worker {
         let (progress_tx, _) = broadcast::channel(128);
 
         let worker = Self {
-            keys,
             opts: opts.clone(),
             id,
-            conn,
-            blocking_conn,
+            backend,
             processor,
             running: Arc::new(AtomicBool::new(false)),
             paused: Arc::new(AtomicBool::new(false)),
@@ -797,7 +610,7 @@ impl Worker {
         }
 
         let _ = self.event_tx.send(WorkerEvent::Closed);
-        self.conn.close().await;
+        let _ = self.backend.close().await;
 
         debug!("worker closed");
         Ok(())
@@ -811,8 +624,7 @@ impl Worker {
         let mut job = self.fetch_next_job(token, true).await?;
         if let Some(ref mut j) = job {
             j.set_context(crate::job::ScriptContext {
-                conn: self.conn.clone(),
-                keys: self.keys.clone(),
+                backend: self.backend.clone(),
                 progress_tx: self.progress_tx.clone(),
                 token: token.to_string(),
                 lock_duration: self.opts.lock_duration,
@@ -832,8 +644,7 @@ impl Worker {
         let mut job = self.fetch_next_job(token, false).await?;
         if let Some(ref mut j) = job {
             j.set_context(crate::job::ScriptContext {
-                conn: self.conn.clone(),
-                keys: self.keys.clone(),
+                backend: self.backend.clone(),
                 progress_tx: self.progress_tx.clone(),
                 token: token.to_string(),
                 lock_duration: self.opts.lock_duration,
@@ -849,8 +660,7 @@ impl Worker {
 
     async fn start_main_loop(&self) {
         let ctx = Arc::new(LoopContext::new(
-            self.conn.clone(),
-            self.keys.clone(),
+            self.backend.clone(),
             self.opts.clone(),
             self.id.clone(),
             self.processor.clone(),
@@ -864,16 +674,14 @@ impl Worker {
             self.active_fetchers.clone(),
         ));
 
-        let blocking_conn = self.blocking_conn.clone();
-
         // A single fetch-driver owns all blocking reads and job dispatch,
         // mirroring the Node.js `mainLoop`. It fetches at most one job at a time
-        // (issuing at most one blocking `BZPOPMIN` when the queue is empty) and
+        // (issuing at most one blocking wait when the queue is empty) and
         // dispatches each fetched job to its own processing task, so up to
         // `concurrency` jobs run in parallel — without a job arrival waking many
         // idle fetch loops at once (the "thundering herd" the previous N-loop +
         // notify_waiters design reintroduced, which Node deliberately avoids).
-        let handle = tokio::spawn(Self::run_main_driver(ctx, blocking_conn));
+        let handle = tokio::spawn(Self::run_main_driver(ctx));
 
         *self.main_loop_handle.lock().await = Some(handle);
     }
@@ -887,7 +695,7 @@ impl Worker {
     /// `concurrency`. Each fetched job is dispatched to its own task, bounded by
     /// the concurrency gate, giving parallel processing without waking many idle
     /// fetchers per job. This mirrors the Node.js single-driver `mainLoop`.
-    async fn run_main_driver(ctx: Arc<LoopContext>, blocking_conn: BlockingRedisConnection) {
+    async fn run_main_driver(ctx: Arc<LoopContext>) {
         loop {
             if ctx.closing.load(Ordering::Relaxed) {
                 break;
@@ -923,18 +731,11 @@ impl Worker {
 
             let token = ctx.next_token();
 
-            // Non-blocking fetch (moveToActive script only).
-            let fetch_result = Self::try_fetch_job_fast(
-                &ctx.conn,
-                &ctx.move_to_active_keys,
-                &ctx.prefix_bytes,
-                &token,
-                &ctx.opts,
-            )
-            .await;
+            // Non-blocking fetch.
+            let fetch_result = Self::try_fetch_job_fast(&ctx, &token).await;
 
             match fetch_result {
-                Ok(FetchResult::Job(job)) => {
+                Ok(FetchOutcome::Job(job)) => {
                     // Dispatch processing to its own task, moving the concurrency
                     // slot into it (released only when the task — including any
                     // finish-script chained jobs — completes). The driver loops
@@ -949,7 +750,7 @@ impl Worker {
                         }
                     });
                 }
-                Ok(FetchResult::NextTimestamp(next_ts)) => {
+                Ok(FetchOutcome::NextTimestamp(next_ts)) => {
                     drop(slot_guard);
                     // No job ready, but there's a delayed job coming. Block on the
                     // marker until it is promoted or the delay elapses.
@@ -960,26 +761,21 @@ impl Worker {
                     if next_ts > now {
                         // Cap the wait to periodically re-check `closing`.
                         let delay_ms = (next_ts - now).min(5_000);
-                        Self::wait_for_marker(&blocking_conn, &ctx, delay_ms).await;
+                        Self::wait_for_marker(&ctx, delay_ms).await;
                     }
                 }
-                Ok(FetchResult::RateLimited(ttl_ms)) => {
+                Ok(FetchOutcome::RateLimited(ttl_ms)) => {
                     drop(slot_guard);
                     // Rate limited — wait for the TTL (capped by maximumRateLimitDelay).
                     let delay_ms = ttl_ms.min(ctx.opts.maximum_rate_limit_delay);
-                    Self::wait_for_marker(&blocking_conn, &ctx, delay_ms).await;
+                    Self::wait_for_marker(&ctx, delay_ms).await;
                 }
-                Ok(FetchResult::Empty) => {
+                Ok(FetchOutcome::Empty) => {
                     drop(slot_guard);
                     let _ = ctx.event_tx.send(WorkerEvent::Drained);
-                    // The queue is empty: park on the single blocking BZPOPMIN
-                    // until a job's marker arrives or drain_delay elapses.
-                    Self::wait_for_marker(
-                        &blocking_conn,
-                        &ctx,
-                        ctx.opts.drain_delay.saturating_mul(1000),
-                    )
-                    .await;
+                    // The queue is empty: park on the single blocking wait until
+                    // the queue signals work or drain_delay elapses.
+                    Self::wait_for_marker(&ctx, ctx.opts.drain_delay.saturating_mul(1000)).await;
                 }
                 Err(e) => {
                     drop(slot_guard);
@@ -988,7 +784,11 @@ impl Worker {
                     // succeeds. Log as well as emit the event, otherwise a
                     // worker with no `WorkerEvent` subscriber looks like it
                     // stopped for no reason.
-                    warn!(error = %e, "failed to fetch job, retrying");
+                    if ctx.backend.is_transient_error(&e) {
+                        warn!(error = %e, "failed to fetch job, retrying");
+                    } else {
+                        error!(error = %e, "failed to fetch job, retrying");
+                    }
                     let _ = ctx.event_tx.send(WorkerEvent::Error(e.to_string()));
                     tokio::time::sleep(Duration::from_millis(ctx.opts.run_retry_delay)).await;
                 }
@@ -996,35 +796,32 @@ impl Worker {
         }
     }
 
-    /// Block on the marker key until a job/marker arrives or `timeout_ms`
-    /// elapses. This is the worker's only blocking Redis command; it replaces
-    /// the previous shared watcher + `Notify` fan-out. The response timeout is
-    /// disabled on the blocking connection (see [`BlockingRedisConnection::new`])
-    /// so the command is allowed to block for its full duration.
-    async fn wait_for_marker(
-        blocking_conn: &BlockingRedisConnection,
-        ctx: &LoopContext,
-        timeout_ms: u64,
-    ) {
-        // BZPOPMIN takes a timeout in (fractional) seconds. Guard against a zero
-        // timeout, which Redis interprets as "block forever".
-        let timeout_secs = (timeout_ms.max(1) as f64) / 1000.0;
-        if let Err(e) = blocking_conn
-            .managed_bzpopmin(&ctx.marker_key, timeout_secs)
-            .await
-        {
+    /// Block until the queue signals work or `timeout_ms` elapses. This is the
+    /// worker's only blocking call; the backend runs it on its dedicated
+    /// blocking connection, so it never starves other operations.
+    async fn wait_for_marker(ctx: &LoopContext, timeout_ms: u64) {
+        // Never block for less than the backend can wait (a zero timeout may
+        // mean "block forever") nor for longer than it meaningfully supports.
+        let minimum = if ctx.caps.can_block_for_1ms { 1 } else { 1_000 };
+        let timeout_ms = timeout_ms
+            .min(ctx.caps.maximum_block_timeout_ms)
+            .max(minimum);
+        if let Err(e) = ctx.backend.wait_for_job(timeout_ms).await {
             // Transient error (e.g. connection reset): back off briefly before
             // the driver loops and retries, unless we are shutting down. The
             // blocking connection reconnects in the background, so the retry
             // lands on a healthy socket.
             if !ctx.closing.load(Ordering::Relaxed) {
-                warn!(error = %e, "blocking wait failed, retrying");
+                if ctx.backend.is_transient_error(&e) {
+                    warn!(error = %e, "blocking wait failed, retrying");
+                } else {
+                    error!(error = %e, "blocking wait failed, retrying");
+                }
                 let _ = ctx.event_tx.send(WorkerEvent::Error(e.to_string()));
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         }
     }
-
     /// Wait until a concurrency slot is available. Returns false if closing.
     async fn acquire_concurrency_slot(ctx: &LoopContext) -> bool {
         loop {
@@ -1075,8 +872,7 @@ impl Worker {
 
         // Attach script context so job can call update_progress, etc.
         job.set_context(crate::job::ScriptContext {
-            conn: ctx.conn.clone(),
-            keys: ctx.keys.clone(),
+            backend: ctx.backend.clone(),
             progress_tx: ctx.progress_tx.clone(),
             token: token.to_string(),
             lock_duration: ctx.opts.lock_duration,
@@ -1269,20 +1065,12 @@ impl Worker {
         fetch_next: bool,
     ) -> Option<Job> {
         match Self::move_to_finished_fast(
-            &ctx.conn,
-            &ctx.move_to_finished_base_keys,
-            &ctx.prefix_bytes,
-            &ctx.keys,
+            ctx,
             job_id,
             token,
             return_value,
-            job_attempts,
-            &ctx.opts,
             job_opts,
-            "completed",
-            &ctx.completed_key,
-            &ctx.metrics_completed_key,
-            &ctx.marker_key,
+            true,
             fetch_next,
         )
         .await
@@ -1299,7 +1087,7 @@ impl Worker {
                 // completed (e.g. it still has pending or failed children). Mirror the
                 // Node.js behaviour: turn the script code into a descriptive error and
                 // move the job to the failed state.
-                if let Error::Script { code, .. } = e {
+                if let Some(code) = e.script_code() {
                     let mapped = finished_error(code, job_id, "moveToFinished", "active");
                     return Self::handle_job_failed(
                         ctx,
@@ -1322,9 +1110,9 @@ impl Worker {
         }
     }
 
-    /// Schedule the next iteration of a repeatable job by calling the
-    /// `updateJobScheduler` Lua script. This is the critical path that
-    /// keeps job schedulers running — must never silently swallow errors.
+    /// Schedule the next iteration of a repeatable job through the backend.
+    /// This is the critical path that keeps job schedulers running — must
+    /// never silently swallow errors.
     async fn update_job_scheduler(
         ctx: &LoopContext,
         scheduler_id: &str,
@@ -1358,7 +1146,7 @@ impl Worker {
             }
         }
 
-        // Compute nextMillis for cron patterns (for `every`, the Lua script handles it)
+        // Compute nextMillis for cron patterns (for `every`, the backend handles it)
         let next_millis: u64 = if let Some(ref repeat) = job_opts.repeat {
             if let Some(ref pattern) = repeat.pattern {
                 // Use prevMillis as reference if available, otherwise now
@@ -1383,204 +1171,32 @@ impl Worker {
                     }
                 }
             } else {
-                // For `every`-based schedulers, pass 0; the Lua script recomputes
+                // For `every`-based schedulers, pass 0; the backend recomputes
                 0
             }
         } else {
-            // No repeat options on the job — the Lua script reads from the scheduler hash
+            // No repeat options on the job — the backend reads the scheduler
             0
         };
 
-        // Build the msgpacked opts for the Lua script
-        let opts_packed = Self::pack_update_scheduler_opts(job_opts);
+        // The next iteration counts one more than this one.
+        let mut next_opts = job_opts.clone();
+        if let Some(repeat) = next_opts.repeat.as_mut() {
+            repeat.count = Some(repeat.count.map(|c| c + 1).unwrap_or(1));
+        }
 
-        // Template data
-        let template_data = serde_json::to_string(job_data).unwrap_or_else(|_| "{}".to_string());
-
-        let script = ctx
-            .conn
-            .scripts()
-            .get("updateJobScheduler")
-            .ok_or_else(|| Error::InvalidConfig("updateJobScheduler script not found".to_string()))?
-            .clone();
-
-        // Build keys (12 keys)
-        let repeat_key = ctx.keys.repeat();
-        let delayed_key = ctx.keys.delayed();
-        let wait_key = ctx.keys.wait();
-        let paused_key = ctx.keys.paused();
-        let meta_key = ctx.keys.meta();
-        let prioritized_key = ctx.keys.prioritized();
-        let marker_key = ctx.keys.marker();
-        let id_key = ctx.keys.id();
-        let events_key = ctx.keys.events();
-        let pc_key = ctx.keys.pc();
-        let producer_key = ctx.keys.job_key(job_id);
-        let active_key = ctx.keys.active();
-
-        let script_keys: Vec<&str> = vec![
-            &repeat_key,
-            &delayed_key,
-            &wait_key,
-            &paused_key,
-            &meta_key,
-            &prioritized_key,
-            &marker_key,
-            &id_key,
-            &events_key,
-            &pc_key,
-            &producer_key,
-            &active_key,
-        ];
-
-        // Build args (7 args)
-        let next_millis_str = next_millis.to_string();
-        let now_str = now.to_string();
-        let prefix = ctx.keys.key_prefix();
-
-        let args: Vec<&[u8]> = vec![
-            next_millis_str.as_bytes(), // ARGV[1] nextMillis
-            scheduler_id.as_bytes(),    // ARGV[2] jobSchedulerId
-            template_data.as_bytes(),   // ARGV[3] template data (JSON)
-            &opts_packed,               // ARGV[4] msgpacked opts
-            now_str.as_bytes(),         // ARGV[5] timestamp
-            prefix.as_bytes(),          // ARGV[6] prefix key
-            job_id.as_bytes(),          // ARGV[7] producerId
-        ];
-
-        let mut redis_conn = ctx.conn.connection();
-        let _result = script.execute(&mut redis_conn, &script_keys, &args).await?;
-
-        // Script returns the next job ID on success, or nil if scheduler
-        // was removed/doesn't exist. Both are valid outcomes.
+        // The result is the next job id on success, or `None` if the scheduler
+        // was removed or does not exist. Both are valid outcomes.
+        ctx.backend
+            .update_job_scheduler_next_millis(
+                scheduler_id,
+                next_millis,
+                Some(job_data),
+                &next_opts,
+                job_id,
+            )
+            .await?;
         Ok(())
-    }
-
-    /// Pack job options into msgpack format for the updateJobScheduler script.
-    fn pack_update_scheduler_opts(job_opts: &JobOptions) -> Vec<u8> {
-        use rmp::encode::*;
-
-        let mut entries: Vec<(&str, Vec<u8>)> = Vec::new();
-
-        // repeat sub-map — include ALL fields so they propagate to the next job
-        if let Some(ref repeat) = job_opts.repeat {
-            let mut repeat_entries: Vec<(&str, Vec<u8>)> = Vec::new();
-
-            if let Some(every) = repeat.every {
-                let mut b = Vec::new();
-                write_uint(&mut b, every).unwrap();
-                repeat_entries.push(("every", b));
-            }
-
-            if let Some(ref pattern) = repeat.pattern {
-                let mut b = Vec::new();
-                write_str(&mut b, pattern).unwrap();
-                repeat_entries.push(("pattern", b));
-            }
-
-            if let Some(offset) = repeat.offset {
-                let mut b = Vec::new();
-                write_uint(&mut b, offset).unwrap();
-                repeat_entries.push(("offset", b));
-            }
-
-            // Increment count for the next iteration
-            let next_count = repeat.count.map(|c| c + 1).unwrap_or(1);
-            {
-                let mut b = Vec::new();
-                write_uint(&mut b, next_count).unwrap();
-                repeat_entries.push(("count", b));
-            }
-
-            if let Some(limit) = repeat.limit {
-                let mut b = Vec::new();
-                write_uint(&mut b, limit).unwrap();
-                repeat_entries.push(("limit", b));
-            }
-
-            if let Some(ref tz) = repeat.tz {
-                let mut b = Vec::new();
-                write_str(&mut b, tz).unwrap();
-                repeat_entries.push(("tz", b));
-            }
-
-            if let Some(start_date) = repeat.start_date {
-                let mut b = Vec::new();
-                write_uint(&mut b, start_date).unwrap();
-                repeat_entries.push(("startDate", b));
-            }
-
-            if let Some(end_date) = repeat.end_date {
-                let mut b = Vec::new();
-                write_uint(&mut b, end_date).unwrap();
-                repeat_entries.push(("endDate", b));
-            }
-
-            let mut repeat_buf = Vec::new();
-            write_map_len(&mut repeat_buf, repeat_entries.len() as u32).unwrap();
-            for (key, val) in &repeat_entries {
-                write_str(&mut repeat_buf, key).unwrap();
-                repeat_buf.extend_from_slice(val);
-            }
-
-            entries.push(("repeat", repeat_buf));
-        } else {
-            // Empty repeat map - script may still need it
-            let mut repeat_buf = Vec::new();
-            write_map_len(&mut repeat_buf, 0).unwrap();
-            entries.push(("repeat", repeat_buf));
-        }
-
-        // repeatJobKey
-        if let Some(ref rjk) = job_opts.repeat_job_key {
-            let mut b = Vec::new();
-            write_str(&mut b, rjk).unwrap();
-            entries.push(("repeatJobKey", b));
-        }
-
-        // attempts
-        if let Some(attempts) = job_opts.attempts {
-            let mut b = Vec::new();
-            write_uint(&mut b, attempts as u64).unwrap();
-            entries.push(("attempts", b));
-        }
-
-        // backoff
-        if let Some(ref backoff) = job_opts.backoff {
-            let b = crate::queue::Queue::encode_backoff(backoff);
-            entries.push(("backoff", b));
-        }
-
-        // removeOnComplete
-        if let Some(ref roc) = job_opts.remove_on_complete {
-            let b = crate::queue::Queue::encode_remove_on_finish(roc);
-            entries.push(("removeOnComplete", b));
-        }
-
-        // removeOnFail
-        if let Some(ref rof) = job_opts.remove_on_fail {
-            let b = crate::queue::Queue::encode_remove_on_finish(rof);
-            entries.push(("removeOnFail", b));
-        }
-
-        // priority
-        if let Some(priority) = job_opts.priority {
-            if priority > 0 {
-                let mut b = Vec::new();
-                write_uint(&mut b, priority as u64).unwrap();
-                entries.push(("priority", b));
-            }
-        }
-
-        // Encode as msgpack map
-        let mut buf = Vec::with_capacity(128);
-        write_map_len(&mut buf, entries.len() as u32).unwrap();
-        for (key, val) in &entries {
-            write_str(&mut buf, key).unwrap();
-            buf.extend_from_slice(val);
-        }
-
-        buf
     }
 
     /// Handle a failed job — retry or move to permanent failure.
@@ -1622,7 +1238,6 @@ impl Worker {
                 job_id,
                 token,
                 &error,
-                job_attempts,
                 job_attempts_made,
                 job_opts,
                 job_data,
@@ -1630,16 +1245,7 @@ impl Worker {
             .await;
             None
         } else {
-            Self::move_to_permanent_failure(
-                ctx,
-                job_id,
-                token,
-                &error,
-                job_attempts,
-                job_opts,
-                fetch_next,
-            )
-            .await
+            Self::move_to_permanent_failure(ctx, job_id, token, &error, job_opts, fetch_next).await
         }
     }
 
@@ -1650,7 +1256,6 @@ impl Worker {
         job_id: &str,
         token: &str,
         error: &Error,
-        job_attempts: u32,
         job_attempts_made: u32,
         job_opts: &JobOptions,
         job_data: &serde_json::Value,
@@ -1669,35 +1274,15 @@ impl Worker {
                 // Custom backoff says don't retry — move to failed.
                 // Never fetch the next job here: the retry path discards the
                 // return value, so a chained job would be stranded in active.
-                Self::move_to_permanent_failure(
-                    ctx,
-                    job_id,
-                    token,
-                    error,
-                    job_attempts,
-                    job_opts,
-                    false,
-                )
-                .await;
+                Self::move_to_permanent_failure(ctx, job_id, token, error, job_opts, false).await;
                 return;
             } else if delay > 0 {
-                Self::move_to_delayed_for_retry(
-                    &ctx.conn,
-                    &ctx.keys,
-                    job_id,
-                    token,
-                    &ctx.prefix_bytes,
-                    delay as u64,
-                    &ctx.opts,
-                )
-                .await
+                Self::move_to_delayed_for_retry(ctx, job_id, token, delay as u64).await
             } else {
-                Self::retry_job_immediately(&ctx.conn, &ctx.keys, job_id, token, &ctx.prefix_bytes)
-                    .await
+                Self::retry_job_immediately(ctx, job_id, token).await
             }
         } else {
-            Self::retry_job_immediately(&ctx.conn, &ctx.keys, job_id, token, &ctx.prefix_bytes)
-                .await
+            Self::retry_job_immediately(ctx, job_id, token).await
         };
 
         if let Err(retry_err) = retry_result {
@@ -1721,26 +1306,17 @@ impl Worker {
         job_id: &str,
         token: &str,
         error: &Error,
-        job_attempts: u32,
         job_opts: &JobOptions,
         fetch_next: bool,
     ) -> Option<Job> {
         let error_value = serde_json::Value::String(error.to_string());
         let next_job = match Self::move_to_finished_fast(
-            &ctx.conn,
-            &ctx.move_to_finished_base_keys,
-            &ctx.prefix_bytes,
-            &ctx.keys,
+            ctx,
             job_id,
             token,
             &error_value,
-            job_attempts,
-            &ctx.opts,
             job_opts,
-            "failed",
-            &ctx.failed_key,
-            &ctx.metrics_failed_key,
-            &ctx.marker_key,
+            false,
             fetch_next,
         )
         .await
@@ -1767,317 +1343,130 @@ impl Worker {
         job_id: &str,
         token: &str,
     ) -> Result<(), Error> {
-        let script = ctx
-            .conn
-            .scripts()
-            .get("moveJobFromActiveToWait")
-            .ok_or_else(|| {
-                Error::InvalidConfig("moveJobFromActiveToWait script not found".to_string())
-            })?
-            .clone();
+        ctx.backend
+            .move_job_from_active_to_wait(job_id, token)
+            .await?;
+        Ok(())
+    }
 
-        let keys = &ctx.keys;
-        let job_key = keys.job_key(job_id);
-        let script_keys: Vec<String> = vec![
-            keys.active(),
-            keys.wait(),
-            keys.stalled(),
-            keys.paused(),
-            keys.meta(),
-            keys.limiter(),
-            keys.prioritized(),
-            keys.marker(),
-            keys.events(),
-        ];
-
-        let args: Vec<&[u8]> = vec![job_id.as_bytes(), token.as_bytes(), job_key.as_bytes()];
-
-        let mut conn = ctx.conn.connection();
-        let result: redis::Value = script.execute(&mut conn, &script_keys, &args).await?;
-
-        match result {
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            _ => Ok(()),
+    /// The settings of a fetch of the next job by this worker.
+    fn move_to_active_opts(ctx: &LoopContext, token: &str) -> MoveToActiveOptions {
+        MoveToActiveOptions {
+            token: token.to_string(),
+            lock_duration: ctx.opts.lock_duration,
+            worker_name: ctx.opts.name.clone(),
+            limiter: ctx.opts.limiter.clone(),
         }
     }
 
-    /// Try to fetch a job using the moveToActive script only (non-blocking).
-    /// Fast version of try_fetch_job that uses pre-computed keys and prefix.
-    async fn try_fetch_job_fast(
-        conn: &RedisConnection,
-        script_keys: &[String],
-        prefix_bytes: &[u8],
-        token: &str,
-        opts: &WorkerOptions,
-    ) -> Result<FetchResult, Error> {
-        let script = conn
-            .scripts()
-            .get("moveToActive")
-            .ok_or_else(|| Error::InvalidConfig("moveToActive script not found".to_string()))?
-            .clone();
+    /// Fetch a job without blocking.
+    async fn try_fetch_job_fast(ctx: &LoopContext, token: &str) -> Result<FetchOutcome, Error> {
+        let fetched = ctx
+            .backend
+            .move_to_active(&Self::move_to_active_opts(ctx, token))
+            .await?;
 
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-
-        let opts_packed = pack_move_to_active_opts(token, opts);
-        let now_bytes = now.to_string().into_bytes();
-        let args: Vec<&[u8]> = vec![prefix_bytes, &now_bytes, &opts_packed];
-
-        let mut redis_conn = conn.connection();
-        let result = script.execute(&mut redis_conn, script_keys, &args).await?;
-
-        Self::parse_move_to_active_result(&result)
+        Ok(match fetched.job {
+            Some(record) => FetchOutcome::Job(Box::new(Job::from_record(record))),
+            None if fetched.rate_limit_delay > 0 => {
+                FetchOutcome::RateLimited(fetched.rate_limit_delay)
+            }
+            None if fetched.next_delayed_at > 0 => {
+                FetchOutcome::NextTimestamp(fetched.next_delayed_at)
+            }
+            None => FetchOutcome::Empty,
+        })
     }
 
-    /// Fast version of move_to_completed/failed using pre-computed base keys.
+    /// Move a job to completed or failed.
     ///
-    /// When `fetch_next` is `true`, the `moveToFinished` script also fetches and
-    /// locks the next job to process in the same round-trip (mirroring the
-    /// Node.js worker). The fetched job — if any — is returned so the caller can
-    /// process it directly without an extra `moveToActive` call. The fetched
-    /// job is locked with the same `token` that finished the current job.
-    #[allow(clippy::too_many_arguments)]
+    /// When `fetch_next` is `true`, the backend also fetches and locks the next
+    /// job to process in the same operation (mirroring the Node.js worker). The
+    /// fetched job — if any — is returned so the caller can process it directly
+    /// without an extra fetch. The fetched job is locked with the same `token`
+    /// that finished the current job.
     async fn move_to_finished_fast(
-        conn: &RedisConnection,
-        base_keys: &[String],
-        prefix_bytes: &[u8],
-        keys: &QueueKeys,
+        ctx: &LoopContext,
         job_id: &str,
         token: &str,
         value: &serde_json::Value,
-        attempts: u32,
-        opts: &WorkerOptions,
         job_opts: &JobOptions,
-        target: &str,
-        target_set_key: &str,
-        metrics_key: &str,
-        marker_key: &str,
+        completed: bool,
         fetch_next: bool,
     ) -> Result<Option<Job>, Error> {
-        let script = conn
-            .scripts()
-            .get("moveToFinished")
-            .ok_or_else(|| Error::InvalidConfig("moveToFinished script not found".to_string()))?
-            .clone();
-
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-
-        let value_str = serde_json::to_string(value).unwrap_or_default();
-
-        // For failedReason, store the raw string (not JSON-encoded).
-        // For returnvalue, store the JSON-encoded value.
-        let failed_reason_str: String;
-        let field_value_str: &str = if target == "failed" {
-            failed_reason_str = value.as_str().unwrap_or_default().to_string();
-            &failed_reason_str
+        // Job-level options take priority over worker-level options.
+        let keep_jobs = if completed {
+            job_opts
+                .remove_on_complete
+                .as_ref()
+                .or(ctx.opts.remove_on_complete.as_ref())
         } else {
-            &value_str
+            job_opts
+                .remove_on_fail
+                .as_ref()
+                .or(ctx.opts.remove_on_fail.as_ref())
+        };
+        let opts = FinishOptions {
+            token: token.to_string(),
+            job_opts: job_opts.clone(),
+            keep_jobs: keep_jobs.cloned(),
+            lock_duration: ctx.opts.lock_duration,
+            worker_name: ctx.opts.name.clone(),
+            limiter: ctx.opts.limiter.clone(),
+            metrics: ctx.opts.metrics.clone(),
+            fetch_next,
         };
 
-        // Build full keys: base_keys[0..10] + target set + job key + metrics key + marker
-        let job_key = keys.job_key(job_id);
-
-        let mut script_keys: Vec<&str> = Vec::with_capacity(14);
-        for k in base_keys.iter() {
-            script_keys.push(k);
-        }
-        script_keys.push(target_set_key);
-        script_keys.push(&job_key);
-        script_keys.push(metrics_key);
-        script_keys.push(marker_key);
-
-        let (field_name, field_value): (&[u8], &[u8]) = if target == "completed" {
-            (b"returnvalue", field_value_str.as_bytes())
+        let finished = if completed {
+            let return_value = serde_json::to_string(value).unwrap_or_default();
+            ctx.backend
+                .move_to_completed(job_id, &return_value, &opts)
+                .await?
         } else {
-            (b"failedReason", field_value_str.as_bytes())
+            // The failed reason is stored as the raw string, not JSON-encoded.
+            let failure = FailureInfo {
+                reason: value.as_str().unwrap_or_default().to_string(),
+                stacktrace: Vec::new(),
+            };
+            ctx.backend.move_to_failed(job_id, &failure, &opts).await?
         };
 
-        let job_id_bytes = job_id.as_bytes();
-        let now_bytes = now.to_string().into_bytes();
-        let opts_packed = pack_move_to_finished_opts(token, opts, job_opts, attempts, target);
-        let fields_to_update: Vec<u8> = Vec::new();
-        let fetch_next_flag: &[u8] = if fetch_next { b"1" } else { b"0" };
-        let args: Vec<&[u8]> = vec![
-            job_id_bytes,
-            &now_bytes,
-            field_name,
-            field_value,
-            target.as_bytes(),
-            fetch_next_flag,
-            prefix_bytes,
-            &opts_packed,
-            &fields_to_update,
-        ];
-
-        let mut redis_conn = conn.connection();
-        let result = script.execute(&mut redis_conn, &script_keys, &args).await?;
-
-        match result {
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            // When `fetch_next` is set, the script returns the next job in the
-            // same `[HGETALL, jobId, expireTime, nextTimestamp]` shape as
-            // `moveToActive`. Any non-job result (rate limited, delayed marker,
-            // drained) simply means there is nothing to chain into.
-            redis::Value::Array(_) if fetch_next => {
-                match Self::parse_move_to_active_result(&result)? {
-                    FetchResult::Job(job) => Ok(Some(*job)),
-                    _ => Ok(None),
-                }
-            }
-            _ => Ok(None),
-        }
+        // Any non-job result (rate limited, delayed marker, drained) simply
+        // means there is nothing to chain into.
+        Ok(finished
+            .next
+            .and_then(|next| next.job)
+            .map(Job::from_record))
     }
 
     /// Retry a failed job by moving it back to the wait queue (no backoff).
     async fn retry_job_immediately(
-        conn: &RedisConnection,
-        keys: &QueueKeys,
+        ctx: &LoopContext,
         job_id: &str,
         token: &str,
-        prefix: &[u8],
     ) -> Result<(), Error> {
-        let script = conn
-            .scripts()
-            .get("retryJob")
-            .ok_or_else(|| Error::InvalidConfig("retryJob script not found".to_string()))?
-            .clone();
-
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-
-        let job_key = keys.job_key(job_id);
-        let active = keys.active();
-        let wait = keys.wait();
-        let paused = keys.paused();
-        let meta = keys.meta();
-        let events = keys.events();
-        let delayed = keys.delayed();
-        let prioritized = keys.prioritized();
-        let pc = keys.pc();
-        let marker = keys.marker();
-        let stalled = keys.stalled();
-
-        let script_keys: Vec<&str> = vec![
-            &active,      // KEYS[1]
-            &wait,        // KEYS[2]
-            &paused,      // KEYS[3]
-            &job_key,     // KEYS[4]
-            &meta,        // KEYS[5]
-            &events,      // KEYS[6]
-            &delayed,     // KEYS[7]
-            &prioritized, // KEYS[8]
-            &pc,          // KEYS[9]
-            &marker,      // KEYS[10]
-            &stalled,     // KEYS[11]
-        ];
-
-        let prefix_str = std::str::from_utf8(prefix).unwrap_or("");
-        let now_str = now.to_string();
-        let push_cmd = b"LPUSH";
-        let fields_to_update: Vec<u8> = Vec::new();
-
-        let args: Vec<&[u8]> = vec![
-            prefix_str.as_bytes(), // ARGV[1] key prefix
-            now_str.as_bytes(),    // ARGV[2] timestamp
-            push_cmd,              // ARGV[3] pushCmd
-            job_id.as_bytes(),     // ARGV[4] jobId
-            token.as_bytes(),      // ARGV[5] token
-            &fields_to_update,     // ARGV[6] optional fields
-        ];
-
-        let mut redis_conn = conn.connection();
-        let result = script.execute(&mut redis_conn, &script_keys, &args).await?;
-
-        match result {
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            _ => Ok(()),
-        }
+        ctx.backend.retry_job(job_id, token, false, None).await
     }
 
     /// Move a failed job to delayed queue for retry with backoff.
     async fn move_to_delayed_for_retry(
-        conn: &RedisConnection,
-        keys: &QueueKeys,
+        ctx: &LoopContext,
         job_id: &str,
         token: &str,
-        prefix: &[u8],
         delay: u64,
-        opts: &WorkerOptions,
     ) -> Result<(), Error> {
-        let script = conn
-            .scripts()
-            .get("moveToDelayed")
-            .ok_or_else(|| Error::InvalidConfig("moveToDelayed script not found".to_string()))?
-            .clone();
-
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-
-        let job_key = keys.job_key(job_id);
-        let marker = keys.marker();
-        let active = keys.active();
-        let prioritized = keys.prioritized();
-        let delayed = keys.delayed();
-        let events = keys.events();
-        let meta = keys.meta();
-        let stalled = keys.stalled();
-        let wait = keys.wait();
-        let limiter = keys.limiter();
-        let pc = keys.pc();
-
-        let script_keys: Vec<&str> = vec![
-            &marker,      // KEYS[1]
-            &active,      // KEYS[2]
-            &prioritized, // KEYS[3]
-            &delayed,     // KEYS[4]
-            &job_key,     // KEYS[5]
-            &events,      // KEYS[6]
-            &meta,        // KEYS[7]
-            &stalled,     // KEYS[8]
-            &wait,        // KEYS[9]
-            &limiter,     // KEYS[10]
-            &pc,          // KEYS[11]
-        ];
-
-        let prefix_str = std::str::from_utf8(prefix).unwrap_or("");
-        let now_str = now.to_string();
-        let delay_str = delay.to_string();
-        let skip_attempt = b"0"; // Don't skip attempt increment
-        let fields_to_update: Vec<u8> = Vec::new();
-        let fetch_next = b"0"; // Don't fetch next
-
-        // Pack opts for fetchNextJob (even though we're not fetching, script expects it)
-        let move_opts =
-            pack_move_to_finished_opts(token, opts, &JobOptions::default(), 0, "failed");
-
-        let args: Vec<&[u8]> = vec![
-            prefix_str.as_bytes(), // ARGV[1] key prefix
-            now_str.as_bytes(),    // ARGV[2] timestamp
-            job_id.as_bytes(),     // ARGV[3] jobId
-            token.as_bytes(),      // ARGV[4] queue token
-            delay_str.as_bytes(),  // ARGV[5] delay value
-            skip_attempt,          // ARGV[6] skip attempt
-            &fields_to_update,     // ARGV[7] fields to update
-            fetch_next,            // ARGV[8] fetch next?
-            &move_opts,            // ARGV[9] opts
-        ];
-
-        let mut redis_conn = conn.connection();
-        let result = script.execute(&mut redis_conn, &script_keys, &args).await?;
-
-        match result {
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            _ => Ok(()),
-        }
+        let opts = MoveToDelayedOptions {
+            skip_attempt: false,
+            failure: None,
+            fetch_next: false,
+            lock_duration: ctx.opts.lock_duration,
+            worker_name: ctx.opts.name.clone(),
+            limiter: ctx.opts.limiter.clone(),
+        };
+        ctx.backend
+            .move_to_delayed(job_id, token, delay, &opts)
+            .await?;
+        Ok(())
     }
 
     /// Calculate backoff delay for a retry attempt.
@@ -2107,177 +1496,32 @@ impl Worker {
     // ── Private: Fetch Job ───────────────────────────────────────────────
 
     async fn fetch_next_job(&self, token: &str, block: bool) -> Result<Option<Job>, Error> {
-        Self::static_fetch_next_job(
-            &self.conn,
-            &self.blocking_conn,
-            &self.keys,
-            token,
-            &self.opts,
-            block,
-        )
-        .await
-    }
-
-    async fn static_fetch_next_job(
-        conn: &RedisConnection,
-        blocking_conn: &BlockingRedisConnection,
-        keys: &QueueKeys,
-        token: &str,
-        opts: &WorkerOptions,
-        block: bool,
-    ) -> Result<Option<Job>, Error> {
-        let script = conn
-            .scripts()
-            .get("moveToActive")
-            .ok_or_else(|| Error::InvalidConfig("moveToActive script not found".to_string()))?
-            .clone();
-
-        let script_keys = vec![
-            keys.wait(),
-            keys.active(),
-            keys.prioritized(),
-            keys.events(),
-            keys.stalled(),
-            keys.limiter(),
-            keys.delayed(),
-            keys.paused(),
-            keys.meta(),
-            keys.pc(),
-            keys.marker(),
-        ];
-
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-
-        let opts_packed = pack_move_to_active_opts(token, opts);
-
-        let prefix_bytes = keys.key_prefix().into_bytes();
-        let now_bytes = now.to_string().into_bytes();
-        let args: Vec<&[u8]> = vec![&prefix_bytes, &now_bytes, &opts_packed];
-
-        let mut redis_conn = conn.connection();
-        let result = script.execute(&mut redis_conn, &script_keys, &args).await?;
-
-        // Parse result
-        match result {
-            redis::Value::Nil => {
-                if block {
-                    // Wait for marker via BZPOPMIN
-                    let marker_key = keys.marker();
-                    let wait_result = blocking_conn
-                        .managed_bzpopmin(&marker_key, opts.drain_delay as f64)
-                        .await?;
-
-                    if wait_result.is_some() {
-                        // Retry fetching
-                        let mut redis_conn = conn.connection();
-                        let retry_result =
-                            script.execute(&mut redis_conn, &script_keys, &args).await?;
-                        match Self::parse_move_to_active_result(&retry_result)? {
-                            FetchResult::Job(job) => Ok(Some(*job)),
-                            _ => Ok(None),
-                        }
-                    } else {
-                        Ok(None)
-                    }
-                } else {
-                    Ok(None)
-                }
-            }
-            _ => match Self::parse_move_to_active_result(&result)? {
-                FetchResult::Job(job) => Ok(Some(*job)),
-                _ => Ok(None),
-            },
+        let opts = MoveToActiveOptions {
+            token: token.to_string(),
+            lock_duration: self.opts.lock_duration,
+            worker_name: self.opts.name.clone(),
+            limiter: self.opts.limiter.clone(),
+        };
+        let fetched = self.backend.move_to_active(&opts).await?;
+        if let Some(record) = fetched.job {
+            return Ok(Some(Job::from_record(record)));
         }
-    }
 
-    /// Parse the result of moveToActive script into a Job.
-    fn parse_move_to_active_result(result: &redis::Value) -> Result<FetchResult, Error> {
-        match result {
-            redis::Value::Nil => Ok(FetchResult::Empty),
-            redis::Value::Array(arr) if arr.len() >= 2 => {
-                // The result is [HGETALL_data, job_id, expireTime, nextTimestamp]
-                // arr[0] = array of field/value pairs from HGETALL
-                // arr[1] = job ID (or "0" if no job)
-                if let (
-                    Some(redis::Value::Array(fields)),
-                    Some(redis::Value::BulkString(id_bytes)),
-                ) = (arr.first(), arr.get(1))
-                {
-                    let job_id = String::from_utf8_lossy(id_bytes).to_string();
-                    if job_id == "0" || fields.is_empty() {
-                        // No job available — check for rate limiting (3rd element)
-                        let rate_limit_ttl = Self::extract_element_as_u64(arr, 2);
-                        if rate_limit_ttl > 0 {
-                            return Ok(FetchResult::RateLimited(rate_limit_ttl));
-                        }
-                        // Check for next delayed timestamp (4th element)
-                        let next_ts = Self::extract_element_as_u64(arr, 3);
-                        return if next_ts > 0 {
-                            Ok(FetchResult::NextTimestamp(next_ts))
-                        } else {
-                            Ok(FetchResult::Empty)
-                        };
-                    }
-
-                    // Parse the HGETALL array directly into a HashMap
-                    let mut map = std::collections::HashMap::new();
-                    let mut i = 0;
-                    while i + 1 < fields.len() {
-                        if let (redis::Value::BulkString(k), redis::Value::BulkString(v)) =
-                            (&fields[i], &fields[i + 1])
-                        {
-                            let key = String::from_utf8_lossy(k).to_string();
-                            let val = String::from_utf8_lossy(v).to_string();
-                            map.insert(key, val);
-                        }
-                        i += 2;
-                    }
-
-                    if map.is_empty() {
-                        return Ok(FetchResult::Empty);
-                    }
-
-                    Ok(FetchResult::Job(Box::new(Job::from_redis_hash(
-                        &job_id, &map,
-                    )?)))
-                } else {
-                    // Check for rate limiting (3rd element)
-                    let rate_limit_ttl = Self::extract_element_as_u64(arr, 2);
-                    if rate_limit_ttl > 0 {
-                        return Ok(FetchResult::RateLimited(rate_limit_ttl));
-                    }
-                    // Check for nextTimestamp
-                    let next_ts = Self::extract_element_as_u64(arr, 3);
-                    if next_ts > 0 {
-                        Ok(FetchResult::NextTimestamp(next_ts))
-                    } else {
-                        Ok(FetchResult::Empty)
-                    }
-                }
+        // Only an empty queue is worth waiting on: a rate limit or a delayed job
+        // is reported with a hint instead.
+        if block && fetched.rate_limit_delay == 0 && fetched.next_delayed_at == 0 {
+            let caps = self.backend.capabilities();
+            let timeout = self
+                .opts
+                .drain_delay
+                .saturating_mul(1000)
+                .min(caps.maximum_block_timeout_ms);
+            if self.backend.wait_for_job(timeout).await?.woken {
+                let retry = self.backend.move_to_active(&opts).await?;
+                return Ok(retry.job.map(Job::from_record));
             }
-            redis::Value::Int(code) if *code < 0 => Err(Error::from_script_code(*code)),
-            _ => Ok(FetchResult::Empty),
         }
-    }
-
-    /// Extract the next delayed timestamp from a moveToActive result array.
-    /// The script returns [data, jobId, expireTime, nextTimestamp].
-    /// Extract a u64 value from an array element at the given index.
-    fn extract_element_as_u64(arr: &[redis::Value], index: usize) -> u64 {
-        if arr.len() > index {
-            match &arr[index] {
-                redis::Value::Int(v) if *v > 0 => *v as u64,
-                redis::Value::BulkString(bs) => {
-                    String::from_utf8_lossy(bs).parse::<u64>().unwrap_or(0)
-                }
-                _ => 0,
-            }
-        } else {
-            0
-        }
+        Ok(None)
     }
 
     // ── Private: Progress Forwarder ──────────────────────────────────────
@@ -2309,8 +1553,7 @@ impl Worker {
     // ── Private: Stalled Check ───────────────────────────────────────────
 
     async fn start_stalled_check(&self) {
-        let conn = self.conn.clone();
-        let keys = self.keys.clone();
+        let backend = self.backend.clone();
         let closing = self.closing.clone();
         let event_tx = self.event_tx.clone();
         let interval = self.opts.stalled_interval;
@@ -2327,11 +1570,17 @@ impl Worker {
                     break;
                 }
 
-                if let Err(e) =
-                    Self::check_stalled_jobs(&conn, &keys, max_stalled_count, interval, &event_tx)
-                        .await
-                {
-                    warn!(error = %e, "stalled check failed");
+                let opts = StalledOptions {
+                    max_stalled_count,
+                    interval,
+                };
+                match backend.move_stalled_jobs_to_wait(&opts).await {
+                    Ok(stalled) => {
+                        for job_id in stalled {
+                            let _ = event_tx.send(WorkerEvent::Stalled { job_id });
+                        }
+                    }
+                    Err(e) => warn!(error = %e, "stalled check failed"),
                 }
             }
         });
@@ -2339,67 +1588,10 @@ impl Worker {
         *self.stalled_check_handle.lock().await = Some(handle);
     }
 
-    async fn check_stalled_jobs(
-        conn: &RedisConnection,
-        keys: &QueueKeys,
-        max_stalled_count: u32,
-        stalled_interval: u64,
-        event_tx: &mpsc::UnboundedSender<WorkerEvent>,
-    ) -> Result<(), Error> {
-        let script = conn
-            .scripts()
-            .get("moveStalledJobsToWait")
-            .ok_or_else(|| {
-                Error::InvalidConfig("moveStalledJobsToWait script not found".to_string())
-            })?
-            .clone();
-
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
-
-        let script_keys = vec![
-            keys.stalled(),
-            keys.wait(),
-            keys.active(),
-            keys.stalled_check(),
-            keys.meta(),
-            keys.paused(),
-            keys.marker(),
-            keys.events(),
-            keys.repeat(),
-        ];
-
-        let max_str = max_stalled_count.to_string().into_bytes();
-        let prefix_bytes = keys.key_prefix().into_bytes();
-        let now_bytes = now.to_string().into_bytes();
-        let max_check_time = stalled_interval.to_string().into_bytes();
-        let args: Vec<&[u8]> = vec![&max_str, &prefix_bytes, &now_bytes, &max_check_time];
-
-        let mut redis_conn = conn.connection();
-        let result = script.execute(&mut redis_conn, &script_keys, &args).await?;
-
-        // Parse result for stalled job IDs
-        if let redis::Value::Array(ref arr) = result {
-            if let Some(redis::Value::Array(ref stalled_ids)) = arr.first() {
-                for id_val in stalled_ids {
-                    if let redis::Value::BulkString(ref id_bytes) = id_val {
-                        let job_id = String::from_utf8_lossy(id_bytes).to_string();
-                        let _ = event_tx.send(WorkerEvent::Stalled { job_id });
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
-
     // ── Private: Lock Renewal ────────────────────────────────────────────
 
     async fn start_lock_renewal(&self) {
-        let conn = self.conn.clone();
-        let keys = self.keys.clone();
+        let backend = self.backend.clone();
         let closing = self.closing.clone();
         let active_jobs = self.active_jobs.clone();
         let lock_duration = self.opts.lock_duration;
@@ -2412,45 +1604,34 @@ impl Worker {
             loop {
                 ticker.tick().await;
 
-                let jobs = active_jobs.read().await;
+                let locks: Vec<JobLock> = {
+                    let jobs = active_jobs.read().await;
 
-                // Only stop when closing AND no active jobs remain
-                if closing.load(Ordering::Relaxed) && jobs.is_empty() {
-                    break;
-                }
+                    // Only stop when closing AND no active jobs remain
+                    if closing.load(Ordering::Relaxed) && jobs.is_empty() {
+                        break;
+                    }
 
-                if jobs.is_empty() {
-                    continue;
-                }
+                    if jobs.is_empty() {
+                        continue;
+                    }
 
-                // Extend locks for all active jobs
-                let script = match conn.scripts().get("extendLock") {
-                    Some(s) => s.clone(),
-                    None => continue,
+                    jobs.iter()
+                        .map(|active_job| JobLock {
+                            job_id: active_job.job_id.clone(),
+                            token: active_job.token.clone(),
+                        })
+                        .collect()
                 };
 
-                for active_job in jobs.iter() {
-                    let job_key = keys.job_key(&active_job.job_id);
-                    let lock_key = format!("{}:lock", job_key);
-                    let script_keys = vec![lock_key, keys.stalled()];
-
-                    let token_bytes = active_job.token.as_bytes();
-                    let dur_bytes = lock_duration.to_string().into_bytes();
-                    let job_id_bytes = active_job.job_id.as_bytes();
-                    let args: Vec<&[u8]> = vec![token_bytes, &dur_bytes, job_id_bytes];
-
-                    let mut redis_conn = conn.connection();
-                    let _: Result<(), _> = script
-                        .execute(&mut redis_conn, &script_keys, &args)
-                        .await
-                        .map(|_| ())
-                        .map_err(|e| {
-                            warn!(
-                                job_id = %active_job.job_id,
-                                error = %e,
-                                "lock extension failed"
-                            );
-                        });
+                // Extend the locks of all active jobs.
+                match backend.extend_locks(&locks, lock_duration).await {
+                    Ok(failed) => {
+                        for job_id in failed {
+                            warn!(job_id = %job_id, "lock extension failed");
+                        }
+                    }
+                    Err(e) => warn!(error = %e, "lock extension failed"),
                 }
             }
         });
