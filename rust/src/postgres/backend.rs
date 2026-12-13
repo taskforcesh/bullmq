@@ -429,6 +429,31 @@ impl PostgresBackend {
         &self.hub.schema
     }
 
+    /// Opens a transaction that holds the advisory lock of one scheduler.
+    ///
+    /// The shared SQL functions read the scheduler row, then write it, without
+    /// locking: two upserts, two advances or an advance and a removal that run
+    /// at once can each pass their checks on the same state. Taking the lock
+    /// first, even when the scheduler does not exist yet, makes them run one at
+    /// a time. The lock is released when the transaction ends, and the
+    /// statements that follow read the state the previous holder committed.
+    async fn scheduler_tx(
+        &self,
+        pool: &PgPool,
+        scheduler_id: &str,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, Error> {
+        let mut tx = pool.begin().await.map_err(map_sqlx)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1::text))")
+            .bind(format!(
+                "bullmq:scheduler:{}:{}:{}",
+                self.hub.schema, self.name, scheduler_id
+            ))
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        Ok(tx)
+    }
+
     /// Makes sure the schema is ready, and returns the query pool.
     async fn ready(&self) -> Result<&PgPool, Error> {
         if self.life.is_closed() {
@@ -2278,6 +2303,7 @@ impl Backend for PostgresBackend {
             None
         };
         let pool = self.ready().await?;
+        let mut tx = self.scheduler_tx(pool, &s.id).await?;
         let row = sqlx::query(cmd::ADD_JOB_SCHEDULER)
             .bind(&self.name)
             .bind(&s.id)
@@ -2288,9 +2314,10 @@ impl Backend for PostgresBackend {
             .bind(&job_opts)
             .bind(now_ms())
             .bind(s.producer_id.as_deref().filter(|p| !p.is_empty()))
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(map_sqlx)?;
+        tx.commit().await.map_err(map_sqlx)?;
         let job_id: String = row.try_get(0).map_err(map_sqlx)?;
         let delay = int_at(&row, 1)?.unwrap_or(0);
         Ok((job_id, to_u64(delay)))
@@ -2313,6 +2340,7 @@ impl Backend for PostgresBackend {
         }
         let data = template_data(template_data_value);
         let pool = self.ready().await?;
+        let mut tx = self.scheduler_tx(pool, scheduler_id).await?;
         let id: Option<String> = sqlx::query_scalar(cmd::UPDATE_JOB_SCHEDULER)
             .bind(&self.name)
             .bind(scheduler_id)
@@ -2321,21 +2349,24 @@ impl Backend for PostgresBackend {
             .bind(&encoded)
             .bind(now_ms())
             .bind((!producer_id.is_empty()).then_some(producer_id))
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(map_sqlx)?;
+        tx.commit().await.map_err(map_sqlx)?;
         Ok(id)
     }
 
     /// `remove_job_scheduler` returns 0 when the scheduler existed.
     async fn remove_job_scheduler(&self, scheduler_id: &str) -> Result<bool, Error> {
         let pool = self.ready().await?;
+        let mut tx = self.scheduler_tx(pool, scheduler_id).await?;
         let row = sqlx::query(cmd::REMOVE_JOB_SCHEDULER)
             .bind(&self.name)
             .bind(scheduler_id)
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(map_sqlx)?;
+        tx.commit().await.map_err(map_sqlx)?;
         Ok(scalar(&row)? == 0)
     }
 
