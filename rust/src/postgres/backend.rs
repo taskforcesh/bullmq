@@ -1157,11 +1157,11 @@ impl Backend for PostgresBackend {
     /// When `child_key` is given, the job is only parked if that child is one of
     /// its pending dependencies, as on Redis.
     ///
-    /// The stored function always runs, so a missing job, failed children, a
-    /// lock problem or a wrong state are reported even when the child is no
-    /// longer pending; its effect is then rolled back. The child check and the
-    /// parking share one transaction under the parent's advisory lock, the one
-    /// a completing child takes first, so a child cannot finish in between.
+    /// When the child is no longer pending, nothing is parked, but, as on
+    /// Redis, a missing job (-1) or one with failed children (-9) is still
+    /// reported. The child check and the parking share one transaction under
+    /// the parent's advisory lock, the one a completing child takes first, so a
+    /// child cannot finish in between.
     async fn move_to_waiting_children(
         &self,
         job_id: &str,
@@ -1170,7 +1170,6 @@ impl Backend for PostgresBackend {
     ) -> Result<bool, Error> {
         let pool = self.ready().await?;
         let mut tx = pool.begin().await.map_err(map_sqlx)?;
-        let mut child_pending = true;
         if let Some(child_key) = child_key.filter(|k| !k.is_empty()) {
             let Some((queue, id)) = child_key.split_once(':') else {
                 return Err(Error::InvalidConfig(format!(
@@ -1185,7 +1184,7 @@ impl Backend for PostgresBackend {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-            child_pending = sqlx::query_scalar(
+            let child_pending: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM job WHERE queue = $1 AND id = $2 \
                  AND parent_queue = $3 AND parent_id = $4 AND finished_at_ms IS NULL)",
             )
@@ -1196,6 +1195,29 @@ impl Backend for PostgresBackend {
             .fetch_one(&mut *tx)
             .await
             .map_err(map_sqlx)?;
+            if !child_pending {
+                let (exists, failed): (bool, bool) = sqlx::query_as(
+                    "SELECT EXISTS (SELECT 1 FROM job WHERE queue = $1 AND id = $2), \
+                     EXISTS (SELECT 1 FROM job_dependency WHERE parent_queue = $1 \
+                     AND parent_id = $2 AND status = 'failed')",
+                )
+                .bind(&self.name)
+                .bind(job_id)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
+                if !exists {
+                    return Err(job_code_error(error_code::JOB_NOT_EXIST, job_id, "active"));
+                }
+                if failed {
+                    return Err(job_code_error(
+                        error_code::JOB_HAS_FAILED_CHILDREN,
+                        job_id,
+                        "active",
+                    ));
+                }
+                return Ok(false);
+            }
         }
         let row = sqlx::query(cmd::MOVE_TO_WAITING_CHILDREN)
             .bind(&self.name)
@@ -1207,11 +1229,6 @@ impl Backend for PostgresBackend {
         let code = scalar(&row)?;
         if code < 0 {
             return Err(job_code_error(code, job_id, "active"));
-        }
-        if !child_pending {
-            // Undo the parking; the job stays active.
-            tx.rollback().await.map_err(map_sqlx)?;
-            return Ok(false);
         }
         tx.commit().await.map_err(map_sqlx)?;
         Ok(code == 1)
