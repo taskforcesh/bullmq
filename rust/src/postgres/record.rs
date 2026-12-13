@@ -173,11 +173,20 @@ pub(crate) fn job_from_row(row: &PgRow) -> Result<JobRecord, Error> {
         id,
     });
 
+    // `change_priority` updates the `priority` column and not the stored
+    // `opts`, so the column holds the current priority.
+    let mut opts = decode_opts(json_col(row, "opts")?);
+    if let Some(priority) = int("priority")? {
+        if priority != 0 || opts.priority.is_some() {
+            opts.priority = Some(u32::try_from(priority.max(0)).unwrap_or(u32::MAX));
+        }
+    }
+
     Ok(JobRecord {
         id: text_col(row, "id")?.unwrap_or_default(),
         name: text_col(row, "name")?.unwrap_or_default(),
         data: json_col(row, "data")?.unwrap_or_else(|| json!({})),
-        opts: decode_opts(json_col(row, "opts")?),
+        opts,
         progress,
         attempts_made: small("attempts_made")?,
         attempts_started: small("attempts_started")?,

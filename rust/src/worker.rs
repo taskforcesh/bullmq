@@ -767,8 +767,12 @@ impl Worker {
                 Ok(FetchOutcome::RateLimited(ttl_ms)) => {
                     drop(slot_guard);
                     // Rate limited — wait for the TTL (capped by maximumRateLimitDelay).
+                    // A timer, not the work-availability wait: a backend such
+                    // as PostgreSQL reports waiting jobs as available work
+                    // even while the limiter holds them back, which would make
+                    // the wait return at once and hammer the datastore.
                     let delay_ms = ttl_ms.min(ctx.opts.maximum_rate_limit_delay);
-                    Self::wait_for_marker(&ctx, delay_ms).await;
+                    Self::sleep_unless_closing(&ctx, delay_ms).await;
                 }
                 Ok(FetchOutcome::Empty) => {
                     drop(slot_guard);
@@ -793,6 +797,20 @@ impl Worker {
                     tokio::time::sleep(Duration::from_millis(ctx.opts.run_retry_delay)).await;
                 }
             };
+        }
+    }
+
+    /// Sleeps for `delay_ms`, in short slices so a closing worker stops waiting
+    /// promptly.
+    async fn sleep_unless_closing(ctx: &LoopContext, delay_ms: u64) {
+        const SLICE_MS: u64 = 100;
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(delay_ms);
+        while !ctx.closing.load(Ordering::Relaxed) {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            tokio::time::sleep(remaining.min(Duration::from_millis(SLICE_MS))).await;
         }
     }
 

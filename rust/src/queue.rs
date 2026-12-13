@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::StreamExt;
 use serde::Serialize;
 use tracing::{debug, instrument};
 
@@ -26,6 +27,8 @@ const BULLMQ_VERSION: &str = "bullmq-official:0.1.0";
 
 /// How many children a page of dependencies requests at a time.
 const DEPENDENCY_PAGE_SIZE: u64 = 1000;
+/// How many children `get_dependencies` hydrates at once.
+const DEPENDENCY_HYDRATION_CONCURRENCY: usize = 16;
 
 /// A callback invoked once per `(state, count)` pair by
 /// [`Queue::record_job_counts_metric`]. This is the integration point for
@@ -973,7 +976,7 @@ impl Queue {
 
         let own_qualified_name = self.backend.qualified_name();
         let mut items = Vec::new();
-        let mut jobs: Vec<Job> = Vec::new();
+        let mut children: Vec<(String, String)> = Vec::new();
         for (key, value) in entries.into_iter().skip(skip).take(page_size) {
             let item = match value {
                 Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
@@ -999,20 +1002,31 @@ impl Queue {
             let Some((child_queue, child_id)) = split_child_key(&own_qualified_name, &key) else {
                 continue;
             };
-            let child_backend = self.backend.for_queue(&child_queue)?;
-            // A completed child may already have been deleted by
-            // `removeOnComplete` while its key and return value remain in the
-            // parent's processed collection. Keep the entry and build a default
-            // job from the key to preserve the one-job-per-item ordering used by
-            // the Node.js implementation.
-            let record = child_backend
-                .get_job(&child_id)
-                .await?
-                .unwrap_or_else(|| JobRecord::from_redis_hash(&child_id, &HashMap::new()));
-            let mut job = Job::from_record(record);
-            job.set_context(self.make_script_context_for(child_backend));
-            jobs.push(job);
+            children.push((child_queue, child_id));
         }
+
+        // Hydrate the children concurrently, in order, rather than awaiting one
+        // datastore round trip per child.
+        let hydrated: Vec<Result<Job, Error>> = futures::stream::iter(children)
+            .map(|(child_queue, child_id)| async move {
+                let child_backend = self.backend.for_queue(&child_queue)?;
+                // A completed child may already have been deleted by
+                // `removeOnComplete` while its key and return value remain in
+                // the parent's processed collection. Keep the entry and build a
+                // default job from the key to preserve the one-job-per-item
+                // ordering used by the Node.js implementation.
+                let record = child_backend
+                    .get_job(&child_id)
+                    .await?
+                    .unwrap_or_else(|| JobRecord::from_redis_hash(&child_id, &HashMap::new()));
+                let mut job = Job::from_record(record);
+                job.set_context(self.make_script_context_for(child_backend));
+                Ok(job)
+            })
+            .buffered(DEPENDENCY_HYDRATION_CONCURRENCY)
+            .collect()
+            .await;
+        let jobs = hydrated.into_iter().collect::<Result<Vec<Job>, Error>>()?;
 
         Ok(QueueDependencies { items, jobs, total })
     }

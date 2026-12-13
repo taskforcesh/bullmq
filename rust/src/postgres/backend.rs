@@ -265,6 +265,21 @@ pub struct PostgresBackend {
     reported_delay: AtomicI64,
 }
 
+impl Drop for PostgresBackend {
+    /// Releases the pool registration of a backend dropped without being
+    /// closed, such as one whose queue failed to initialize, so the shared
+    /// pool can still be closed by the last of the remaining backends.
+    fn drop(&mut self) {
+        if self.owns_pool_use && !self.released.swap(true, Ordering::AcqRel) {
+            if let Some(pool) = self.hub.release() {
+                if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                    handle.spawn(async move { close_pool(&pool).await });
+                }
+            }
+        }
+    }
+}
+
 impl std::fmt::Debug for PostgresBackend {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PostgresBackend")
@@ -625,18 +640,45 @@ impl PostgresBackend {
             .fetch_all(&mut *tx)
             .await
             .map_err(|e| (None, map_sqlx(e)))?;
-        let mut ids = Vec::with_capacity(rows.len());
+        let mut ids: Vec<String> = Vec::with_capacity(rows.len());
         for row in &rows {
             ids.push(
                 row.try_get::<String, _>(0)
                     .map_err(|e| (None, map_sqlx(e)))?,
             );
         }
-        if let Some((index, code)) = ids
+        // A child whose parent is an entry of this batch gets -5 when that
+        // parent was not inserted because it was deduplicated: the existing
+        // job wins and the descendants are intentionally skipped, as the Redis
+        // backend does. Any other code, or -5 for an external parent, is an
+        // error.
+        let entries = payload.as_array().map(Vec::as_slice).unwrap_or_default();
+        let field = |entry: &Value, name: &str| -> Option<String> {
+            entry.get(name).and_then(Value::as_str).map(str::to_string)
+        };
+        let in_batch: std::collections::HashSet<(String, String)> = entries
             .iter()
-            .enumerate()
-            .find_map(|(i, id)| negative_code(id).map(|c| (i, c)))
-        {
+            .filter_map(|e| {
+                Some((
+                    field(e, "queue")?,
+                    field(e, "id").filter(|i| !i.is_empty())?,
+                ))
+            })
+            .collect();
+        for (index, id) in ids.iter_mut().enumerate() {
+            let Some(code) = negative_code(id) else {
+                continue;
+            };
+            let entry = entries.get(index);
+            let internal_parent = entry
+                .and_then(|e| Some((field(e, "parentQueue")?, field(e, "parentId")?)))
+                .is_some_and(|parent| in_batch.contains(&parent));
+            if code == error_code::PARENT_JOB_NOT_EXIST && internal_parent {
+                if let Some(own) = entry.and_then(|e| field(e, "id")) {
+                    *id = own;
+                }
+                continue;
+            }
             // Dropping the transaction rolls it back.
             return Err((Some(index), Error::from_script_code(code)));
         }
@@ -1458,10 +1500,34 @@ impl Backend for PostgresBackend {
         asc: bool,
     ) -> Result<Vec<String>, Error> {
         let pool = self.ready().await?;
+        // The SQL slices `[start, end]` and reads every negative `end` as
+        // "to the last one" and clamps a negative `start` to zero. To keep the
+        // Redis meaning (`-n` counts back from the last job) the bounds are
+        // resolved against the size of each type first, before a connection is
+        // held, so a pool of one connection cannot deadlock.
+        let mut ranges: Vec<(&String, i64, i64)> = Vec::with_capacity(types.len());
+        for ty in types {
+            if start >= 0 && end >= -1 {
+                // Handled by the SQL as is (`-1` is the last job).
+                ranges.push((ty, start, end));
+                continue;
+            }
+            let len = i64::try_from(self.get_counts(std::slice::from_ref(ty)).await?[0])
+                .unwrap_or(i64::MAX);
+            let from = if start < 0 {
+                (len + start).max(0)
+            } else {
+                start
+            };
+            let to = if end < 0 { len + end } else { end.min(len - 1) };
+            if len > 0 && from <= to {
+                ranges.push((ty, from, to));
+            }
+        }
         let mut conn = pool.acquire().await.map_err(map_sqlx)?;
         let mut ids: Vec<String> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for ty in types {
+        for (ty, start, end) in ranges {
             let mut page: Vec<String> = sqlx::query_scalar(cmd::GET_RANGE)
                 .bind(&self.name)
                 .bind(ty)
@@ -2074,7 +2140,13 @@ impl Backend for PostgresBackend {
         job_opts: &JobOptions,
         producer_id: &str,
     ) -> Result<Option<String>, Error> {
-        let encoded = encode_opts(job_opts)?;
+        let mut encoded = encode_opts(job_opts)?;
+        // The options are those of the iteration that just ran. Its creation
+        // timestamp must not be inherited: the SQL stamps the new iteration
+        // with the current time when none is given.
+        if let Some(map) = encoded.as_object_mut() {
+            map.remove("timestamp");
+        }
         let data = template_data(template_data_value);
         let pool = self.ready().await?;
         let id: Option<String> = sqlx::query_scalar(cmd::UPDATE_JOB_SCHEDULER)
