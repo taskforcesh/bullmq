@@ -336,13 +336,56 @@ impl PostgresBackend {
         .map_err(map_sqlx)?;
         let mut removed = Vec::with_capacity(candidates.len());
         for id in candidates {
+            // The candidate may have completed, been retried or been locked
+            // since it was selected, and the shared `remove` function does not
+            // look at the state. Lock the row and check the same predicates
+            // again in the transaction that removes it. As `move_to_completed`
+            // does, take the parent advisory lock before the row lock.
+            let mut tx = pool.begin().await.map_err(map_sqlx)?;
+            let parent: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+                "SELECT parent_queue, parent_id FROM job WHERE queue = $1 AND id = $2",
+            )
+            .bind(&self.name)
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            let Some((parent_queue, parent_id)) = parent else {
+                continue;
+            };
+            if let (Some(pq), Some(pid)) = (parent_queue, parent_id) {
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))")
+                    .bind(pq)
+                    .bind(pid)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_sqlx)?;
+            }
+            let still_expired = sqlx::query_scalar::<_, i32>(
+                "SELECT 1 FROM job \
+                 WHERE queue = $1 AND id = $2 AND state = 'active' AND scheduler_id IS NULL \
+                   AND GREATEST(added_at_ms, COALESCE(processed_at_ms, 0)) <= $3 \
+                   AND (lock_token IS NULL OR locked_until_ms IS NULL OR locked_until_ms <= $4) \
+                 FOR UPDATE",
+            )
+            .bind(&self.name)
+            .bind(&id)
+            .bind(to_i64(timestamp))
+            .bind(now_ms())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            if still_expired.is_none() {
+                continue;
+            }
             let row = sqlx::query(cmd::REMOVE)
                 .bind(&self.name)
                 .bind(&id)
                 .bind(false)
-                .fetch_one(pool)
+                .fetch_one(&mut *tx)
                 .await
                 .map_err(map_sqlx)?;
+            tx.commit().await.map_err(map_sqlx)?;
             if scalar(&row)? > 0 {
                 removed.push(id);
             }
