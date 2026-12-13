@@ -685,22 +685,6 @@ impl PostgresBackend {
         }
     }
 
-    /// Whether `queue:id` is an unfinished child of the job `job_id`.
-    async fn is_pending_child(&self, job_id: &str, child_key: &str) -> Result<bool, Error> {
-        let Some((queue, id)) = child_key.split_once(':') else {
-            return Err(Error::InvalidConfig(format!(
-                "invalid child key {child_key:?}: expected {{queue}}:{{id}}"
-            )));
-        };
-        let Some(job) = self.fetch_job(queue, id).await? else {
-            return Ok(false);
-        };
-        Ok(job
-            .parent
-            .is_some_and(|p| p.id == job_id && p.queue_key == self.name)
-            && job.finished_on.is_none())
-    }
-
     /// Runs the queries of `wait_for_job` on one connection.
     async fn probe(&self) -> Result<QueueProbe, Error> {
         let pool = self.ready().await?;
@@ -1172,23 +1156,64 @@ impl Backend for PostgresBackend {
 
     /// When `child_key` is given, the job is only parked if that child is one of
     /// its pending dependencies, as on Redis.
+    ///
+    /// The stored function always runs, so a missing job, failed children, a
+    /// lock problem or a wrong state are reported even when the child is no
+    /// longer pending; its effect is then rolled back. The child check and the
+    /// parking share one transaction under the parent's advisory lock, the one
+    /// a completing child takes first, so a child cannot finish in between.
     async fn move_to_waiting_children(
         &self,
         job_id: &str,
         token: &str,
         child_key: Option<&str>,
     ) -> Result<bool, Error> {
+        let pool = self.ready().await?;
+        let mut tx = pool.begin().await.map_err(map_sqlx)?;
+        let mut child_pending = true;
         if let Some(child_key) = child_key.filter(|k| !k.is_empty()) {
-            if !self.is_pending_child(job_id, child_key).await? {
-                return Ok(false);
-            }
+            let Some((queue, id)) = child_key.split_once(':') else {
+                return Err(Error::InvalidConfig(format!(
+                    "invalid child key {child_key:?}: expected {{queue}}:{{id}}"
+                )));
+            };
+            sqlx::query(
+                "SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))",
+            )
+            .bind(&self.name)
+            .bind(job_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            child_pending = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM job WHERE queue = $1 AND id = $2 \
+                 AND parent_queue = $3 AND parent_id = $4 AND finished_at_ms IS NULL)",
+            )
+            .bind(queue)
+            .bind(id)
+            .bind(&self.name)
+            .bind(job_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
         }
-        let token = lock_token(token);
-        let code = self
-            .code_command(cmd::MOVE_TO_WAITING_CHILDREN, job_id, "active", |q| {
-                q.bind(token)
-            })
-            .await?;
+        let row = sqlx::query(cmd::MOVE_TO_WAITING_CHILDREN)
+            .bind(&self.name)
+            .bind(job_id)
+            .bind(lock_token(token))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| for_job(map_sqlx(e), job_id, "active"))?;
+        let code = scalar(&row)?;
+        if code < 0 {
+            return Err(job_code_error(code, job_id, "active"));
+        }
+        if !child_pending {
+            // Undo the parking; the job stays active.
+            tx.rollback().await.map_err(map_sqlx)?;
+            return Ok(false);
+        }
+        tx.commit().await.map_err(map_sqlx)?;
         Ok(code == 1)
     }
 

@@ -10,7 +10,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{Column, Row, TypeInfo, ValueRef};
 
 use crate::backend::{JobRecord, NewJob, NewJobScheduler};
-use crate::error::Error;
+use crate::error::{error_code, Error};
 use crate::job_scheduler::JobSchedulerJson;
 use crate::options::JobOptions;
 use crate::types::{JobProgress, ParentKeys};
@@ -288,10 +288,15 @@ pub(crate) fn prepare_add(
 }
 
 /// Whether an id returned by `add_flow` or `add_jobs_bulk` is an error code.
-/// Custom ids cannot be integers, so a negative integer is always a code.
+///
+/// Only the BullMQ protocol codes (`-1` through `-11`) count. Other negative
+/// numbers can be valid custom ids, such as `-9007199254740993`, which does not
+/// round-trip through a JavaScript number.
 pub(crate) fn negative_code(id: &str) -> Option<i64> {
     let n = id.parse::<i64>().ok()?;
-    (n < 0 && n.to_string() == id).then_some(n)
+    ((error_code::SCHEDULER_JOB_SLOTS_BUSY..=error_code::JOB_NOT_EXIST).contains(&n)
+        && n.to_string() == id)
+        .then_some(n)
 }
 
 // ── Job schedulers ───────────────────────────────────────────────────────
@@ -438,6 +443,10 @@ mod tests {
         assert_eq!(negative_code("-5"), Some(-5));
         assert_eq!(negative_code("5"), None);
         assert_eq!(negative_code("-05"), None);
+        assert_eq!(negative_code("-11"), Some(-11));
+        assert_eq!(negative_code("-12"), None);
+        assert_eq!(negative_code("0"), None);
+        assert_eq!(negative_code("-9007199254740993"), None);
         assert_eq!(negative_code("abc"), None);
     }
 }
