@@ -1289,11 +1289,22 @@ impl Backend for PostgresBackend {
 
     async fn add_log(&self, job_id: &str, row: &str, keep_logs: Option<u32>) -> Result<u64, Error> {
         let pool = self.ready().await?;
+        // `ADD_LOG` takes the next ordinal as `MAX(idx) + 1`, so two concurrent
+        // logs of one job could pick the same one and lose a row to the primary
+        // key. A transaction-scoped advisory lock per job serializes the
+        // allocation, and the append and the retention trim run in the same
+        // transaction.
+        let mut tx = pool.begin().await.map_err(map_sqlx)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1))")
+            .bind(format!("bullmq:log:{}:{job_id}", self.name))
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
         let inserted = sqlx::query(cmd::ADD_LOG)
             .bind(&self.name)
             .bind(job_id)
             .bind(row)
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(|e| {
                 if is_foreign_key_violation(&e) {
@@ -1310,7 +1321,7 @@ impl Backend for PostgresBackend {
                     .bind(&self.name)
                     .bind(job_id)
                     .bind(count - keep)
-                    .execute(pool)
+                    .execute(&mut *tx)
                     .await
                     .map_err(map_sqlx)?;
             }
@@ -1318,10 +1329,12 @@ impl Backend for PostgresBackend {
         let retained = sqlx::query(cmd::GET_JOB_LOGS_COUNT)
             .bind(&self.name)
             .bind(job_id)
-            .fetch_one(pool)
+            .fetch_one(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-        Ok(to_u64(scalar(&retained)?))
+        let retained = to_u64(scalar(&retained)?);
+        tx.commit().await.map_err(map_sqlx)?;
+        Ok(retained)
     }
 
     async fn clear_logs(&self, job_id: &str, keep_logs: Option<u32>) -> Result<(), Error> {

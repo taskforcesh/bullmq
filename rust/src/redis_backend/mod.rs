@@ -52,10 +52,11 @@ mod worker;
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 use crate::backend::*;
 use crate::error::Error;
@@ -88,7 +89,10 @@ pub struct RedisBackend {
     conn: RedisConnection,
     /// Dedicated blocking connection, opened eagerly when the backend was built
     /// with [`BackendOptions::with_blocking_connection`], otherwise on first use.
-    blocking: OnceCell<BlockingRedisConnection>,
+    blocking: Mutex<Option<BlockingRedisConnection>>,
+    /// Set by [`Backend::close`]: the blocking connection is released and not
+    /// opened again.
+    closed: AtomicBool,
     owns_connection: bool,
 }
 
@@ -144,7 +148,8 @@ impl RedisBackend {
             name: name.to_string(),
             keys: QueueKeys::new(name, Some(prefix)),
             conn,
-            blocking: OnceCell::new(),
+            blocking: Mutex::new(None),
+            closed: AtomicBool::new(false),
             owns_connection,
         };
         if opts.with_blocking_connection {
@@ -159,7 +164,8 @@ impl RedisBackend {
             name: keys.name().to_string(),
             keys,
             conn,
-            blocking: OnceCell::new(),
+            blocking: Mutex::new(None),
+            closed: AtomicBool::new(false),
             owns_connection: false,
         }
     }
@@ -191,10 +197,17 @@ impl RedisBackend {
     }
 
     /// The dedicated blocking connection, opened on first use.
-    async fn blocking(&self) -> Result<&BlockingRedisConnection, Error> {
-        self.blocking
-            .get_or_try_init(|| BlockingRedisConnection::new_managed(&self.conn))
-            .await
+    async fn blocking(&self) -> Result<BlockingRedisConnection, Error> {
+        let mut slot = self.blocking.lock().await;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(Error::ConnectionClosed);
+        }
+        if let Some(conn) = slot.as_ref() {
+            return Ok(conn.clone());
+        }
+        let conn = BlockingRedisConnection::new_managed(&self.conn).await?;
+        *slot = Some(conn.clone());
+        Ok(conn)
     }
 
     fn script(&self, name: &str) -> Result<&LuaScript, Error> {
@@ -334,6 +347,11 @@ impl Backend for RedisBackend {
     }
 
     async fn close(&self) -> Result<(), Error> {
+        // The dedicated blocking connection belongs to this backend even when
+        // the regular connection was supplied by the caller. Dropping it here
+        // releases its socket instead of waiting for the backend to be dropped.
+        self.closed.store(true, Ordering::Release);
+        self.blocking.lock().await.take();
         if self.owns_connection {
             self.conn.close().await;
         }
@@ -663,7 +681,8 @@ impl Backend for RedisBackend {
             name: keys.name().to_string(),
             keys,
             conn: self.conn.clone(),
-            blocking: OnceCell::new(),
+            blocking: Mutex::new(None),
+            closed: AtomicBool::new(false),
             owns_connection: false,
         }))
     }
