@@ -290,6 +290,54 @@ impl std::fmt::Debug for PostgresBackend {
 }
 
 impl PostgresBackend {
+    /// Cleans active jobs older than `timestamp`, skipping any whose lock is
+    /// still live. The shared `clean` function checks only the creation time,
+    /// so it could delete a job a worker has just claimed. Candidates are
+    /// picked here (grace measured from the latest of the creation and
+    /// processing times) and each is removed through `remove`, which checks
+    /// the lock and deletes in one statement.
+    async fn clean_active(&self, timestamp: u64, limit: u64) -> Result<Vec<String>, Error> {
+        let pool = self.ready().await?;
+        let candidates: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM job \
+             WHERE queue = $1 AND state = 'active' AND scheduler_id IS NULL \
+               AND GREATEST(added_at_ms, COALESCE(processed_at_ms, 0)) <= $2 \
+               AND (lock_token IS NULL OR locked_until_ms IS NULL OR locked_until_ms <= $3) \
+             ORDER BY seq LIMIT NULLIF($4, 0)",
+        )
+        .bind(&self.name)
+        .bind(to_i64(timestamp))
+        .bind(now_ms())
+        .bind(clamp_u64_i32(limit))
+        .fetch_all(pool)
+        .await
+        .map_err(map_sqlx)?;
+        let mut removed = Vec::with_capacity(candidates.len());
+        for id in candidates {
+            let row = sqlx::query(cmd::REMOVE)
+                .bind(&self.name)
+                .bind(&id)
+                .bind(false)
+                .fetch_one(pool)
+                .await
+                .map_err(map_sqlx)?;
+            if scalar(&row)? > 0 {
+                removed.push(id);
+            }
+        }
+        if !removed.is_empty() {
+            sqlx::query(
+                "SELECT publish_event($1, 'cleaned', jsonb_build_object('count', $2::text))",
+            )
+            .bind(&self.name)
+            .bind(removed.len().to_string())
+            .execute(pool)
+            .await
+            .map_err(map_sqlx)?;
+        }
+        Ok(removed)
+    }
+
     /// Returns a [`BackendFactory`] that builds PostgreSQL backends according
     /// to `options`. Set it as the `backend` option of the queue, worker, queue
     /// events and flow producer options.
@@ -1186,6 +1234,9 @@ impl Backend for PostgresBackend {
         limit: u64,
     ) -> Result<Vec<String>, Error> {
         let pool = self.ready().await?;
+        if state == JobState::Active {
+            return self.clean_active(timestamp, limit).await;
+        }
         sqlx::query_scalar(cmd::CLEAN)
             .bind(&self.name)
             .bind(state_name(state))
@@ -2109,18 +2160,51 @@ impl Backend for PostgresBackend {
         let pool = self.ready().await?;
         let map = |e| for_job(map_sqlx(e), job_id, "waiting-children");
         // The shared SQL function detaches whichever parent the child stores
-        // and ignores `parent_key`. Lock the child row and compare the stored
-        // key first, in the same transaction, so a different parent's key
-        // reports "no relationship" (as Redis does) and nothing is detached.
+        // and ignores `parent_key`. Take the parent's advisory lock first, as
+        // `move_to_completed` does, then lock the child row and compare the
+        // stored key, all in one transaction. A different parent's key reports
+        // "no relationship" (as Redis does) and nothing is detached.
         let mut tx = pool.begin().await.map_err(map)?;
-        let stored: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT parent_key FROM job WHERE queue = $1 AND id = $2 FOR UPDATE",
-        )
-        .bind(&self.name)
-        .bind(job_id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(map)?;
+        let mut stored: Option<Option<String>> = None;
+        for _ in 0..3 {
+            let coords: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+                "SELECT parent_queue, parent_id FROM job WHERE queue = $1 AND id = $2",
+            )
+            .bind(&self.name)
+            .bind(job_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map)?;
+            if let Some((Some(pq), Some(pid))) = &coords {
+                sqlx::query(
+                    "SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))",
+                )
+                .bind(pq)
+                .bind(pid)
+                .execute(&mut *tx)
+                .await
+                .map_err(map)?;
+            }
+            let locked: Option<(Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+                "SELECT parent_queue, parent_id, parent_key FROM job \
+                 WHERE queue = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(&self.name)
+            .bind(job_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map)?;
+            // Revalidate: the parent may have changed between the two reads.
+            let same = match (&coords, &locked) {
+                (Some((pq, pid)), Some((lq, lid, _))) => pq == lq && pid == lid,
+                (None, None) => true,
+                _ => false,
+            };
+            if same {
+                stored = locked.map(|(_, _, key)| key);
+                break;
+            }
+        }
         // A missing job falls through so the function raises its usual error.
         if matches!(&stored, Some(Some(key)) if key != parent_key) {
             return Ok(false);
