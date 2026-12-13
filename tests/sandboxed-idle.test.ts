@@ -10,6 +10,7 @@ import { createTestConnection } from './utils/connection-factory';
 describe.each([false, true])(
   'Sandboxed worker idle timeout (useWorkerThreads: %s)',
   useWorkerThreads => {
+    const prefix = process.env.BULLMQ_TEST_PREFIX || 'bull';
     let worker: Worker;
     let queue: Queue;
     let events: QueueEvents;
@@ -20,7 +21,7 @@ describe.each([false, true])(
       await events?.close();
       await queue?.close();
       if (queue) {
-        await cleanupQueue(queue.name);
+        await cleanupQueue(queue.name, prefix);
       }
       await connection?.quit();
     });
@@ -29,10 +30,11 @@ describe.each([false, true])(
       connection = createTestConnection();
       const queueName = `test-${randomUUID()}`;
       const processor = join(__dirname, 'fixtures/fixture_processor_idle.js');
-      queue = new Queue(queueName, { connection });
-      events = new QueueEvents(queueName, { connection });
+      queue = new Queue(queueName, { connection, prefix });
+      events = new QueueEvents(queueName, { connection, prefix });
       worker = new Worker(queueName, processor, {
         connection,
+        prefix,
         useWorkerThreads,
         sandboxedProcessorIdleTimeout: 50,
       });
