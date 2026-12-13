@@ -289,6 +289,28 @@ impl std::fmt::Debug for PostgresBackend {
     }
 }
 
+/// Bulk lock renewal that only renews leases that have not expired. Returns
+/// the ids that could not be renewed, in input order. Params: `$1` queue,
+/// `$2` ids, `$3` tokens, `$4` lock duration, `$5` now (ms).
+const EXTEND_LIVE_LOCKS: &str = "\
+WITH input AS ( \
+  SELECT ids.job_id, toks.token, ids.ord \
+    FROM unnest($2::text[]) WITH ORDINALITY AS ids(job_id, ord) \
+    JOIN unnest($3::text[]) WITH ORDINALITY AS toks(token, ord) USING (ord) \
+), \
+updated AS ( \
+  UPDATE job \
+     SET locked_until_ms = $5::bigint + $4::bigint \
+    FROM input \
+   WHERE queue = $1 AND id = input.job_id AND state = 'active' \
+     AND lock_token = input.token AND locked_until_ms > $5::bigint \
+  RETURNING id \
+) \
+SELECT input.job_id AS id FROM input \
+  LEFT JOIN updated ON updated.id = input.job_id \
+ WHERE updated.id IS NULL \
+ ORDER BY input.ord";
+
 impl PostgresBackend {
     /// Cleans active jobs older than `timestamp`, skipping any whose lock is
     /// still live. The shared `clean` function checks only the creation time,
@@ -1274,16 +1296,24 @@ impl Backend for PostgresBackend {
 
     async fn extend_lock(&self, job_id: &str, token: &str, duration: u64) -> Result<(), Error> {
         let pool = self.ready().await?;
-        let row = sqlx::query(cmd::EXTEND_LOCK)
-            .bind(&self.name)
-            .bind(job_id)
-            .bind(token)
-            .bind(to_i64(duration))
-            .bind(now_ms())
-            .fetch_one(pool)
-            .await
-            .map_err(map_sqlx)?;
-        if scalar(&row)? != 1 {
+        // The shared `extend_lock` function does not check expiry, so a stale
+        // worker could revive a lease that already ran out (as stalled-job
+        // detection treats as lost). On Redis an expired lock key is gone and
+        // cannot be extended, so require a lease that is still live.
+        let result = sqlx::query(
+            "UPDATE job SET locked_until_ms = $5::bigint + $4::bigint \
+             WHERE queue = $1 AND id = $2 AND state = 'active' AND lock_token = $3 \
+               AND locked_until_ms > $5::bigint",
+        )
+        .bind(&self.name)
+        .bind(job_id)
+        .bind(token)
+        .bind(to_i64(duration))
+        .bind(now_ms())
+        .execute(pool)
+        .await
+        .map_err(map_sqlx)?;
+        if result.rows_affected() != 1 {
             return Err(Error::JobLockNotExist(job_id.to_string()));
         }
         Ok(())
@@ -1296,7 +1326,9 @@ impl Backend for PostgresBackend {
         let ids: Vec<String> = locks.iter().map(|l| l.job_id.clone()).collect();
         let tokens: Vec<String> = locks.iter().map(|l| l.token.clone()).collect();
         let pool = self.ready().await?;
-        sqlx::query_scalar(cmd::EXTEND_LOCKS)
+        // Same as `extend_lock`: the shared `extend_locks` command also renews
+        // expired leases, so add the expiry condition here.
+        sqlx::query_scalar(EXTEND_LIVE_LOCKS)
             .bind(&self.name)
             .bind(&ids)
             .bind(&tokens)
