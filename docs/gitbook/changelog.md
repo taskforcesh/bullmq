@@ -1,3 +1,10 @@
+## [6.7.14](https://github.com/taskforcesh/bullmq/compare/v6.7.13...v6.7.14) (2026-12-12)
+
+
+### Bug Fixes
+
+* **queue-events:** ignore unsupported CLIENT command errors from node-redis ([#5269](https://github.com/taskforcesh/bullmq/issues/5269)) ([bc85a7e](https://github.com/taskforcesh/bullmq/commit/bc85a7e3880e6f6e28627964b96adc47a38ee17b))
+
 ## [6.7.11](https://github.com/taskforcesh/bullmq/compare/v6.7.10...v6.7.11) (2026-12-02)
 
 
