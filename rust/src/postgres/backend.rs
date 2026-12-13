@@ -1520,11 +1520,17 @@ impl Backend for PostgresBackend {
         // Redis meaning (`-n` counts back from the last job) the bounds are
         // resolved against the size of each type first, before a connection is
         // held, so a pool of one connection cannot deadlock.
-        let mut ranges: Vec<(&String, i64, i64)> = Vec::with_capacity(types.len());
+        // `prioritized` and `waiting-children` cannot be sliced descending by
+        // the SQL: it flips only the last sort key of `prioritized`
+        // (`priority, seq`) and always sorts `waiting-children` ascending. A
+        // descending request for them is turned into the mirrored ascending
+        // slice and its page is reversed.
+        let mut ranges: Vec<(&String, i64, i64, bool)> = Vec::with_capacity(types.len());
         for ty in types {
-            if start >= 0 && end >= -1 {
+            let mirrored = !asc && matches!(ty.as_str(), "prioritized" | "waiting-children");
+            if !mirrored && start >= 0 && end >= -1 {
                 // Handled by the SQL as is (`-1` is the last job).
-                ranges.push((ty, start, end));
+                ranges.push((ty, start, end, false));
                 continue;
             }
             let len = i64::try_from(self.get_counts(std::slice::from_ref(ty)).await?[0])
@@ -1536,22 +1542,29 @@ impl Backend for PostgresBackend {
             };
             let to = if end < 0 { len + end } else { end.min(len - 1) };
             if len > 0 && from <= to {
-                ranges.push((ty, from, to));
+                if mirrored {
+                    ranges.push((ty, len - 1 - to, len - 1 - from, true));
+                } else {
+                    ranges.push((ty, from, to, false));
+                }
             }
         }
         let mut conn = pool.acquire().await.map_err(map_sqlx)?;
         let mut ids: Vec<String> = Vec::new();
         let mut seen = std::collections::HashSet::new();
-        for (ty, start, end) in ranges {
+        for (ty, start, end, mirrored) in ranges {
             let mut page: Vec<String> = sqlx::query_scalar(cmd::GET_RANGE)
                 .bind(&self.name)
                 .bind(ty)
                 .bind(clamp_i32(start))
                 .bind(clamp_i32(end))
-                .bind(asc)
+                .bind(asc || mirrored)
                 .fetch_all(&mut *conn)
                 .await
                 .map_err(map_sqlx)?;
+            if mirrored {
+                page.reverse();
+            }
             // As with the Redis lists, the list-like states come newest first
             // and are reversed for ascending order.
             if asc && matches!(ty.as_str(), "wait" | "waiting" | "paused" | "active") {
