@@ -179,6 +179,14 @@ describe('Job', () => {
       });
     });
 
+    describe('when priority option is NaN', () => {
+      it('throws an error', async () => {
+        await expect(
+          Job.create(queue, 'test', { foo: 'bar' }, { priority: NaN }),
+        ).rejects.toThrow('Priority should not be float');
+      });
+    });
+
     describe('when priority option is provided with a value greater than 2097151', () => {
       it('throws an error', async () => {
         const data = { foo: 'bar' };
@@ -1308,6 +1316,22 @@ describe('Job', () => {
         await expect(job.changePriority({ priority: 1.5 })).rejects.toThrow(
           'Priority should not be float',
         );
+      });
+    });
+
+    describe('when priority is NaN', () => {
+      it('throws an error and keeps the current priority', async () => {
+        const job = await Job.create(
+          queue,
+          'test',
+          { foo: 'bar' },
+          { priority: 3 },
+        );
+
+        await expect(job.changePriority({ priority: NaN })).rejects.toThrow(
+          'Priority should not be float',
+        );
+        expect(job.priority).toEqual(3);
       });
     });
 

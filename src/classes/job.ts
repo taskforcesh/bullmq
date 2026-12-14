@@ -1015,7 +1015,7 @@ export class Job<
     priority?: number;
     lifo?: boolean;
   }): Promise<void> {
-    if (opts.priority) {
+    if (opts.priority !== undefined) {
       validatePriority(opts.priority);
     }
 
@@ -1390,7 +1390,7 @@ export class Job<
       }
     }
 
-    if (this.opts.priority) {
+    if (this.opts.priority !== undefined) {
       validatePriority(this.opts.priority);
     }
 
