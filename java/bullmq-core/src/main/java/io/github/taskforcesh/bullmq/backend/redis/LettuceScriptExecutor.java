@@ -50,6 +50,24 @@ public final class LettuceScriptExecutor {
     return evalShaRawInternal(script, keys, args);
   }
 
+  /**
+   * Executes a script returning the full raw result, without unwrapping the first element of a
+   * multi-bulk reply. Use this for scripts that return several values or nested arrays (for example
+   * {@code getCounts} or {@code getJobs}).
+   */
+  public Object evalShaRawFull(String scriptName, List<byte[]> keys, List<byte[]> args) {
+    var script = registry.require(scriptName);
+    return evalShaFullInternal(script, keys, args);
+  }
+
+  /** Executes a script with string keys/args returning the full raw result. */
+  public Object evalShaRawFullString(String scriptName, List<String> keys, List<String> args) {
+    return evalShaRawFull(
+        scriptName,
+        keys.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList(),
+        args.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList());
+  }
+
   /** Executes a script with string keys/args returning raw result. */
   public Object evalShaRawString(String scriptName, List<String> keys, List<String> args) {
     return evalShaRaw(
@@ -100,6 +118,10 @@ public final class LettuceScriptExecutor {
       List<byte[]> keys,
       List<byte[]> args) {
     var result = evalShaWithFallback(script, codec, keys, args);
+    // With ScriptOutputType.MULTI, result is a List; extract first element for single-value scripts
+    if (result instanceof List<?> list && !list.isEmpty()) {
+      result = list.get(0);
+    }
     if (result instanceof byte[] bytes) {
       return codec.decodeValue(ByteBuffer.wrap(bytes));
     }
@@ -112,7 +134,12 @@ public final class LettuceScriptExecutor {
       List<byte[]> keys,
       List<byte[]> args) {
     var result = evalShaWithFallback(script, codec, keys, args);
-    return decodeList(result, codec);
+    // With ScriptOutputType.MULTI, result is already a List
+    if (result instanceof List) {
+      return decodeList(result, codec);
+    }
+    // Single value wrapped in list
+    return decodeList(List.of(result), codec);
   }
 
   private <K, V> Map<K, V> evalShaMapInternal(
@@ -125,6 +152,16 @@ public final class LettuceScriptExecutor {
   }
 
   private Object evalShaRawInternal(
+      LuaScriptRegistry.LuaScript script, List<byte[]> keys, List<byte[]> args) {
+    Object result = evalShaFullInternal(script, keys, args);
+    // With ScriptOutputType.MULTI, result is a List; extract first element for single-value scripts
+    if (result instanceof List<?> list && !list.isEmpty()) {
+      return list.get(0);
+    }
+    return result;
+  }
+
+  private Object evalShaFullInternal(
       LuaScriptRegistry.LuaScript script, List<byte[]> keys, List<byte[]> args) {
     try {
       return connection.evalSha(script.sha1, keys, args);

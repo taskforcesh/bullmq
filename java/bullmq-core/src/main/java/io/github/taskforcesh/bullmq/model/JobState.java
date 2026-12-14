@@ -37,6 +37,10 @@ public enum JobState {
         return state;
       }
     }
+    // States that have no dedicated enum constant but are conceptually waiting.
+    if ("prioritized".equalsIgnoreCase(value) || "waiting-children".equalsIgnoreCase(value)) {
+      return WAITING;
+    }
     return UNKNOWN;
   }
 
