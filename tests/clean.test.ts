@@ -278,6 +278,20 @@ describe('Cleaner', () => {
     expect(count).toEqual(0);
   });
 
+  it('should not clean more jobs than the limit when it is above 10000', async () => {
+    await queue.addBulk(
+      Array.from({ length: 10005 }, () => ({
+        name: 'test',
+        data: { some: 'data' },
+      })),
+    );
+    await delay(100);
+    const jobs = await queue.clean(0, 10001, 'wait');
+    expect(jobs.length).toEqual(10001);
+    const count = await queue.count();
+    expect(count).toEqual(4);
+  });
+
   it('should clean all delayed jobs when limit is given', async () => {
     await queue.add('test', { some: 'data' }, { delay: 5000 });
     await queue.add('test', { some: 'data' }, { delay: 5000 });
