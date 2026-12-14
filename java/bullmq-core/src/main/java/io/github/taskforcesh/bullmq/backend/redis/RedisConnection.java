@@ -179,10 +179,10 @@ public final class RedisConnection implements AutoCloseable {
   public Object evalSha(String sha1, List<byte[]> keys, List<byte[]> args) {
     if (isCluster) {
       return clusterSyncCommands.evalsha(
-          sha1, ScriptOutputType.VALUE, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
+          sha1, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
     } else {
       return syncCommands.evalsha(
-          sha1, ScriptOutputType.VALUE, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
+          sha1, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
     }
   }
 
@@ -197,10 +197,10 @@ public final class RedisConnection implements AutoCloseable {
   public Object eval(String script, List<byte[]> keys, List<byte[]> args) {
     if (isCluster) {
       return clusterSyncCommands.eval(
-          script, ScriptOutputType.VALUE, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
+          script, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
     } else {
       return syncCommands.eval(
-          script, ScriptOutputType.VALUE, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
+          script, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
     }
   }
 

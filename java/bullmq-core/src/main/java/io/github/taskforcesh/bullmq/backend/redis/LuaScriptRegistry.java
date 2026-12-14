@@ -19,7 +19,7 @@ public final class LuaScriptRegistry {
 
   private static final String LUA_RESOURCE_PATH = "lua/";
   private static final Pattern SCRIPT_PATTERN = Pattern.compile("^(.+)-(\\d+)\\.lua$");
-  private static final Pattern INCLUDE_PATTERN = Pattern.compile("^includes/(.+)\\.lua$");
+  private static final Pattern INCLUDE_PATTERN = Pattern.compile("^(.+)\\.lua$");
 
   private final Map<String, LuaScript> scripts = new ConcurrentHashMap<>();
   private final Map<String, String> includes = new ConcurrentHashMap<>();
@@ -35,11 +35,11 @@ public final class LuaScriptRegistry {
 
   /** Loads all Lua scripts from the classpath. */
   private void loadScripts() {
-    // Load main scripts
-    loadResourceDirectory(LUA_RESOURCE_PATH, this::processScriptFile);
-
-    // Load includes
+    // Load includes FIRST (needed for script expansion)
     loadResourceDirectory(LUA_RESOURCE_PATH + "includes/", this::processIncludeFile);
+
+    // Load main scripts (will expand includes)
+    loadResourceDirectory(LUA_RESOURCE_PATH, this::processScriptFile);
   }
 
   /** Loads resources from a directory path. */
@@ -53,10 +53,13 @@ public final class LuaScriptRegistry {
         if ("file".equals(url.getProtocol())) {
           var dir = new java.io.File(url.toURI());
           if (dir.isDirectory()) {
-            for (var file : Objects.requireNonNull(dir.listFiles())) {
-              if (file.isFile() && file.getName().endsWith(".lua")) {
-                try (var is = new java.io.FileInputStream(file)) {
-                  processor.process(file.getName(), is);
+            var files = dir.listFiles();
+            if (files != null) {
+              for (var file : files) {
+                if (file.isFile() && file.getName().endsWith(".lua")) {
+                  try (var is = new java.io.FileInputStream(file)) {
+                    processor.process(file.getName(), is);
+                  }
                 }
               }
             }
@@ -204,9 +207,56 @@ public final class LuaScriptRegistry {
     if (matcher.matches()) {
       var name = matcher.group(1);
       var keyCount = Integer.parseInt(matcher.group(2));
-      var sha1 = computeSha1(content);
-      scripts.put(name, new LuaScript(name, content, keyCount, sha1));
+      // Expand @include directives
+      var expandedContent = expandIncludes(content);
+      var sha1 = computeSha1(expandedContent);
+      scripts.put(name, new LuaScript(name, expandedContent, keyCount, sha1));
     }
+  }
+
+  /** Expands @include directives in Lua script content iteratively until no more includes. */
+  private String expandIncludes(String content) {
+    var result = content;
+    // Match both --- @include "includes/name" and --- @include "name" (Lua comment style with 3 dashes)
+    var includePattern = Pattern.compile("--- @include\\s+\"(?:includes/)?([^\"]+)\"");
+    var expandedIncludes = new java.util.HashSet<String>();
+    boolean changed;
+    int iterations = 0;
+    do {
+      changed = false;
+      var matcher = includePattern.matcher(result);
+      var buffer = new StringBuilder();
+      int lastEnd = 0;
+      while (matcher.find()) {
+        var includeName = matcher.group(1);
+        // Append content before this include
+        buffer.append(result, lastEnd, matcher.start());
+        if (expandedIncludes.contains(includeName)) {
+          // Already expanded, replace with comment
+          buffer.append("-- include already expanded: ").append(includeName);
+        } else {
+          var includeContent = includes.get(includeName);
+          if (includeContent != null) {
+            expandedIncludes.add(includeName);
+            // Recursively expand the include content
+            var expandedInclude = expandIncludes(includeContent);
+            buffer.append(expandedInclude);
+            changed = true;
+          } else {
+            throw new IllegalStateException("Include not found: " + includeName);
+          }
+        }
+        lastEnd = matcher.end();
+      }
+      // Append remaining content
+      buffer.append(result.substring(lastEnd));
+      result = buffer.toString();
+      iterations++;
+      if (iterations > 100) {
+        throw new IllegalStateException("Too many include expansion iterations, possible circular reference");
+      }
+    } while (changed);
+    return result;
   }
 
   private void processIncludeFile(String fileName, InputStream is) throws IOException {

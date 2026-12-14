@@ -22,7 +22,7 @@
         <!-- Dependency versions -->
         <spring-boot.version>3.2.5</spring-boot.version>
         <lettuce.version>6.3.0.RELEASE</lettuce.version>
-        <jackson.version>2.17.0</jackson.version>
+        <jackson.version>2.15.4</jackson.version>
         <msgpack.version>0.6.12</msgpack.version>
         <micrometer.version>1.10.0</micrometer.version>
         <opentelemetry.version>1.36.0</opentelemetry.version>
@@ -77,12 +77,12 @@
                 <version>${jackson.version}</version>
             </dependency>
 
-            <!-- MessagePack - optional (version not in Maven Central) -->
-            <!-- <dependency>
+            <!-- MessagePack for wire-protocol compatibility with C#/Node.js -->
+            <dependency>
                 <groupId>org.msgpack</groupId>
-                <artifactId>msgpack-jackson</artifactId>
-                <version>${msgpack.version}</version>
-            </dependency> -->
+                <artifactId>jackson-dataformat-msgpack</artifactId>
+                <version>0.9.9</version>
+            </dependency>
 
             <!-- Micrometer - optional (version not in Maven Central) -->
             <!-- <dependency>
