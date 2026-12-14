@@ -450,6 +450,45 @@ class MockGlideClient {
   }
 }
 
+/**
+ * Holds every raw command (except those let through by `passThrough`) until
+ * the test releases it, so tests can observe what is in flight at once.
+ */
+function holdRawCommands(
+  raw: MockGlideClient,
+  passThrough: (cmd: string) => boolean = () => false,
+) {
+  const originalCustomCommand = raw.customCommand.bind(raw);
+  const held: { cmd: string; release: () => void }[] = [];
+  const sent: string[] = [];
+
+  raw.customCommand = async (
+    args: GlideArg[],
+    options?: GlideCommandOptions,
+  ) => {
+    const cmd = String(args[0]).toUpperCase();
+    sent.push(cmd);
+    if (!passThrough(cmd)) {
+      await new Promise<void>(resolve => held.push({ cmd, release: resolve }));
+    }
+    return originalCustomCommand(args, options);
+  };
+
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+  return {
+    held,
+    sent,
+    flush,
+    async releaseAll() {
+      while (held.length > 0) {
+        held.splice(0).forEach(({ release }) => release());
+        await flush();
+      }
+    },
+  };
+}
+
 describe('ValkeyGlideAdapter', () => {
   it('preserves the raw constructor context when duplicating clients', async () => {
     class ContextAwareGlideClient extends MockGlideClient {
@@ -1023,5 +1062,221 @@ describe('ValkeyGlideAdapter', () => {
     client.disconnect();
 
     await expect(client.info()).rejects.toBeInstanceOf(ConnectionClosedError);
+  });
+
+  it('sends concurrent commands to the raw client without waiting for each other', async () => {
+    const raw = new MockGlideClient();
+    const client = createValkeyGlideClient(raw as any);
+    const control = holdRawCommands(raw);
+
+    const results = Promise.all([
+      client.set('a', '1'),
+      client.get('b'),
+      client.hset('h', { f: 'v' }),
+      client.info(),
+    ]);
+    await control.flush();
+
+    // All four are with the raw client at the same time.
+    expect(control.held.map(({ cmd }) => cmd)).toEqual([
+      'SET',
+      'GET',
+      'HSET',
+      'INFO',
+    ]);
+
+    await control.releaseAll();
+    await expect(results).resolves.toEqual(['OK', null, 1, expect.anything()]);
+  });
+
+  it("queues commands beyond Glide's in-flight request limit", async () => {
+    const raw = new MockGlideClient({ inflightRequestsLimit: 2 });
+    const client = createValkeyGlideClient(raw as any);
+    const control = holdRawCommands(raw);
+
+    const results = Promise.all(
+      ['a', 'b', 'c', 'd', 'e'].map(key => client.get(key)),
+    );
+    await control.flush();
+    expect(control.sent).toHaveLength(2);
+
+    control.held.shift()!.release();
+    await control.flush();
+    expect(control.sent).toHaveLength(3);
+    expect(control.held).toHaveLength(2);
+
+    await control.releaseAll();
+    await expect(results).resolves.toEqual([null, null, null, null, null]);
+    expect(control.sent).toHaveLength(5);
+  });
+
+  it('keeps blocking commands exclusive on their connection', async () => {
+    const raw = new MockGlideClient();
+    const client = createValkeyGlideClient(raw as any);
+    const control = holdRawCommands(raw);
+
+    const get = client.get('key');
+    const bzpopmin = client.bzpopmin('marker', 1);
+    const set = client.set('key', 'value');
+    await control.flush();
+
+    // BZPOPMIN waits for the GET already in flight, and nothing is sent
+    // behind the blocking command until it returns.
+    expect(control.sent).toEqual(['GET']);
+
+    control.held.shift()!.release();
+    await get;
+    await control.flush();
+    expect(control.sent).toEqual(['GET', 'BZPOPMIN']);
+
+    control.held.shift()!.release();
+    await bzpopmin;
+    await control.flush();
+    expect(control.sent).toEqual(['GET', 'BZPOPMIN', 'SET']);
+
+    await control.releaseAll();
+    await expect(set).resolves.toBe('OK');
+  });
+
+  it('does not interleave other commands with the manual MULTI fallback', async () => {
+    const raw = new MockGlideClient();
+    const client = createValkeyGlideClient(raw as any);
+    const control = holdRawCommands(raw);
+
+    const tx = client.multi();
+    tx.hset('hash', { field: 'value' });
+    tx.hgetall('hash');
+    const txResult = tx.exec();
+    await control.flush();
+    const get = client.get('key');
+    await control.releaseAll();
+
+    await expect(txResult).resolves.toEqual([
+      [null, 1],
+      [null, { field: 'value' }],
+    ]);
+    await expect(get).resolves.toBeNull();
+    expect(control.sent).toEqual(['MULTI', 'HSET', 'HGETALL', 'EXEC', 'GET']);
+  });
+
+  it('waits for the script to load before the first EVALSHA', async () => {
+    const raw = new MockGlideClient();
+    const client = createValkeyGlideClient(raw as any);
+    const control = holdRawCommands(raw, cmd => cmd !== 'SCRIPT');
+
+    client.defineCommand('myScript', {
+      numberOfKeys: 1,
+      lua: 'return ARGV[1]',
+    });
+    const result = client.runCommand('myScript', ['k1', 'v1']);
+    await control.flush();
+    expect(control.sent).toEqual(['SCRIPT']);
+
+    await control.releaseAll();
+    await expect(result).resolves.toBe('script-result');
+    expect(control.sent).toEqual(['SCRIPT', 'EVALSHA']);
+  });
+
+  it('kills a duplicated connection closed while it is blocked', async () => {
+    MockGlideClient.instances.splice(0);
+    const raw = new MockGlideClient({ addresses: [] });
+    const client = createValkeyGlideClient(raw as any);
+    const blocking = client.duplicate();
+    await blocking.connect();
+    const blockingRaw = MockGlideClient.instances[1];
+
+    let rejectBlocked: ((error: Error) => void) | undefined;
+    const originalCustomCommand = blockingRaw.customCommand.bind(blockingRaw);
+    blockingRaw.customCommand = async (
+      args: GlideArg[],
+      options?: GlideCommandOptions,
+    ) => {
+      const cmd = args.map(String).join(' ').toUpperCase();
+      if (cmd === 'CLIENT ID') {
+        return 42;
+      }
+      if (cmd.startsWith('BZPOPMIN')) {
+        return new Promise((_resolve, reject) => {
+          rejectBlocked = reject;
+        });
+      }
+      return originalCustomCommand(args, options);
+    };
+    blockingRaw.close = () => {
+      blockingRaw.closeCalls++;
+      const error = new Error('closed');
+      error.name = 'ClosingError';
+      rejectBlocked?.(error);
+    };
+
+    const blocked = blocking.bzpopmin('marker', 0);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    blocking.disconnect();
+    await expect(blocked).rejects.toBeInstanceOf(ConnectionClosedError);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(blockingRaw.closeCalls).toBe(1);
+    expect(raw.commands).toContainEqual(['CLIENT', 'KILL', 'ID', '42']);
+  });
+
+  it('closes the raw client only after all in-flight commands settle', async () => {
+    const raw = new MockGlideClient();
+    const client = createValkeyGlideClient(raw as any);
+    const control = holdRawCommands(raw);
+
+    const pending = [client.set('a', '1'), client.get('a'), client.info()];
+    await control.flush();
+    expect(control.held).toHaveLength(3);
+
+    client.disconnect();
+    await expect(client.get('a')).rejects.toBeInstanceOf(ConnectionClosedError);
+
+    control.held.shift()!.release();
+    control.held.shift()!.release();
+    await control.flush();
+    expect(raw.closeCalls).toBe(0);
+
+    await control.releaseAll();
+    await expect(Promise.all(pending)).resolves.toEqual([
+      'OK',
+      '1',
+      expect.anything(),
+    ]);
+    await control.flush();
+    expect(raw.closeCalls).toBe(1);
+  });
+
+  it('reconnects safely while commands are in flight', async () => {
+    MockGlideClient.instances.splice(0);
+    const raw = new MockGlideClient({ addresses: [] });
+    const client = createValkeyGlideClient(raw as any);
+    await client.connect();
+    const control = holdRawCommands(raw);
+
+    const pending = [client.set('a', '1'), client.get('b')];
+    await control.flush();
+
+    client.disconnect();
+    const reconnected = client.connect();
+    await control.flush();
+
+    // The old raw client is still serving the in-flight commands, so it is
+    // neither closed nor replaced yet.
+    expect(raw.closeCalls).toBe(0);
+    expect(MockGlideClient.instances).toEqual([raw]);
+
+    await control.releaseAll();
+    await expect(Promise.all(pending)).resolves.toEqual(['OK', null]);
+    await reconnected;
+
+    expect(raw.closeCalls).toBe(1);
+    expect(MockGlideClient.instances).toHaveLength(2);
+    const recreated = MockGlideClient.instances[1];
+    expect(recreated.closeCalls).toBe(0);
+    expect(client.status).toBe('ready');
+
+    await expect(client.set('c', '3')).resolves.toBe('OK');
+    expect(recreated.commands).toContainEqual(['SET', 'c', '3']);
+    expect(raw.commands).not.toContainEqual(['SET', 'c', '3']);
   });
 });
