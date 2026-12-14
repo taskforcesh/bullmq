@@ -648,14 +648,14 @@ The order of processing would be: `chassis`, `wheels` and finally `engine`.
 
 ## A job can only have one parent
 
-Every job stores a single parent, so a flow is always a tree. If you add two flows whose children use the same custom `jobId`, the shared job is only attached to the flow that created it first. The second parent is **not** linked to it and, because it is waiting for a child that will never report to it, it stays in the `waiting-children` state indefinitely. No error is raised.
+Every job stores a single parent, so a flow is always a tree. If you add two flows whose children use the same custom `jobId`, the shared job is attached to the flow that created it first for as long as that parent job exists. During that time the second parent is **not** linked to it and, because it is waiting for a child that will never report to it, it stays in the `waiting-children` state indefinitely. No error is raised. If the first parent has already been removed (for example because of `removeOnComplete`), adding the child again attaches it to the new parent.
 
 ```typescript
 const shared = { name: 'A', queueName: 'steps', opts: { jobId: 'A-1' } };
 
 await flowProducer.add({ name: 'C', queueName: 'parents', children: [shared] });
 
-// "D" is never processed: job "A-1" already belongs to "C".
+// While "C" still exists, "D" is never processed: job "A-1" belongs to "C".
 await flowProducer.add({ name: 'D', queueName: 'parents', children: [shared] });
 ```
 
