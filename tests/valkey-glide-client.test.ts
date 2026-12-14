@@ -1138,26 +1138,32 @@ describe('ValkeyGlideAdapter', () => {
     await expect(set).resolves.toBe('OK');
   });
 
-  it('does not interleave other commands with the manual MULTI fallback', async () => {
-    const raw = new MockGlideClient();
-    const client = createValkeyGlideClient(raw as any);
-    const control = holdRawCommands(raw);
+  it.each([false, true])(
+    'does not interleave the manual MULTI fallback (cluster=%s)',
+    async isCluster => {
+      class MockGlideClusterClient extends MockGlideClient {}
+      const raw = isCluster
+        ? new MockGlideClusterClient()
+        : new MockGlideClient();
+      const client = createValkeyGlideClient(raw as any);
+      const control = holdRawCommands(raw);
 
-    const tx = client.multi();
-    tx.hset('hash', { field: 'value' });
-    tx.hgetall('hash');
-    const txResult = tx.exec();
-    await control.flush();
-    const get = client.get('key');
-    await control.releaseAll();
+      const tx = client.multi();
+      tx.hset('hash', { field: 'value' });
+      tx.hgetall('hash');
+      const txResult = tx.exec();
+      await control.flush();
+      const get = client.get('key');
+      await control.releaseAll();
 
-    await expect(txResult).resolves.toEqual([
-      [null, 1],
-      [null, { field: 'value' }],
-    ]);
-    await expect(get).resolves.toBeNull();
-    expect(control.sent).toEqual(['MULTI', 'HSET', 'HGETALL', 'EXEC', 'GET']);
-  });
+      await expect(txResult).resolves.toEqual([
+        [null, 1],
+        [null, { field: 'value' }],
+      ]);
+      await expect(get).resolves.toBeNull();
+      expect(control.sent).toEqual(['MULTI', 'HSET', 'HGETALL', 'EXEC', 'GET']);
+    },
+  );
 
   it('waits for the script to load before the first EVALSHA', async () => {
     const raw = new MockGlideClient();
@@ -1217,6 +1223,63 @@ describe('ValkeyGlideAdapter', () => {
 
     expect(blockingRaw.closeCalls).toBe(1);
     expect(raw.commands).toContainEqual(['CLIENT', 'KILL', 'ID', '42']);
+  });
+
+  it('kills cluster blocking IDs only on the nodes that own them', async () => {
+    class MockGlideClusterClient extends MockGlideClient {
+      static async createClient(config: Record<string, any>) {
+        return new MockGlideClusterClient(config);
+      }
+    }
+    MockGlideClient.instances.splice(0);
+    const raw = new MockGlideClusterClient({ addresses: [] });
+    const client = createValkeyGlideClient(raw);
+    const blocking = client.duplicate();
+    await blocking.connect();
+    const blockingRaw = MockGlideClient.instances[1];
+    let rejectBlocked: (error: Error) => void;
+    const original = blockingRaw.customCommand.bind(blockingRaw);
+    blockingRaw.customCommand = async (args, options) => {
+      if (args.join(' ') === 'CLIENT ID') {
+        expect(options).toEqual({ decoder: 1, route: 'allPrimaries' });
+        return [
+          { key: 'node-a:7001', value: 42 },
+          { key: 'node-b:7002', value: 42 },
+        ];
+      }
+      if (args[0] === 'BZPOPMIN') {
+        return new Promise((_resolve, reject) => {
+          rejectBlocked = reject;
+        });
+      }
+      return original(args, options);
+    };
+    blockingRaw.close = () => {
+      const error = new Error('closed');
+      error.name = 'ClosingError';
+      rejectBlocked(error);
+    };
+    const kills: any[] = [];
+    const sourceCommand = raw.customCommand.bind(raw);
+    raw.customCommand = async (args, options) => {
+      if (args[1] === 'KILL') {
+        kills.push({ args, options });
+      }
+      return sourceCommand(args, options);
+    };
+    const blocked = expect(
+      blocking.bzpopmin('marker', 0),
+    ).rejects.toBeInstanceOf(ConnectionClosedError);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await blocking.quit();
+    await blocked;
+    expect(kills).toEqual(
+      ['node-a:7001', 'node-b:7002'].map(host => ({
+        args: ['CLIENT', 'KILL', 'ID', '42'],
+        options: { route: { type: 'routeByAddress', host } },
+      })),
+    );
+    await client.quit();
   });
 
   it('closes the raw client only after all in-flight commands settle', async () => {

@@ -13,7 +13,11 @@ interface LuaScript {
 type GlideArg = string | Buffer;
 type GlideCommandOptions = {
   decoder?: number;
-  route?: 'randomNode' | 'allNodes' | 'allPrimaries';
+  route?:
+    | 'randomNode'
+    | 'allNodes'
+    | 'allPrimaries'
+    | { type: 'routeByAddress'; host: string };
 };
 
 const GLIDE_STRING_DECODER = 1;
@@ -348,9 +352,9 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
   private exclusiveGate?: Promise<void>;
   private closingPromise?: Promise<void>;
   private activeBlockingCommands = 0;
-  // Server-side id of this connection, fetched before its first blocking
-  // command so that closing it mid-block can have it killed (see closeRaw).
-  private blockingClientId?: string;
+  // Server-side IDs, fetched before the first blocking command. Cluster IDs
+  // are paired with their node address for targeted cleanup (see closeRaw).
+  private blockingClients?: { id: string; options?: GlideCommandOptions }[];
 
   constructor(
     rawOrPromise: ValkeyGlideRawClient | Promise<ValkeyGlideRawClient>,
@@ -453,7 +457,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
    * requests over its multiplexed connection (like ioredis does), so they are
    * handed to it as soon as they are issued. Glide does not guarantee that
    * concurrent requests reach the server in the order they were issued;
-   * callers that need ordering await each call, as BullMQ does.
+   * callers that need ordering must await each call or use one batch.
    *
    * Exclusive operations wait for every admitted operation to settle and keep
    * later ones out until they finish. They are used for:
@@ -532,18 +536,26 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
       if (
         blockingCommand &&
         this.source &&
-        this.blockingClientId === undefined &&
-        !this.isCluster
+        this.blockingClients === undefined
       ) {
         try {
-          this.blockingClientId = toStringValue(
-            await raw.customCommand(['CLIENT', 'ID'], {
-              decoder: GLIDE_STRING_DECODER,
-            }),
-          );
+          const ids = await raw.customCommand(['CLIENT', 'ID'], {
+            decoder: GLIDE_STRING_DECODER,
+            ...(this.isCluster ? { route: 'allPrimaries' as const } : {}),
+          });
+          // IDs are node-local. Never send a cluster ID to a random node:
+          // it could belong to an unrelated client there.
+          this.blockingClients = this.isCluster
+            ? (isKeyValueArray(ids) ? ids : []).map(({ key, value }) => ({
+                id: toStringValue(value),
+                options: {
+                  route: { type: 'routeByAddress', host: toStringValue(key) },
+                },
+              }))
+            : [{ id: toStringValue(ids) }];
         } catch {
           // Best effort: only used to clean up after close(). Do not retry.
-          this.blockingClientId = '';
+          this.blockingClients = [];
         }
         this.ensureOpen();
       }
@@ -620,7 +632,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     }
 
     this.raw = await createClient(config);
-    this.blockingClientId = undefined;
+    this.blockingClients = undefined;
     // Glide closes clients permanently, so a recreated raw connection starts
     // with an empty server-side script cache.
     this.scriptLoadPromises.clear();
@@ -688,16 +700,16 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
               // server-side connection (still blocked and named) open for a
               // while. Have it killed from the connection this one was
               // duplicated from, as ioredis would by destroying its socket.
-              if (this.blockingClientId && this.source && !this.source.closed) {
-                try {
-                  await this.source.runRawCommand([
-                    'CLIENT',
-                    'KILL',
-                    'ID',
-                    this.blockingClientId,
-                  ]);
-                } catch {
-                  // ignore: the connection is gone either way eventually
+              if (this.source && !this.source.closed) {
+                for (const { id, options } of this.blockingClients ?? []) {
+                  try {
+                    await this.source.runRawCommand(
+                      ['CLIENT', 'KILL', 'ID', id],
+                      options,
+                    );
+                  } catch {
+                    // Best effort: ACLs or topology changes may prevent cleanup.
+                  }
                 }
               }
             })
@@ -746,6 +758,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
 
   async quit(): Promise<string> {
     if (this.closed) {
+      await this.closingPromise;
       setImmediate(() => {
         this.emit('end');
         this.emit('close');
@@ -756,7 +769,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     this.closed = true;
     this.readyEmitted = false;
     this.statusOverride = 'end';
-    void this.closeRaw();
+    await this.closeRaw();
     setImmediate(() => {
       this.emit('end');
       this.emit('close');
