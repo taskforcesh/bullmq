@@ -7,7 +7,9 @@
 -- 'delayed' event published by add_job and add_flow: the job id and the
 -- timestamp the job is scheduled for (p_now + p_delay).
 --
--- The signature and return codes are unchanged.
+-- The job row is locked while its state is read, so a job removed or moved by a
+-- concurrent transaction cannot be updated and announced after the check. The
+-- signature and return codes are unchanged.
 CREATE OR REPLACE FUNCTION change_delay(
   p_queue text, p_id text, p_delay bigint, p_now bigint
 ) RETURNS integer
@@ -17,7 +19,7 @@ AS $$
 DECLARE
   v_state job_state;
 BEGIN
-  SELECT state INTO v_state FROM job WHERE queue = p_queue AND id = p_id;
+  SELECT state INTO v_state FROM job WHERE queue = p_queue AND id = p_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN -1;
   END IF;
