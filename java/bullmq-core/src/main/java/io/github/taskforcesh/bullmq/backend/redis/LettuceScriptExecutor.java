@@ -51,6 +51,27 @@ public final class LettuceScriptExecutor {
   }
 
   /**
+   * Executes a script whose reply is an integer, using {@link ScriptOutputType#INTEGER}. Use this
+   * instead of {@link #evalShaRaw} for scripts such as {@code updateData}, {@code extendLock} or
+   * {@code moveToFinished} that return integer status codes: {@code MULTI} would return a
+   * {@link Long} but the dedicated integer type fails loudly if the script contract changes.
+   */
+  public long evalShaInteger(String scriptName, List<byte[]> keys, List<byte[]> args) {
+    var script = registry.require(scriptName);
+    try {
+      Object result = connection.evalSha(script.sha1, ScriptOutputType.INTEGER, keys, args);
+      return result == null ? 0L : ((Number) result).longValue();
+    } catch (RedisException e) {
+      if (e.getMessage() != null && e.getMessage().contains("NOSCRIPT")) {
+        registry.invalidate(script.name);
+        Object result = connection.eval(script.content, ScriptOutputType.INTEGER, keys, args);
+        return result == null ? 0L : ((Number) result).longValue();
+      }
+      throw e;
+    }
+  }
+
+  /**
    * Executes a script returning the full raw result, without unwrapping the first element of a
    * multi-bulk reply. Use this for scripts that return several values or nested arrays (for example
    * {@code getCounts} or {@code getJobs}).
@@ -164,11 +185,11 @@ public final class LettuceScriptExecutor {
   private Object evalShaFullInternal(
       LuaScriptRegistry.LuaScript script, List<byte[]> keys, List<byte[]> args) {
     try {
-      return connection.evalSha(script.sha1, keys, args);
+      return connection.evalSha(script.sha1, ScriptOutputType.MULTI, keys, args);
     } catch (RedisException e) {
       if (e.getMessage() != null && e.getMessage().contains("NOSCRIPT")) {
         registry.invalidate(script.name);
-        return connection.eval(script.content, keys, args);
+        return connection.eval(script.content, ScriptOutputType.MULTI, keys, args);
       }
       throw e;
     }
@@ -180,11 +201,11 @@ public final class LettuceScriptExecutor {
       List<byte[]> keys,
       List<byte[]> args) {
     try {
-      return connection.evalSha(script.sha1, keys, args);
+      return connection.evalSha(script.sha1, ScriptOutputType.MULTI, keys, args);
     } catch (RedisException e) {
       if (e.getMessage() != null && e.getMessage().contains("NOSCRIPT")) {
         registry.invalidate(script.name);
-        return connection.eval(script.content, keys, args);
+        return connection.eval(script.content, ScriptOutputType.MULTI, keys, args);
       }
       throw e;
     }
