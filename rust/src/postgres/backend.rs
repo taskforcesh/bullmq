@@ -362,6 +362,17 @@ impl PostgresBackend {
                     .await
                     .map_err(map_sqlx)?;
             }
+            // Removing the candidate cascades to its dependency rows, while a
+            // child that completes takes the candidate's own advisory lock
+            // before it touches those rows. Take that lock here too, before
+            // the row lock, so the two never wait on each other in opposite
+            // order. Locks are taken from the ancestor down.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))")
+                .bind(&self.name)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
             let still_expired = sqlx::query_scalar::<_, i32>(
                 "SELECT 1 FROM job \
                  WHERE queue = $1 AND id = $2 AND state = 'active' AND scheduler_id IS NULL \
