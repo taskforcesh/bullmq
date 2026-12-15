@@ -41,6 +41,31 @@ public final class RepeatOptions {
     this.endDate = builder.endDate;
   }
 
+  private RepeatOptions(
+      Long every, String cron, String tz, Integer limit, Long startDate, Long endDate) {
+    this.every = every;
+    this.cron = cron;
+    this.tz = tz;
+    this.limit = limit;
+    this.startDate = startDate;
+    this.endDate = endDate;
+  }
+
+  /**
+   * Jackson creator so {@link #fromJson(String)} can reconstruct instances produced by {@link
+   * #toJson()}. The primary constructor takes a {@link Builder}, which Jackson cannot use.
+   */
+  @com.fasterxml.jackson.annotation.JsonCreator
+  static RepeatOptions fromJsonFields(
+      @JsonProperty("every") Long every,
+      @JsonProperty("cron") String cron,
+      @JsonProperty("tz") String tz,
+      @JsonProperty("limit") Integer limit,
+      @JsonProperty("startDate") Long startDate,
+      @JsonProperty("endDate") Long endDate) {
+    return new RepeatOptions(every, cron, tz, limit, startDate, endDate);
+  }
+
   public Long getEvery() {
     return every;
   }

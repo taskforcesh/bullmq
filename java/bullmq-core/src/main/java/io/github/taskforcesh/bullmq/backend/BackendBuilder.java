@@ -54,8 +54,19 @@ public final class BackendBuilder {
       builder.password(connectionOptions.getPassword());
     }
 
-    if (connectionOptions.getSentinelMaster() != null) {
-      // Sentinel support would go here
+    if (connectionOptions.getSentinelMaster() != null
+        && !connectionOptions.getSentinelMaster().isEmpty()) {
+      builder.sentinelMaster(connectionOptions.getSentinelMaster());
+      var sentinels = connectionOptions.getSentinelNodes();
+      if (sentinels != null && !sentinels.isEmpty()) {
+        builder.sentinelUris(
+            sentinels.stream()
+                .map(
+                    node ->
+                        io.lettuce.core.RedisURI.Builder.redis(node.getHost(), node.getPort())
+                            .build())
+                .toList());
+      }
     }
 
     if (connectionOptions.getClusterNodes() != null
@@ -63,11 +74,20 @@ public final class BackendBuilder {
       var uris =
           connectionOptions.getClusterNodes().stream()
               .map(
-                  node ->
-                      io.lettuce.core.RedisURI.Builder.redis(node.getHost(), node.getPort())
-                          .withDatabase(connectionOptions.getDatabase())
-                          .withTimeout(connectionOptions.getTimeout())
-                          .build())
+                  node -> {
+                    var uriBuilder =
+                        io.lettuce.core.RedisURI.Builder.redis(node.getHost(), node.getPort())
+                            .withDatabase(connectionOptions.getDatabase())
+                            .withTimeout(connectionOptions.getTimeout());
+                    if (connectionOptions.getPassword() != null
+                        && !connectionOptions.getPassword().isEmpty()) {
+                      uriBuilder.withPassword(connectionOptions.getPassword());
+                    }
+                    if (connectionOptions.isUseSsl()) {
+                      uriBuilder.withSsl(true);
+                    }
+                    return uriBuilder.build();
+                  })
               .toList();
       builder.clusterUris(uris);
     }

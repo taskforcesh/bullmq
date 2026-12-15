@@ -2,12 +2,13 @@ package io.github.taskforcesh.bullmq.backend.redis;
 
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.lettuce.core.*;
 import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.api.StatefulRedisConnection;
-import io.lettuce.core.api.sync.RedisCommands;
+import io.lettuce.core.api.sync.*;
 import io.lettuce.core.cluster.RedisClusterClient;
 import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
 import io.lettuce.core.cluster.api.sync.RedisClusterCommands;
@@ -16,8 +17,12 @@ import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
 
 /**
- * Redis connection wrapper for Lettuce. Manages command connection + dedicated blocking connection
- * for BZPOPMIN/XREAD BLOCK.
+ * Redis connection wrapper for Lettuce. Manages the command connection plus a dedicated blocking
+ * connection for BZPOPMIN/XREAD BLOCK.
+ *
+ * <p>Command access is exposed through the individual command interfaces ({@link RedisKeyCommands},
+ * {@link RedisHashCommands}, ...) so the same call sites work for standalone and cluster
+ * connections: both {@code RedisCommands} and {@code RedisClusterCommands} implement them.
  */
 public final class RedisConnection implements AutoCloseable {
 
@@ -33,6 +38,10 @@ public final class RedisConnection implements AutoCloseable {
   private volatile RedisCommands<byte[], byte[]> syncCommands;
   private volatile RedisClusterCommands<byte[], byte[]> clusterSyncCommands;
 
+  private final Object connectLock = new Object();
+  private final Object blockingConnectLock = new Object();
+  private final AtomicBoolean closed = new AtomicBoolean(false);
+
   /** Creates a standalone Redis connection. */
   public RedisConnection(RedisURI redisUri, String clientName, Duration timeout) {
     this(redisUri, clientName, timeout, DefaultClientResources.create());
@@ -47,6 +56,9 @@ public final class RedisConnection implements AutoCloseable {
     this.clientResources = clientResources;
     this.clientName = clientName;
     this.timeout = timeout;
+    if (timeout == null || timeout.isNegative() || timeout.isZero()) {
+      throw new IllegalArgumentException("timeout must be positive");
+    }
   }
 
   /** Creates a Redis Cluster connection. */
@@ -68,70 +80,144 @@ public final class RedisConnection implements AutoCloseable {
     this.timeout = timeout;
   }
 
-  /** Opens the command connection. */
+  /**
+   * Opens the command connection. Idempotent and synchronized: repeated calls (for example from the
+   * Spring starter) reuse the existing connection instead of leaking a new one.
+   */
   public void connect() {
-    if (isCluster) {
-      var clusterConn = clusterClient.connect(ByteArrayCodec.INSTANCE);
-      this.commandConnection = clusterConn;
-      this.clusterSyncCommands = clusterConn.sync();
-    } else {
-      var standaloneConn = client.connect(ByteArrayCodec.INSTANCE);
-      this.commandConnection = standaloneConn;
-      this.syncCommands = standaloneConn.sync();
+    if (closed.get()) {
+      throw new IllegalStateException("Redis connection is closed");
     }
-    configureConnection(commandConnection);
-  }
-
-  /** Opens the dedicated blocking connection for BZPOPMIN/XREAD BLOCK. */
-  public void connectBlocking() {
-    if (blockingConnection != null && blockingConnection.isOpen()) {
+    if (commandConnection != null && commandConnection.isOpen()) {
       return;
     }
-    if (isCluster) {
-      var clusterConn = clusterClient.connect(ByteArrayCodec.INSTANCE);
-      this.blockingConnection = clusterConn;
-    } else {
-      var standaloneConn = client.connect(ByteArrayCodec.INSTANCE);
-      this.blockingConnection = standaloneConn;
-    }
-    configureConnection(blockingConnection);
-  }
-
-  /** Configures a connection with client name and timeouts. */
-  private void configureConnection(StatefulConnection<byte[], byte[]> conn) {
-    conn.setAutoFlushCommands(true);
-    if (clientName != null && !clientName.isEmpty()) {
-      try {
-        if (isCluster) {
-          ((StatefulRedisClusterConnection<byte[], byte[]>) conn)
-              .sync()
-              .clientSetname(clientName.getBytes());
-        } else {
-          ((StatefulRedisConnection<byte[], byte[]>) conn)
-              .sync()
-              .clientSetname(clientName.getBytes());
-        }
-      } catch (Exception ignored) {
-        // Client name setting may fail on some Redis versions
+    synchronized (connectLock) {
+      if (commandConnection != null && commandConnection.isOpen()) {
+        return;
+      }
+      if (isCluster) {
+        var clusterConn = clusterClient.connect(ByteArrayCodec.INSTANCE);
+        configureConnection(clusterConn);
+        this.clusterSyncCommands = clusterConn.sync();
+        this.commandConnection = clusterConn;
+      } else {
+        var standaloneConn = client.connect(ByteArrayCodec.INSTANCE);
+        configureConnection(standaloneConn);
+        this.syncCommands = standaloneConn.sync();
+        this.commandConnection = standaloneConn;
       }
     }
   }
 
-  /** Gets the synchronous Redis commands for regular operations. */
-  public RedisCommands<byte[], byte[]> sync() {
-    if (syncCommands == null) {
-      throw new IllegalStateException("Command connection not initialized. Call connect() first.");
+  /** Opens the dedicated blocking connection for BZPOPMIN/XREAD BLOCK. */
+  public void connectBlocking() {
+    if (closed.get()) {
+      throw new IllegalStateException("Redis connection is closed");
     }
-    return syncCommands;
+    if (blockingConnection != null && blockingConnection.isOpen()) {
+      return;
+    }
+    synchronized (blockingConnectLock) {
+      if (blockingConnection != null && blockingConnection.isOpen()) {
+        return;
+      }
+      configureConnection(openConnection());
+    }
   }
 
-  /** Gets the synchronous Redis cluster commands. */
-  public RedisClusterCommands<byte[], byte[]> clusterSync() {
-    if (clusterSyncCommands == null) {
-      throw new IllegalStateException(
-          "Cluster command connection not initialized. Call connect() first.");
+  private StatefulConnection<byte[], byte[]> openConnection() {
+    StatefulConnection<byte[], byte[]> conn =
+        isCluster
+            ? clusterClient.connect(ByteArrayCodec.INSTANCE)
+            : client.connect(ByteArrayCodec.INSTANCE);
+    this.blockingConnection = conn;
+    return conn;
+  }
+
+  /** Configures a connection with client name and auto-flush. */
+  private void configureConnection(StatefulConnection<byte[], byte[]> conn) {
+    conn.setAutoFlushCommands(true);
+    if (clientName != null && !clientName.isEmpty()) {
+      try {
+        clientSetname(conn, clientName);
+      } catch (Exception ignored) {
+        // Client name setting may fail on some Redis versions/proxies
+      }
     }
-    return clusterSyncCommands;
+  }
+
+  private void clientSetname(StatefulConnection<byte[], byte[]> conn, String name) {
+    byte[] encoded = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
+      clusterConn.sync().clientSetname(encoded);
+    } else {
+      ((StatefulRedisConnection<byte[], byte[]>) conn).sync().clientSetname(encoded);
+    }
+  }
+
+  private void requireConnected() {
+    if (commandConnection == null) {
+      throw new IllegalStateException("Command connection not initialized. Call connect() first.");
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Typed command access (works for standalone and cluster connections)
+  // ------------------------------------------------------------------
+
+  public RedisKeyCommands<byte[], byte[]> keys() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisHashCommands<byte[], byte[]> hashes() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisListCommands<byte[], byte[]> lists() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisSortedSetCommands<byte[], byte[]> zsets() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisStringCommands<byte[], byte[]> strings() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisStreamCommands<byte[], byte[]> streams() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisServerCommands<byte[], byte[]> server() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisScriptingCommands<byte[], byte[]> scripting() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  /** FLUSHALL helper (tests/admin). */
+  public String flushAll() {
+    return server().flushall();
+  }
+
+  /** SCRIPT FLUSH helper (tests/admin). */
+  public String scriptFlush() {
+    return scripting().scriptFlush();
+  }
+
+  /** EXPIRE helper. */
+  public boolean expire(byte[] key, long seconds) {
+    return keys().expire(key, seconds);
   }
 
   /** Gets the blocking connection for long-running operations. */
@@ -143,15 +229,22 @@ public final class RedisConnection implements AutoCloseable {
     return blockingConnection;
   }
 
-  /** Gets the blocking connection's sync commands. */
-  @SuppressWarnings("unchecked")
-  public RedisCommands<byte[], byte[]> blockingSync() {
-    if (isCluster) {
-      return (RedisCommands<byte[], byte[]>)
-          ((StatefulRedisClusterConnection<byte[], byte[]>) blockingConnection()).sync();
-    } else {
-      return ((StatefulRedisConnection<byte[], byte[]>) blockingConnection()).sync();
+  /** Gets the blocking connection's command interfaces (for BZPOPMIN/XREAD BLOCK). */
+  public RedisStreamCommands<byte[], byte[]> blockingStreams() {
+    var conn = blockingConnection();
+    if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
+      return clusterConn.sync();
     }
+    return ((StatefulRedisConnection<byte[], byte[]>) conn).sync();
+  }
+
+  /** Gets the blocking connection's list commands (for BZPOPMIN). */
+  public RedisListCommands<byte[], byte[]> blockingLists() {
+    var conn = blockingConnection();
+    if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
+      return clusterConn.sync();
+    }
+    return ((StatefulRedisConnection<byte[], byte[]>) conn).sync();
   }
 
   /**
@@ -161,59 +254,67 @@ public final class RedisConnection implements AutoCloseable {
    * @return SHA1 digest
    */
   public String scriptLoad(String script) {
-    if (isCluster) {
-      return clusterSyncCommands.scriptLoad(script);
-    } else {
-      return syncCommands.scriptLoad(script);
-    }
+    requireConnected();
+    return isCluster
+        ? clusterSyncCommands.scriptLoad(script)
+        : syncCommands.scriptLoad(script);
   }
 
   /**
-   * Executes a script by SHA1 with keys and args.
+   * Executes a script by SHA1 with keys and args, using the given reply type.
    *
    * @param sha1 Script SHA1
+   * @param type Reply type expected from the script
    * @param keys Keys array
    * @param args Args array
-   * @return Result
+   * @return Raw reply
    */
-  public Object evalSha(String sha1, List<byte[]> keys, List<byte[]> args) {
-    if (isCluster) {
-      return clusterSyncCommands.evalsha(
-          sha1, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
-    } else {
-      return syncCommands.evalsha(
-          sha1, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
-    }
+  public Object evalSha(String sha1, ScriptOutputType type, List<byte[]> keys, List<byte[]> args) {
+    requireConnected();
+    byte[][] keyArray = keys.toArray(new byte[0][]);
+    byte[][] argArray = args.toArray(new byte[0][]);
+    return isCluster
+        ? clusterSyncCommands.evalsha(sha1, type, keyArray, argArray)
+        : syncCommands.evalsha(sha1, type, keyArray, argArray);
   }
 
   /**
-   * Executes a script directly with EVAL.
+   * Executes a script directly with EVAL, using the given reply type.
    *
    * @param script Lua script content
+   * @param type Reply type expected from the script
    * @param keys Keys array
    * @param args Args array
-   * @return Result
+   * @return Raw reply
    */
-  public Object eval(String script, List<byte[]> keys, List<byte[]> args) {
-    if (isCluster) {
-      return clusterSyncCommands.eval(
-          script, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
-    } else {
-      return syncCommands.eval(
-          script, ScriptOutputType.MULTI, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
-    }
+  public Object eval(String script, ScriptOutputType type, List<byte[]> keys, List<byte[]> args) {
+    requireConnected();
+    byte[][] keyArray = keys.toArray(new byte[0][]);
+    byte[][] argArray = args.toArray(new byte[0][]);
+    return isCluster
+        ? clusterSyncCommands.eval(script, type, keyArray, argArray)
+        : syncCommands.eval(script, type, keyArray, argArray);
   }
 
   /** Executes a script by SHA1 on the blocking connection. */
-  public Object evalShaBlocking(String sha1, List<byte[]> keys, List<byte[]> args) {
-    return blockingSync()
-        .evalsha(
-            sha1, ScriptOutputType.VALUE, keys.toArray(new byte[0][]), args.toArray(new byte[0][]));
+  public Object evalShaBlocking(
+      String sha1, ScriptOutputType type, List<byte[]> keys, List<byte[]> args) {
+    var conn = blockingConnection();
+    byte[][] keyArray = keys.toArray(new byte[0][]);
+    byte[][] argArray = args.toArray(new byte[0][]);
+    if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
+      return clusterConn.sync().evalsha(sha1, type, keyArray, argArray);
+    }
+    return ((StatefulRedisConnection<byte[], byte[]>)
+            conn)
+        .sync()
+        .evalsha(sha1, type, keyArray, argArray);
   }
 
   /** Pings the server to check connectivity. */
   public boolean ping() {
     try {
+      requireConnected();
       var result = isCluster ? clusterSyncCommands.ping() : syncCommands.ping();
       return "PONG".equals(result);
     } catch (Exception e) {
@@ -244,23 +345,6 @@ public final class RedisConnection implements AutoCloseable {
     throw new IllegalStateException("Redis not ready within " + timeout, lastException.get());
   }
 
-  /**
-   * Executes a command with NOSCRIPT fallback. Tries EVALSHA first, falls back to EVAL on NOSCRIPT
-   * error.
-   */
-  public Object evalShaWithFallback(
-      String sha1, String script, List<byte[]> keys, List<byte[]> args) {
-    try {
-      return evalSha(sha1, keys, args);
-    } catch (RedisException e) {
-      if (e.getMessage() != null && e.getMessage().contains("NOSCRIPT")) {
-        // Script was flushed, reload and retry with EVAL
-        return eval(script, keys, args);
-      }
-      throw e;
-    }
-  }
-
   /** Checks if this is a cluster connection. */
   public boolean isCluster() {
     return isCluster;
@@ -271,15 +355,11 @@ public final class RedisConnection implements AutoCloseable {
     return commandConnection;
   }
 
-  /** Gets the script registry. */
-  public LuaScriptRegistry getRegistry() {
-    // This is a placeholder - the registry is managed externally
-    // The LettuceScriptExecutor holds its own reference to the registry
-    throw new UnsupportedOperationException("Registry is managed by LettuceScriptExecutor");
-  }
-
   @Override
   public void close() {
+    if (!closed.compareAndSet(false, true)) {
+      return;
+    }
     var exceptions = new ArrayList<Exception>();
 
     if (blockingConnection != null) {
@@ -336,6 +416,8 @@ public final class RedisConnection implements AutoCloseable {
     private ClientResources clientResources = null;
     private List<RedisURI> clusterUris = null;
     private boolean useSsl = false;
+    private String sentinelMaster = null;
+    private List<RedisURI> sentinelUris = null;
 
     public Builder host(String host) {
       this.host = host;
@@ -382,6 +464,16 @@ public final class RedisConnection implements AutoCloseable {
       return this;
     }
 
+    public Builder sentinelMaster(String sentinelMaster) {
+      this.sentinelMaster = sentinelMaster;
+      return this;
+    }
+
+    public Builder sentinelUris(List<RedisURI> sentinelUris) {
+      this.sentinelUris = sentinelUris;
+      return this;
+    }
+
     public RedisConnection build() {
       RedisURI.Builder uriBuilder =
           RedisURI.Builder.redis(host, port).withDatabase(database).withTimeout(timeout);
@@ -392,23 +484,27 @@ public final class RedisConnection implements AutoCloseable {
         uriBuilder.withSsl(true);
       }
 
+      var resources =
+          clientResources != null ? clientResources : DefaultClientResources.create();
+
       if (clusterUris != null && !clusterUris.isEmpty()) {
-        var conn =
-            new RedisConnection(
-                clusterUris,
-                clientName,
-                timeout,
-                clientResources != null ? clientResources : DefaultClientResources.create());
-        return conn;
-      } else {
-        var conn =
-            new RedisConnection(
-                uriBuilder.build(),
-                clientName,
-                timeout,
-                clientResources != null ? clientResources : DefaultClientResources.create());
-        return conn;
+        return new RedisConnection(clusterUris, clientName, timeout, resources);
       }
+      if (sentinelMaster != null && sentinelUris != null && !sentinelUris.isEmpty()) {
+        var sentinelBuilder =
+            RedisURI.Builder.sentinel(host, port, sentinelMaster).withTimeout(timeout);
+        for (var sentinel : sentinelUris) {
+          sentinelBuilder.withSentinel(sentinel.getHost(), sentinel.getPort());
+        }
+        if (password != null) {
+          sentinelBuilder.withPassword(password);
+        }
+        if (useSsl) {
+          sentinelBuilder.withSsl(true);
+        }
+        return new RedisConnection(sentinelBuilder.build(), clientName, timeout, resources);
+      }
+      return new RedisConnection(uriBuilder.build(), clientName, timeout, resources);
     }
   }
 

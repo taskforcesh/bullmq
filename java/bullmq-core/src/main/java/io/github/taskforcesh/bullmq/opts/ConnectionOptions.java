@@ -247,6 +247,14 @@ public final class ConnectionOptions {
       this.host = host;
       this.port = port;
     }
+
+    public String getHost() {
+      return host;
+    }
+
+    public int getPort() {
+      return port;
+    }
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)
