@@ -378,7 +378,6 @@ impl Worker {
         let processor: ProcessorFn = processor.into_processor();
 
         validate_queue_name(queue_name)?;
-        validate_prefix(&opts.prefix)?;
 
         // Validate options
         if opts.concurrency == 0 {
@@ -399,10 +398,13 @@ impl Worker {
 
         let factory: Arc<dyn BackendFactory> = match opts.backend {
             Some(ref factory) => factory.clone(),
-            None => Arc::new(RedisBackendFactory::new(
-                opts.connection.clone(),
-                &opts.prefix,
-            )),
+            None => {
+                validate_prefix(&opts.prefix)?;
+                Arc::new(RedisBackendFactory::new(
+                    opts.connection.clone(),
+                    &opts.prefix,
+                ))
+            }
         };
         let client_name_suffix = opts
             .name

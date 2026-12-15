@@ -1913,6 +1913,15 @@ fn escape_prometheus_label_value(value: &str) -> String {
         .replace('\n', "\\n")
 }
 
+/// Stands for a space in a client name inside a `CLIENT LIST` line. Redis
+/// client names never hold spaces, and PostgreSQL replaces control characters in
+/// an `application_name`, so no real name carries it.
+pub(crate) const SPACE_IN_NAME: char = '\u{1}';
+
+fn escape_client_name_spaces(name: &str) -> String {
+    name.replace(' ', &SPACE_IN_NAME.to_string())
+}
+
 /// Parse the output of Redis `CLIENT LIST` and return the info maps for clients
 /// belonging to this queue.
 /// Mirrors Node.js `QueueGetters.parseClientList`: each line is a space-
@@ -1927,6 +1936,10 @@ fn parse_client_list(
     named_prefix: &str,
 ) -> Vec<HashMap<String, String>> {
     let mut clients = Vec::new();
+    // A backend whose client names can hold spaces (PostgreSQL) reports each
+    // one as `SPACE_IN_NAME`, so it survives the split on spaces below.
+    let unnamed = escape_client_name_spaces(unnamed);
+    let named_prefix = escape_client_name_spaces(named_prefix);
 
     for line in list.split(['\r', '\n']).filter(|l| !l.is_empty()) {
         let mut client: HashMap<String, String> = HashMap::new();
@@ -1939,9 +1952,9 @@ fn parse_client_list(
         }
 
         let name = client.get("name").cloned().unwrap_or_default();
-        if !name.is_empty() && (name == unnamed || name.starts_with(named_prefix)) {
+        if !name.is_empty() && (name == unnamed || name.starts_with(&named_prefix)) {
             client.insert("name".to_string(), queue_name.to_string());
-            client.insert("rawname".to_string(), name);
+            client.insert("rawname".to_string(), name.replace(SPACE_IN_NAME, " "));
             clients.push(client);
         }
     }
@@ -1973,6 +1986,23 @@ mod client_list_tests {
             Some(&format!("{named_prefix}alpha"))
         );
         assert_eq!(clients[1].get("name"), Some(&"test".to_string()));
+    }
+
+    #[test]
+    fn matches_names_with_spaces() {
+        let sp = super::SPACE_IN_NAME;
+        let list = format!("name=email{sp}jobs:w:alpha\nname=email:w:beta\n");
+        let clients = parse_client_list(&list, "email jobs", "email jobs", "email jobs:w:");
+        assert_eq!(clients.len(), 1);
+        assert_eq!(
+            clients[0].get("rawname"),
+            Some(&"email jobs:w:alpha".to_string())
+        );
+        assert_eq!(clients[0].get("name"), Some(&"email jobs".to_string()));
+
+        let clients = parse_client_list(&list, "email", "email", "email:w:");
+        assert_eq!(clients.len(), 1);
+        assert_eq!(clients[0].get("rawname"), Some(&"email:w:beta".to_string()));
     }
 
     #[test]

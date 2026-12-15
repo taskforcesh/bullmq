@@ -23,6 +23,7 @@ use crate::backend::{
 use crate::error::{error_code, Error};
 use crate::job_scheduler::JobSchedulerJson;
 use crate::options::{JobOptions, ParentOptions, RateLimiterOptions};
+use crate::queue::SPACE_IN_NAME;
 use crate::types::{
     DependenciesCount, JobProgress, JobState, Metrics, MetricsMeta, ParentKeys, RemoveOnFinish,
     RetryOptions,
@@ -1859,7 +1860,10 @@ impl Backend for PostgresBackend {
         let major = self.server_major.load(Ordering::Acquire);
         let lines: Vec<String> = names
             .iter()
-            .map(|n| format!("name={}", client_name_as_set(&self.name, major, n)))
+            .map(|n| {
+                let name = client_name_as_set(&self.name, major, n);
+                format!("name={}", name.replace(' ', &SPACE_IN_NAME.to_string()))
+            })
             .collect();
         Ok(vec![lines.join("\n")])
     }
