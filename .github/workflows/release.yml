@@ -31,7 +31,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '26.14.0'
+          node-version: '26.15.0'
           cache: 'yarn'
       - name: Install dependencies Node
         run: yarn install --frozen-lockfile --non-interactive
@@ -108,7 +108,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.15.2'
+          python-version: '3.15.3'
           cache: 'pip'
       - name: Copy runtime artifacts for Python
         if: ${{ contains(env.commitmsg, '[python]') || contains(env.commitmsg, '(python)') }}
@@ -210,7 +210,7 @@ jobs:
         uses: erlef/setup-beam@v1.24.1
         with:
           elixir-version: 'v1.20.5'
-          otp-version: '29.1.3'
+          otp-version: '29.2'
       - name: Copy runtime artifacts for Elixir
         if: ${{ contains(env.commitmsg, '[elixir]') || contains(env.commitmsg, '(elixir)') }}
         run: |
@@ -487,7 +487,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: '10.0.404'
+          dotnet-version: '10.0.405'
       - name: Copy runtime artifacts for .NET
         if: ${{ contains(env.commitmsg, '[dotnet]') || contains(env.commitmsg, '(dotnet)') }}
         run: |
@@ -577,7 +577,7 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
-          go-version: '1.26.12'
+          go-version: '1.27.5'
           cache-dependency-path: golang/go.sum
       - name: Copy Lua scripts for Go
         if: ${{ contains(env.commitmsg, '[golang]') || contains(env.commitmsg, '(golang)') }}
