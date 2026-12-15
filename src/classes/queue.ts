@@ -19,6 +19,7 @@ import { Job } from './job';
 import { QueueGetters } from './queue-getters';
 import { RedisQueueBackend } from './redis-queue-backend';
 import { SpanKind, TelemetryAttributes } from '../enums';
+import { recordJobAddedMetric } from '../utils/record-job-added-metric';
 import { JobScheduler } from './job-scheduler';
 import { version } from '../version';
 import { randomUUID } from '../utils';
@@ -347,6 +348,8 @@ export class Queue<
 
         const job = await this.addJob(name, data, opts);
 
+        this.recordJobAddedMetric(name, data, opts);
+
         span?.setAttributes({
           [TelemetryAttributes.JobName]: name,
           [TelemetryAttributes.JobId]: job.id,
@@ -354,6 +357,24 @@ export class Queue<
 
         return job;
       },
+    );
+  }
+
+  /**
+   * Records the `bullmq.jobs.added` metric for a stored job, if a meter is
+   * configured in the telemetry options.
+   */
+  private recordJobAddedMetric(
+    name: NameType,
+    data: DataType,
+    opts?: JobsOptions,
+  ): void {
+    recordJobAddedMetric(
+      this.opts.telemetry?.meter,
+      this.opts.jobsAddedMetricAttributes,
+      this.name,
+      { name, data, opts },
+      error => this.emit('error', error),
     );
   }
 
@@ -450,6 +471,7 @@ export class Queue<
               opts: mergedOpts,
             };
           }),
+          job => this.recordJobAddedMetric(job.name, job.data, job.opts),
         );
       },
     );
