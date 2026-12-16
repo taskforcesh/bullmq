@@ -643,7 +643,12 @@ export class PostgresQueueBackend
       JSON.stringify(payload),
     ]);
     const ids = rows.map(r => r.id);
-    ids.forEach((id, index) => onJobAdded?.(index, id));
+    ids.forEach((id, index) => {
+      const code = Number(id);
+      if (!(Number.isInteger(code) && code < 0)) {
+        onJobAdded?.(index, id);
+      }
+    });
     return ids;
   }
 
