@@ -252,6 +252,10 @@
     "js-yaml": "5.5.0",
     "minimatch": "11.0.12",
     "tar": "8.0.2",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "**/@npmcli/map-workspaces/glob": "14.0.7",
+    "**/@npmcli/package-json/glob": "14.0.7",
+    "**/cacache/glob": "14.0.7",
+    "**/npm/glob": "14.0.7"
   }
 }
