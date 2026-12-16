@@ -179,7 +179,7 @@ import io.github.taskforcesh.bullmq.backend.BackendBuilder;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
 import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
-import io.github.taskforcesh.bullmq.opts.QueueOptions;
+import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 
 import java.time.Duration;
 import java.util.concurrent.CompletionStage;
@@ -192,7 +192,7 @@ public class QuickStart {
             .port(6379)
             .build();
 
-        var queueOpts = QueueOptions.builder()
+        var queueOpts = QueueBaseOptions.builder()
             .name("my-queue")
             .prefix("bull")
             .connection(connectionOpts)
@@ -202,14 +202,11 @@ public class QuickStart {
         var backend = BackendBuilder.create(connectionOpts, queueOpts)
             .buildAndWaitReady(Duration.ofSeconds(30), Duration.ofSeconds(1));
 
-        // Add a job
-        CompletionStage<String> jobIdFuture = backend.addJob(AddJobOptions.builder()
-            .name("send-email")
-            .data("{\"to\":\"user@example.com\",\"subject\":\"Hello\"}")
-            .priority(1)
-            .attempts(3)
-            .backoff(BackoffOptions.exponential(1000))
-            .build());
+        var queue = new Queue(backend, "my-queue", queueOpts.prefix);
+
+        // Add a job (use AddJobOptions' canonical constructor for all options)
+        CompletionStage<String> jobIdFuture =
+            queue.addJob("send-email", "{\"to\":\"user@example.com\",\"subject\":\"Hello\"}");
 
         String jobId = jobIdFuture.toCompletableFuture().join();
         System.out.println("Job added: " + jobId);
@@ -226,12 +223,13 @@ public class QuickStart {
 ### 3. Process jobs with a Worker
 
 ```java
+import io.github.taskforcesh.bullmq.Queue;
 import io.github.taskforcesh.bullmq.Worker;
-import io.github.taskforcesh.bullmq.WorkerOptions;
+import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 import io.github.taskforcesh.bullmq.opts.RateLimiterOptions;
 
 // Create a queue and backend first (see section 2)
-var queue = new Queue(backend, "my-queue");
+var queue = new Queue(backend, "my-queue", backend.getPrefix());
 
 // Create worker with options
 var workerOpts = WorkerOptions.builder()
@@ -247,8 +245,8 @@ var workerOpts = WorkerOptions.builder()
         .build())
     .build();
 
-var worker = Worker.create(queue, workerOpts, job -> {
-    String data = job.getData();
+var worker = Worker.create(queue, job -> {
+    String data = job.getDataString();
     System.out.println("Processing: " + data);
     
     // Your job logic here
@@ -256,7 +254,7 @@ var worker = Worker.create(queue, workerOpts, job -> {
     
     // Return result (will be stored as job return value)
     return CompletableFuture.completedFuture("email sent");
-});
+}, workerOpts);
 
 worker.start();
 
@@ -287,16 +285,16 @@ var queueEvents = queue.createQueueEvents();
 
 // Listen for specific events
 queueEvents.on("completed", event -> {
-    System.out.println("Job completed: " + event.getJobId() + " - " + event.getJobName());
+    System.out.println("Job completed: " + event.jobId + " - " + event.jobName);
 });
 
 queueEvents.on("failed", event -> {
-    System.out.println("Job failed: " + event.getJobId() + " - " + event.getFailedReason());
+    System.out.println("Job failed: " + event.jobId + " - " + event.failedReason);
 });
 
 // Listen for all events
 queueEvents.on(event -> {
-    System.out.println("Event: " + event.getEvent() + " - Job: " + event.getJobId());
+    System.out.println("Event: " + event.event + " - Job: " + event.jobId);
 });
 
 // Start consuming events
@@ -313,14 +311,14 @@ Runtime.getRuntime().addShutdownHook(new Thread(() -> {
 import io.github.taskforcesh.bullmq.opts.QueueEventsOptions;
 
 var queueEventsOpts = QueueEventsOptions.builder()
-    .startFrom("0-0")  // Start from beginning of stream
+    .lastEventId("0-0")  // Resume from a saved stream ID
     .build();
 
 var queueEvents = queue.createQueueEvents(queueEventsOpts);
 
-queueEvents.on("added", event -> System.out.println("Job added: " + event.getJobId()));
-queueEvents.on("progress", event -> System.out.println("Progress: " + event.getJobId() + " = " + event.getJobData()));
-queueEvents.on("stalled", event -> System.out.println("Job stalled: " + event.getJobId()));
+queueEvents.on("added", event -> System.out.println("Job added: " + event.jobId));
+queueEvents.on("progress", event -> System.out.println("Progress: " + event.jobId + " = " + event.progress));
+queueEvents.on("stalled", event -> System.out.println("Job stalled: " + event.jobId));
 
 queueEvents.start();
 ```
@@ -455,7 +453,7 @@ public class EmailWorker {
         maxStalledCount = 2
     )
     public String processEmail(Job job) {
-        String emailData = job.getData();
+        String emailData = job.getDataString();
         // process email logic here
         return "email sent";
     }
@@ -484,12 +482,12 @@ public class JobEventListener {
     
     @BullListener(queue = "my-queue", events = {"completed", "failed"})
     public void onJobEvent(EventEntry event) {
-        System.out.println("Event: " + event.getEvent() + " - Job: " + event.getJobId());
+        System.out.println("Event: " + event.event + " - Job: " + event.jobId);
     }
     
     @BullListener(queue = "emails", events = {"progress"})
     public void onProgress(EventEntry event) {
-        System.out.println("Job progress: " + event.getJobId() + " = " + event.getJobData());
+        System.out.println("Job progress: " + event.jobId + " = " + event.progress);
     }
 }
 ```
@@ -525,7 +523,7 @@ public class QueueService {
             .build();
         
         Worker worker = workerFactory.createWorker("my-queue", queueOpts, job -> {
-            String data = job.getData();
+            String data = job.getDataString();
             // process job
             return CompletableFuture.completedFuture("done");
         });
@@ -597,10 +595,8 @@ class MyQueueTest {
     
     @Test
     void testAddJob() {
-        String jobId = backend.addJob(AddJobOptions.builder()
-            .name("test-job")
-            .data("test-data")
-            .build()).toCompletableFuture().join();
+        var queue = new Queue(backend, "test-queue", backend.getPrefix());
+        String jobId = queue.addJob("test-job", "test-data").toCompletableFuture().join();
         
         assertNotNull(jobId);
     }
@@ -626,17 +622,15 @@ class WorkerIntegrationTest {
     @Test
     void testWorkerProcessing() throws Exception {
         // Add test job
-        String jobId = backend.addJob(AddJobOptions.builder()
-            .name("test-job")
-            .data("{\"message\": \"hello\"}")
-            .build()).toCompletableFuture().join();
+        var queue = new Queue(backend, "test-queue", backend.getPrefix());
+        String jobId = queue.addJob("test-job", "{\"message\": \"hello\"}").toCompletableFuture().join();
         
         // Wait for processing
         Thread.sleep(2000);
         
         // Verify job completed
-        JobData job = backend.getJob(jobId).toCompletableFuture().join();
-        assertEquals(JobState.COMPLETED.getValue(), job.getState().getValue());
+        JobState state = queue.getState(jobId).toCompletableFuture().join();
+        assertEquals(JobState.COMPLETED, state);
     }
 }
 ```
@@ -656,7 +650,7 @@ class QueueEventsTest {
     
     @Test
     void testQueueEvents() throws Exception {
-        Queue queue = new Queue(backend, "test-queue");
+        Queue queue = new Queue(backend, "test-queue", backend.getPrefix());
         QueueEvents queueEvents = queue.createQueueEvents();
         
         CountDownLatch latch = new CountDownLatch(1);
@@ -670,14 +664,11 @@ class QueueEventsTest {
         queueEvents.start();
         
         // Add a job
-        backend.addJob(AddJobOptions.builder()
-            .name("event-job")
-            .data("test")
-            .build()).toCompletableFuture().join();
+        queue.addJob("event-job", "test").toCompletableFuture().join();
         
         // Wait for event
         assertTrue(latch.await(5, TimeUnit.SECONDS));
-        assertEquals("added", receivedEvent.get().getEvent());
+        assertEquals("added", receivedEvent.get().event);
         
         queueEvents.close(Duration.ofSeconds(5)).toCompletableFuture().join();
     }
@@ -702,7 +693,7 @@ class MetricsTest {
     
     @Test
     void testMetricsRegistered() {
-        Queue queue = new Queue(backend, "metrics-queue");
+        Queue queue = new Queue(backend, "metrics-queue", backend.getPrefix());
         metricsBinder.registerQueueMetrics("metrics-queue", queue);
         
         // Verify metrics exist

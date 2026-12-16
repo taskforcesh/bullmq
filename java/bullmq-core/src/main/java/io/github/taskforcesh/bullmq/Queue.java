@@ -543,7 +543,7 @@ public final class Queue {
    * @param token Lock token
    * @param lockDuration Lock duration
    */
-  public CompletionStage<Boolean> extendLock(String jobId, long token, long lockDuration) {
+  public CompletionStage<Boolean> extendLock(String jobId, String token, long lockDuration) {
     return backend.extendLock(jobId, token, lockDuration);
   }
 
@@ -562,7 +562,7 @@ public final class Queue {
    * @param jobId Job ID
    * @param token Lock token
    */
-  public CompletionStage<Boolean> releaseLock(String jobId, long token) {
+  public CompletionStage<Boolean> releaseLock(String jobId, String token) {
     return backend.releaseLock(jobId, token);
   }
 

@@ -27,7 +27,7 @@ public class BullMQAutoConfiguration {
   @Bean
   @ConditionalOnMissingBean
   public IQueueBackend bullMQBackend(BullMQProperties properties) {
-    ConnectionOptions connOpts = properties.getRedis();
+    ConnectionOptions connOpts = properties.getRedis() == null ? null : properties.getRedis().toConnectionOptions();
     if (connOpts == null) {
       connOpts =
           new ConnectionOptions(
@@ -66,7 +66,7 @@ public class BullMQAutoConfiguration {
   @Bean
   @ConditionalOnMissingBean(name = "bullMQBackendMap")
   public Map<String, IQueueBackend> bullMQBackendMap(BullMQProperties properties) {
-    ConnectionOptions connOpts = properties.getRedis();
+    ConnectionOptions connOpts = properties.getRedis() == null ? null : properties.getRedis().toConnectionOptions();
     if (connOpts == null) {
       connOpts =
           new ConnectionOptions(

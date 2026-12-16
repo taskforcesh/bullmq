@@ -69,15 +69,12 @@ public final class JobScheduler {
   public CompletionStage<SchedulerResult> addRepeatableJob(
       String name, String data, long intervalMs, RepeatOptions options) {
 
-    var repeatJson =
-        RepeatOptions.builder()
-            .every(intervalMs)
-            .limit(options.getLimit())
-            .tz(options.getTz())
-            .startDate(options.getStartDate())
-            .endDate(options.getEndDate())
-            .build()
-            .toJson();
+    var builder = RepeatOptions.builder().every(intervalMs);
+    if (options != null && options.getLimit() != null) builder.limit(options.getLimit());
+    if (options != null && options.getTz() != null) builder.tz(options.getTz());
+    if (options != null && options.getStartDate() != null) builder.startDate(options.getStartDate());
+    if (options != null && options.getEndDate() != null) builder.endDate(options.getEndDate());
+    var repeatJson = builder.build().toJson();
 
     var schedulerOpts =
         new UpsertJobSchedulerOptions(
@@ -105,15 +102,13 @@ public final class JobScheduler {
   public CompletionStage<SchedulerResult> addCronJob(
       String name, String data, String cron, RepeatOptions options) {
 
-    var repeatJson =
-        RepeatOptions.builder()
-            .cron(cron)
-            .tz(options.getTz())
-            .limit(options.getLimit())
-            .startDate(options.getStartDate())
-            .endDate(options.getEndDate())
-            .build()
-            .toJson();
+    var builder = RepeatOptions.builder().cron(cron);
+    if (options != null && options.getTz() != null) builder.tz(options.getTz());
+    if (options != null && options.getLimit() != null) builder.limit(options.getLimit());
+    if (options != null && options.getStartDate() != null) builder.startDate(options.getStartDate());
+    if (options != null && options.getEndDate() != null) builder.endDate(options.getEndDate());
+    var repeatJson = builder.build().toJson();
+    long nextMillis = nextCronMillis(cron, options == null ? null : options.getTz(), System.currentTimeMillis());
 
     var schedulerOpts =
         new UpsertJobSchedulerOptions(
@@ -122,9 +117,9 @@ public final class JobScheduler {
             data,
             null, // opts - job options, separate from repeat options
             repeatJson,
-            System.currentTimeMillis() + 60000, // Next minute
+            nextMillis,
             0,
-            getTimezoneOffset(options.getTz()));
+            getTimezoneOffset(options == null ? null : options.getTz()));
 
     return backend.upsertJobScheduler(schedulerOpts);
   }
@@ -227,6 +222,76 @@ public final class JobScheduler {
     var sb = new StringBuilder(name);
     sb.append(":").append(intervalMs > 0 ? "every:" + intervalMs : "cron:" + cron);
     return sb.toString().replaceAll("[^a-zA-Z0-9_:.-]", "_");
+  }
+
+  /**
+   * Computes the next occurrence for a standard 5-field cron expression in the configured timezone.
+   * Supports *, lists, ranges and steps. Rejects unsupported expressions rather than silently
+   * scheduling one minute later.
+   */
+  static long nextCronMillis(String expression, String tz, long fromMillis) {
+    if (expression == null || expression.isBlank()) {
+      throw new IllegalArgumentException("cron expression is required");
+    }
+    String[] fields = expression.trim().split("\\s+");
+    if (fields.length != 5) {
+      throw new IllegalArgumentException("Only 5-field cron expressions are supported: " + expression);
+    }
+    java.time.ZoneId zone = tz == null || tz.isBlank() ? java.time.ZoneId.systemDefault() : java.time.ZoneId.of(tz);
+    java.time.ZonedDateTime cursor = java.time.ZonedDateTime.ofInstant(java.time.Instant.ofEpochMilli(fromMillis), zone).plusMinutes(1).withSecond(0).withNano(0);
+
+    java.util.BitSet minutes = parseCronField(fields[0], 0, 59);
+    java.util.BitSet hours = parseCronField(fields[1], 0, 23);
+    java.util.BitSet days = parseCronField(fields[2], 1, 31);
+    java.util.BitSet months = parseCronField(fields[3], 1, 12);
+    java.util.BitSet weekdays = parseCronField(fields[4], 0, 7);
+    boolean weekdayRestricted = !fields[4].equals("*");
+
+    for (int i = 0; i < 60 * 24 * 366 * 5; i++) {
+      int dow = cursor.getDayOfWeek().getValue() % 7; // Sunday=0
+      boolean dateMatches = days.get(cursor.getDayOfMonth()) && months.get(cursor.getMonthValue());
+      if (weekdayRestricted) {
+        boolean weekdayMatches = weekdays.get(dow) || (dow == 0 && weekdays.get(7));
+        dateMatches = fields[2].equals("*") ? weekdayMatches : dateMatches || weekdayMatches;
+      }
+      if (dateMatches && hours.get(cursor.getHour()) && minutes.get(cursor.getMinute())) {
+        return cursor.toInstant().toEpochMilli();
+      }
+      cursor = cursor.plusMinutes(1);
+    }
+    throw new IllegalArgumentException("No cron occurrence found for expression: " + expression);
+  }
+
+  private static java.util.BitSet parseCronField(String field, int min, int max) {
+    java.util.BitSet values = new java.util.BitSet(max + 1);
+    for (String part : field.split(",")) {
+      String base = part;
+      int step = 1;
+      int slash = part.indexOf('/');
+      if (slash >= 0) {
+        base = part.substring(0, slash);
+        step = Integer.parseInt(part.substring(slash + 1));
+        if (step <= 0) throw new IllegalArgumentException("Invalid cron step: " + part);
+      }
+      int from;
+      int to;
+      if (base.equals("*")) {
+        from = min;
+        to = max;
+      } else if (base.contains("-")) {
+        String[] bounds = base.split("-", 2);
+        from = Integer.parseInt(bounds[0]);
+        to = Integer.parseInt(bounds[1]);
+      } else {
+        from = Integer.parseInt(base);
+        to = part.contains("/") ? max : from;
+      }
+      if (from < min || to > max || from > to) {
+        throw new IllegalArgumentException("Invalid cron field: " + field);
+      }
+      for (int v = from; v <= to; v += step) values.set(v);
+    }
+    return values;
   }
 
   private static int getTimezoneOffset(String tz) {

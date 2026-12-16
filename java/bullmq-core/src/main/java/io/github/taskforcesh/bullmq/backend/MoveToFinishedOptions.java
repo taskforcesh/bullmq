@@ -1,18 +1,28 @@
 package io.github.taskforcesh.bullmq.backend;
 
-/** Options for moving job to finished. */
+import java.util.Map;
+
+/** Options for moving an active job to a finished state. */
 public record MoveToFinishedOptions(
     String jobId,
     boolean completed,
     String returnValue,
     String failedReason,
     String stackTrace,
-    boolean removeOnComplete,
-    boolean removeOnFail,
+    Object removeOnComplete,
+    Object removeOnFail,
     boolean keepLogs,
     String parentId,
     String parentQueue,
     boolean ignoreDependencyOnFailure,
     boolean removeDependencyOnFailure,
     boolean failParentOnFailure,
-    boolean continueParentOnFailure) {}
+    boolean continueParentOnFailure,
+    String token,
+    boolean fetchNext,
+    int attempts,
+    int attemptsMade,
+    long lockDuration,
+    String name,
+    Map<String, Object> fieldsToUpdate,
+    Object limiter) {}

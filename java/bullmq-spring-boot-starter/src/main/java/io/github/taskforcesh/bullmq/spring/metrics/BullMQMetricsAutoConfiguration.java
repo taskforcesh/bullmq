@@ -24,7 +24,7 @@ import io.micrometer.core.instrument.binder.MeterBinder;
  */
 @AutoConfiguration
 @ConditionalOnClass(MeterRegistry.class)
-@ConditionalOnBean(IQueueBackend.class)
+@ConditionalOnBean({IQueueBackend.class, MeterRegistry.class})
 public class BullMQMetricsAutoConfiguration {
 
   @Bean
@@ -80,11 +80,11 @@ public class BullMQMetricsAutoConfiguration {
       // Job counters
       Counter.builder(prefix + ".jobs.added").description("Total jobs added").register(registry);
 
-      Counter.builder(prefix + ".jobs.completed")
+      Counter.builder(prefix + ".jobs.completed.total")
           .description("Total jobs completed")
           .register(registry);
 
-      Counter.builder(prefix + ".jobs.failed").description("Total jobs failed").register(registry);
+      Counter.builder(prefix + ".jobs.failed.total").description("Total jobs failed").register(registry);
 
       // Processing time
       Timer.builder(prefix + ".processing.time")

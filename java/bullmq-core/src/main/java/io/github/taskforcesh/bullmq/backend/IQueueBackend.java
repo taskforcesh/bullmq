@@ -9,6 +9,16 @@ import io.github.taskforcesh.bullmq.opts.*;
 /** Interface for queue backend operations. All methods delegate to Lua scripts for atomicity. */
 public interface IQueueBackend {
 
+  /** Queue name this backend is bound to. */
+  default String getQueueName() {
+    return getKeys().getName();
+  }
+
+  /** Key prefix this backend is bound to. */
+  default String getPrefix() {
+    return getKeys().getPrefix();
+  }
+
   // Connection lifecycle
   void connect();
 
@@ -52,6 +62,9 @@ public interface IQueueBackend {
 
   CompletionStage<Boolean> retryJob(String jobId, String queueName, int maxJobs);
 
+  /** Requeues an active job while retaining the lock-aware shared script contract. */
+  CompletionStage<Long> moveJobFromActiveToWait(String jobId, String token);
+
   CompletionStage<MoveToFinishedResult> moveToFinished(MoveToFinishedOptions options);
 
   CompletionStage<Boolean> removeJob(String jobId, boolean removeChildren);
@@ -80,7 +93,16 @@ public interface IQueueBackend {
   CompletionStage<List<JobData>> getJobsByStatePaginated(GetJobsPaginatedOptions options);
 
   // Delayed jobs
-  CompletionStage<Boolean> moveToDelayed(String jobId, long timestamp, String targetQueue);
+  /** Moves an active job to delayed using the owning lock token. */
+  CompletionStage<MoveToFinishedResult> moveToDelayed(MoveToDelayedOptions options);
+
+  /** Legacy convenience overload; does not own a lock token. */
+  default CompletionStage<Boolean> moveToDelayed(String jobId, long timestamp, String targetQueue) {
+    return moveToDelayed(
+            new MoveToDelayedOptions(
+                jobId, timestamp, 0, "0", false, null, false, 30000, "bull", null))
+        .thenApply(result -> result != null && result.finished);
+  }
 
   CompletionStage<Boolean> changeDelay(String jobId, long delay);
 
@@ -137,11 +159,11 @@ public interface IQueueBackend {
 
   CompletionStage<Long> moveStalledJobsToWait(MoveStalledJobsOptions options);
 
-  CompletionStage<Boolean> extendLock(String jobId, long token, long lockDuration);
+  CompletionStage<Boolean> extendLock(String jobId, String token, long lockDuration);
 
   CompletionStage<List<String>> extendLocks(ExtendLocksOptions options);
 
-  CompletionStage<Boolean> releaseLock(String jobId, long token);
+  CompletionStage<Boolean> releaseLock(String jobId, String token);
 
   // Queue operations
   CompletionStage<Boolean> isQueuePaused();

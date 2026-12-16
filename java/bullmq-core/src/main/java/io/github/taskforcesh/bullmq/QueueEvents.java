@@ -24,7 +24,7 @@ public final class QueueEvents {
 
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean closing = new AtomicBoolean(false);
-  private final AtomicReference<String> lastEventId = new AtomicReference<>("0-0");
+  private final AtomicReference<String> lastEventId;
 
   private final Map<String, List<Consumer<EventEntry>>> listeners = new ConcurrentHashMap<>();
   private final ScheduledExecutorService scheduler;
@@ -51,6 +51,8 @@ public final class QueueEvents {
     this.queue = queue;
     this.options = options;
     this.backend = queue.getBackend();
+    String start = options.lastEventId != null && !options.lastEventId.isEmpty() ? options.lastEventId : "0-0";
+    this.lastEventId = new AtomicReference<>(start);
 
     this.scheduler =
         Executors.newSingleThreadScheduledExecutor(
@@ -97,10 +99,10 @@ public final class QueueEvents {
 
     // Start event consumption loop
     consumeFuture =
-        scheduler.scheduleAtFixedRate(
+        scheduler.scheduleWithFixedDelay(
             this::consumeEvents,
             0,
-            100, // Check every 100ms
+            100,
             TimeUnit.MILLISECONDS);
   }
 
@@ -117,7 +119,7 @@ public final class QueueEvents {
       var connection = redisBackend.getConnection();
       if (connection == null) return;
 
-      var sync = connection.blockingSync();
+      var sync = connection.blockingStreams();
       var streamOffset = io.lettuce.core.XReadArgs.StreamOffset.from(eventsKey.getBytes(), lastId);
       var xreadArgs = io.lettuce.core.XReadArgs.Builder.block(5000);
       xreadArgs.count(100);
@@ -133,24 +135,42 @@ public final class QueueEvents {
 
           // Parse event from stream entry
           @SuppressWarnings("unchecked")
-          Map<byte[], byte[]> body = entry.getBody();
-          String eventType =
-              new String(body.getOrDefault("event".getBytes(), "unknown".getBytes()));
-          String jobId = new String(body.getOrDefault("jobId".getBytes(), "".getBytes()));
-          String jobName = new String(body.getOrDefault("jobName".getBytes(), "".getBytes()));
-          String jobData = new String(body.getOrDefault("jobData".getBytes(), "".getBytes()));
-          String jobOpts = new String(body.getOrDefault("jobOpts".getBytes(), "".getBytes()));
-          long timestamp =
-              Long.parseLong(new String(body.getOrDefault("timestamp".getBytes(), "0".getBytes())));
+          Map<Object, Object> body = (Map<Object, Object>) (Map<?, ?>) entry.getBody();
+          java.util.function.Function<Object, String> S = o -> o == null ? "" : (o instanceof byte[] b ? new String(b, java.nio.charset.StandardCharsets.UTF_8) : String.valueOf(o));
+          java.util.function.Function<String, String> get = k -> {
+            for (var e : body.entrySet()) { if (k.equals(S.apply(e.getKey()))) return S.apply(e.getValue()); }
+            return "";
+          };
+          String eventType = get.apply("event");
+          if (eventType.isEmpty()) eventType = "unknown";
+          String jobId = get.apply("jobId");
+          String jobName = get.apply("name");
+          if (jobName.isEmpty()) jobName = null;
+          String returnValue = get.apply("returnvalue");
+          String failedReason = get.apply("failedReason");
+          String data = get.apply("data");
+          String prev = get.apply("prev");
+          String delay = get.apply("delay");
+          String attemptsMade = get.apply("attemptsMade");
+          long timestamp = 0L;
+          try { String ts = get.apply("ms"); if (ts.isEmpty()) ts = get.apply("timestamp"); if (!ts.isEmpty()) timestamp = Long.parseLong(ts); } catch (Exception ignored) {}
+          int attempts = 0;
+          try { if (!attemptsMade.isEmpty()) attempts = Integer.parseInt(attemptsMade); } catch (Exception ignored) {}
+          long delayMs = 0L;
+          try { if (!delay.isEmpty()) delayMs = Long.parseLong(delay); } catch (Exception ignored) {}
 
           var eventEntry =
               EventEntry.builder()
                   .id(entryId)
                   .event(eventType)
-                  .jobId(jobId)
+                  .jobId(jobId.isEmpty() ? null : jobId)
                   .jobName(jobName)
-                  .jobData(jobData)
-                  .jobOpts(jobOpts)
+                  .returnValue(returnValue.isEmpty() ? null : returnValue)
+                  .failedReason(failedReason.isEmpty() ? null : failedReason)
+                  .prev(prev.isEmpty() ? null : prev)
+                  .progress(data.isEmpty() ? null : data)
+                  .attemptsMade(attempts)
+                  .delay(delayMs)
                   .timestamp(timestamp)
                   .build();
 

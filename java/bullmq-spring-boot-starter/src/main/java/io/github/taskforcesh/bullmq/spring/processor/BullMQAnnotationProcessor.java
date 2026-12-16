@@ -22,6 +22,10 @@ import io.github.taskforcesh.bullmq.Queue;
 import io.github.taskforcesh.bullmq.QueueEvents;
 import io.github.taskforcesh.bullmq.Worker;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
+import io.github.taskforcesh.bullmq.backend.BackendBuilder;
+import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
+import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
+import io.github.taskforcesh.bullmq.opts.RateLimiterOptions;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 import io.github.taskforcesh.bullmq.spring.annotation.BullListener;
 import io.github.taskforcesh.bullmq.spring.annotation.BullWorker;
@@ -32,7 +36,8 @@ import io.github.taskforcesh.bullmq.spring.annotation.BullWorker;
  */
 @AutoConfiguration
 @Configuration
-public class BullMQAnnotationProcessor implements BeanPostProcessor, ApplicationContextAware {
+public class BullMQAnnotationProcessor
+    implements BeanPostProcessor, ApplicationContextAware, org.springframework.beans.factory.DisposableBean {
 
   private ApplicationContext applicationContext;
   private final List<Worker> workers = new ArrayList<>();
@@ -77,15 +82,23 @@ public class BullMQAnnotationProcessor implements BeanPostProcessor, Application
     Queue queue = getOrCreateQueue(queueName);
 
     // Build WorkerOptions from annotation
-    WorkerOptions options =
+    var optionsBuilder =
         WorkerOptions.builder()
             .concurrency(annotation.concurrency())
             .lockDuration(annotation.lockDuration())
             .lockRenewalInterval(annotation.lockRenewalInterval())
             .stalledInterval(annotation.stalledInterval())
             .maxStalledCount(annotation.maxStalledCount())
-            .skipStalledCheck(annotation.skipStalledCheck())
-            .build();
+            .skipStalledCheck(annotation.skipStalledCheck());
+    if (annotation.limiterMax() > 0) {
+      optionsBuilder.limiter(
+          RateLimiterOptions.builder()
+              .max(annotation.limiterMax())
+              .duration(annotation.limiterDuration())
+              .groupKey(annotation.limiterGroupKey())
+              .build());
+    }
+    WorkerOptions options = optionsBuilder.build();
 
     // Create processor function from method
     Function<Job, CompletionStage<String>> processor =
@@ -153,19 +166,32 @@ public class BullMQAnnotationProcessor implements BeanPostProcessor, Application
   }
 
   private Queue getOrCreateQueue(String queueName) {
+    @SuppressWarnings("unchecked")
     Map<String, IQueueBackend> backendMap =
         applicationContext.getBean("bullMQBackendMap", Map.class);
     IQueueBackend backend = backendMap != null ? backendMap.get(queueName) : null;
-
-    if (backend == null) {
-      // Fallback to default backend
-      backend = applicationContext.getBean(IQueueBackend.class);
+    if (backend != null) {
+      return new Queue(backend, queueName, backend.getPrefix());
     }
 
-    return new Queue(backend, queueName);
+    // Build a backend bound to the requested queue rather than reusing the default one.
+    io.github.taskforcesh.bullmq.spring.BullMQProperties properties =
+        applicationContext.getBean(io.github.taskforcesh.bullmq.spring.BullMQProperties.class);
+    ConnectionOptions connection = properties.getRedis().toConnectionOptions();
+    QueueBaseOptions queueOptions =
+        QueueBaseOptions.builder().name(queueName).prefix(properties.getPrefix()).connection(connection).build();
+    IQueueBackend created =
+        BackendBuilder.create(connection, queueOptions)
+            .buildAndWaitReady(java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1));
+    return new Queue(created, queueName, properties.getPrefix());
   }
 
   /** Stops all workers and queue events on shutdown. */
+  @Override
+  public void destroy() {
+    stopAll();
+  }
+
   public void stopAll() {
     for (Worker worker : workers) {
       if (worker.isRunning()) {
