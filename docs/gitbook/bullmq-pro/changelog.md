@@ -1,3 +1,52 @@
+## [7.51.4](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.3...v7.51.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **batches:** do not block other groups while a group waits for minSize with groupAffinity ([#596](https://github.com/taskforcesh/bullmq-pro/issues/596)) ([dd53e52](https://github.com/taskforcesh/bullmq-pro/commit/dd53e52d46f94ca38daa257a66bad6204590aa13))
+
+## [7.51.3](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.2...v7.51.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **groups:** count the jobs of all groups in getGroupsJobsCount ([#599](https://github.com/taskforcesh/bullmq-pro/issues/599)) ([8ac9eaf](https://github.com/taskforcesh/bullmq-pro/commit/8ac9eaf039ca827cc833cf78c4e48ae50352fb7a))
+
+## [7.51.2](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.1...v7.51.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **groups:** keep the round-robin position of a waiting group when jobs are added ([#590](https://github.com/taskforcesh/bullmq-pro/issues/590)) ([f87ac8c](https://github.com/taskforcesh/bullmq-pro/commit/f87ac8c01935b7c97388169f8988330a77187711))
+
+## [7.51.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.0...v7.51.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **deps:** update cross-spawn to 7.1.2 and minimatch to 11.0.10 ([#591](https://github.com/taskforcesh/bullmq-pro/issues/591)) ([00bd691](https://github.com/taskforcesh/bullmq-pro/commit/00bd6912a6066864e1f76e30b1f80f69b75551a2))
+
+# [7.51.0](https://github.com/taskforcesh/bullmq-pro/compare/v7.50.3...v7.51.0) (2026-12-03)
+
+
+### Features
+
+* **worker:** add ConcurrencyPool to share a concurrency limit across workers ([#581](https://github.com/taskforcesh/bullmq-pro/issues/581)) ([831339b](https://github.com/taskforcesh/bullmq-pro/commit/831339b599953961f36ee020b4373987b3f2ab72))
+
+## [7.50.3](https://github.com/taskforcesh/bullmq-pro/compare/v7.50.2...v7.50.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **deps:** resolve OSV vulnerabilities in cross-spawn, glob, minimatch and tar ([#582](https://github.com/taskforcesh/bullmq-pro/issues/582)) ([b671ed0](https://github.com/taskforcesh/bullmq-pro/commit/b671ed0f839c6d6bdf51ec8ba483f20876f6eb03))
+
+## [7.50.2](https://github.com/taskforcesh/bullmq-pro/compare/v7.50.1...v7.50.2) (2026-11-21)
+
+
+### Bug Fixes
+
+* **deps:** upgrade bullmq to v5.81.6 ([#573](https://github.com/taskforcesh/bullmq-pro/issues/573)) ([19666fd](https://github.com/taskforcesh/bullmq-pro/commit/19666fd3186f6a17fc5803052de6641c23d89254))
+
 ## [7.50.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.50.0...v7.50.1) (2026-11-12)
 
 
