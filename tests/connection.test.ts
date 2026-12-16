@@ -537,6 +537,29 @@ describe('RedisConnection', () => {
       },
     );
 
+    it('connects from status close when the client was manually closed', async () => {
+      // ioredis Cluster is left in 'close' with manuallyClosing=true when a
+      // disconnect() aborts an in-flight connect(); it never emits 'ready' or
+      // 'end' from there, so reconnect() must call connect() itself.
+      const client = createClient('close');
+      client.manuallyClosing = true;
+      const connection = createConnection(client);
+
+      await Promise.race([
+        connection.reconnect(),
+        new Promise<void>((_, reject) =>
+          setTimeout(
+            () =>
+              reject(new Error('reconnect() hung on a manually closed client')),
+            500,
+          ),
+        ),
+      ]);
+
+      expect(client.connect.calledOnce).toBe(true);
+      expect(client.status).toBe('ready');
+    });
+
     it('waits for a concurrent reconnect started from the end event', async () => {
       const client = createClient('closing');
       let resolveConnect!: () => void;
