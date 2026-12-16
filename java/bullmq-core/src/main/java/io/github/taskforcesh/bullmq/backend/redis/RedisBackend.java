@@ -6,6 +6,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.stream.Collectors;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import io.github.taskforcesh.bullmq.backend.*;
 import io.github.taskforcesh.bullmq.model.*;
 import io.github.taskforcesh.bullmq.opts.*;
@@ -191,7 +193,8 @@ public final class RedisBackend implements IQueueBackend {
           // ARGV[3]: msgpacked options (JobOpts)
           argsList.add(serializeOpts(options));
 
-          var keysList = keyList.stream().map(k -> k.getBytes()).toList();
+
+          var keysList = keyList.stream().map(key -> key.getBytes()).toList();
           var result = executor.evalShaRaw(scriptName, keysList, argsList);
           if (result instanceof Number n && n.longValue() < 0) {
             throw new IllegalStateException(
@@ -218,7 +221,7 @@ public final class RedisBackend implements IQueueBackend {
   public CompletionStage<JobData> getJob(String jobId) {
     return CompletableFuture.supplyAsync(
         () -> {
-          var result = connection.sync().hgetall(keys.getJobKey(jobId).getBytes());
+          var result = connection.hashes().hgetall(keys.getJobKey(jobId).getBytes());
           return parseJobDataFromMap(jobId, result);
         });
   }
@@ -240,7 +243,7 @@ public final class RedisBackend implements IQueueBackend {
         () -> {
           var result = new ArrayList<JobData>(jobIds.size());
           for (var jobId : jobIds) {
-            var job = parseJobDataFromMap(jobId, connection.sync().hgetall(keys.getJobKey(jobId).getBytes()));
+            var job = parseJobDataFromMap(jobId, connection.hashes().hgetall(keys.getJobKey(jobId).getBytes()));
             if (job != null) {
               result.add(job);
             }
@@ -271,10 +274,10 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("updateData");
-          var keysList = List.of(keys.getJobDataKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), data.getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          var result = executor.evalShaInteger(script.name,
+              List.of(keys.getJobKey(jobId).getBytes()),
+              List.of(data.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+          return result == 0L;
         });
   }
 
@@ -284,10 +287,10 @@ public final class RedisBackend implements IQueueBackend {
         () -> {
           var script = registry.require("updateProgress");
           var progressStr = progress instanceof String s ? s : jsonSerializer.serialize(progress);
-          var keysList = List.of(keys.getJobProgressKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), progressStr.getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          var result = executor.evalShaInteger(script.name,
+              List.of(keys.getJobKey(jobId).getBytes(), keys.getEventsKey().getBytes(), keys.getMetaKey().getBytes()),
+              List.of(jobId.getBytes(), progressStr.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+          return result == 0L;
         });
   }
 
@@ -296,11 +299,23 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("changePriority");
-          var keysList =
-              List.of(keys.getWaitKey().getBytes(), keys.getPriorityCounterKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), String.valueOf(priority).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          // KEYS: wait, paused, meta, prioritized, active, pc, marker
+          var keysList = List.of(
+              keys.getWaitKey().getBytes(),
+              keys.getPausedKey().getBytes(),
+              keys.getMetaKey().getBytes(),
+              keys.getPrioritizedKey().getBytes(),
+              keys.getActiveKey().getBytes(),
+              keys.getPriorityCounterKey().getBytes(),
+              keys.getMarkerKey().getBytes());
+          // ARGV: priority, prefix(base), jobId, lifo
+          var argsList = List.of(
+              String.valueOf(priority).getBytes(),
+              keys.getBaseKey().getBytes(),
+              jobId.getBytes(),
+              "0".getBytes());
+          var result = executor.evalShaInteger(script.name, keysList, argsList);
+          return result == 0L;
         });
   }
 
@@ -309,16 +324,21 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("promote");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getPriorityCounterKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList = List.of(jobId.getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          // KEYS: delayed, wait, paused, meta, prioritized, active, pc, event stream, marker
+          var keysList = List.of(
+              keys.getDelayedKey().getBytes(),
+              keys.getWaitKey().getBytes(),
+              keys.getPausedKey().getBytes(),
+              keys.getMetaKey().getBytes(),
+              keys.getPrioritizedKey().getBytes(),
+              keys.getActiveKey().getBytes(),
+              keys.getPriorityCounterKey().getBytes(),
+              keys.getEventsKey().getBytes(),
+              keys.getMarkerKey().getBytes());
+          // ARGV: prefix(base), jobId
+          var argsList = List.of(keys.getBaseKey().getBytes(), jobId.getBytes());
+          var result = executor.evalShaInteger(script.name, keysList, argsList);
+          return result == 0L;
         });
   }
 
@@ -327,21 +347,54 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("retryJob");
-          var keysList =
+          // KEYS: active, wait, paused, job, meta, events, delayed, prioritized, pc, marker, stalled
+          var keysList = List.of(
+              keys.getActiveKey().getBytes(),
+              keys.getWaitKey().getBytes(),
+              keys.getPausedKey().getBytes(),
+              keys.getJobKey(jobId).getBytes(),
+              keys.getMetaKey().getBytes(),
+              keys.getEventsKey().getBytes(),
+              keys.getDelayedKey().getBytes(),
+              keys.getPrioritizedKey().getBytes(),
+              keys.getPriorityCounterKey().getBytes(),
+              keys.getMarkerKey().getBytes(),
+              keys.getStalledKey().getBytes());
+          // ARGV: key prefix, timestamp, pushCmd, jobId, token, optional fields
+          var argsList = List.of(
+              keys.getBaseKey().getBytes(),
+              String.valueOf(System.currentTimeMillis()).getBytes(),
+              "RPUSH".getBytes(),
+              jobId.getBytes(),
+              "0".getBytes());
+          var result = executor.evalShaInteger(script.name, keysList, argsList);
+          return result == 0L;
+        });
+  }
+
+  @Override
+  public CompletionStage<Long> moveJobFromActiveToWait(String jobId, String token) {
+    return CompletableFuture.supplyAsync(
+        () -> {
+          var script = registry.require("moveJobFromActiveToWait");
+          var keyList =
               List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getFailedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList =
-              List.of(jobId.getBytes(), queueName.getBytes(), String.valueOf(maxJobs).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+                  keys.getActiveKey(),
+                  keys.getWaitKey(),
+                  keys.getStalledKey(),
+                  keys.getPausedKey(),
+                  keys.getMetaKey(),
+                  keys.getLimiterKey(),
+                  keys.getPrioritizedKey(),
+                  keys.getMarkerKey(),
+                  keys.getEventsKey());
+          var args =
+              List.of(
+                  bytes(jobId),
+                  bytes(token != null ? token : "0"),
+                  bytes(keys.getJobKey(jobId)));
+          return executor.evalShaInteger(
+              script.name, keyList.stream().map(key -> bytes(key)).toList(), args);
         });
   }
 
@@ -350,47 +403,76 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("moveToFinished");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getCompletedKey().getBytes(),
-                  keys.getFailedKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes(),
-                  keys.getRepeatKey().getBytes());
+          String target = options.completed() ? "completed" : "failed";
+          long timestamp = System.currentTimeMillis();
 
-          var argsList = new ArrayList<byte[]>();
-          argsList.add(options.jobId().getBytes());
-          argsList.add(options.completed() ? "1".getBytes() : "0".getBytes());
-          argsList.add(
-              options.returnValue() != null ? options.returnValue().getBytes() : "".getBytes());
-          argsList.add(
-              options.failedReason() != null ? options.failedReason().getBytes() : "".getBytes());
-          argsList.add(
-              options.stackTrace() != null ? options.stackTrace().getBytes() : "".getBytes());
-          argsList.add(options.removeOnComplete() ? "1".getBytes() : "0".getBytes());
-          argsList.add(options.removeOnFail() ? "1".getBytes() : "0".getBytes());
-          argsList.add(options.keepLogs() ? "1".getBytes() : "0".getBytes());
-          argsList.add(options.parentId() != null ? options.parentId().getBytes() : "".getBytes());
-          argsList.add(
-              options.parentQueue() != null ? options.parentQueue().getBytes() : "".getBytes());
-          argsList.add(options.ignoreDependencyOnFailure() ? "1".getBytes() : "0".getBytes());
-          argsList.add(options.removeDependencyOnFailure() ? "1".getBytes() : "0".getBytes());
-          argsList.add(options.failParentOnFailure() ? "1".getBytes() : "0".getBytes());
-          argsList.add(options.continueParentOnFailure() ? "1".getBytes() : "0".getBytes());
+          // KEYS: wait, active, prioritized, events, stalled, limiter, delayed, paused, meta, pc,
+          // target, job, metrics, marker
+          var keyList =
+              List.of(
+                  keys.getWaitKey(),
+                  keys.getActiveKey(),
+                  keys.getPrioritizedKey(),
+                  keys.getEventsKey(),
+                  keys.getStalledKey(),
+                  keys.getLimiterKey(),
+                  keys.getDelayedKey(),
+                  keys.getPausedKey(),
+                  keys.getMetaKey(),
+                  keys.getPriorityCounterKey(),
+                  keys.getStateKey(target),
+                  keys.getJobKey(options.jobId()),
+                  keys.getMetricsKey(target),
+                  keys.getMarkerKey());
+
+          Map<String, Object> packed = new LinkedHashMap<>();
+          packed.put("token", options.token() != null ? options.token() : "0");
+          packed.put("name", options.name() != null ? options.name() : "bull");
+          packed.put(
+              "keepJobs",
+              keepJobs(options.completed() ? options.removeOnComplete() : options.removeOnFail()));
+          putIfNotNull(packed, "limiter", options.limiter());
+          packed.put("lockDuration", options.lockDuration() > 0 ? options.lockDuration() : 30000L);
+          packed.put("attempts", options.attempts());
+          packed.put("attemptsMade", options.attemptsMade());
+          packed.put("maxMetricsSize", "");
+          packed.put("fpof", options.failParentOnFailure());
+          packed.put("cpof", options.continueParentOnFailure());
+          packed.put("idof", options.ignoreDependencyOnFailure());
+          packed.put("rdof", options.removeDependencyOnFailure());
+
+          String propVal = options.completed() ? "returnvalue" : "failedReason";
+          String value =
+              options.completed()
+                  ? nullToEmpty(options.returnValue())
+                  : nullToEmpty(options.failedReason());
+
+          // ARGV: jobId, timestamp, msgProperty, value, target, fetchNext, prefix, opts, fields?
+          var args = new ArrayList<byte[]>();
+          args.add(bytes(options.jobId()));
+          args.add(bytes(String.valueOf(timestamp)));
+          args.add(bytes(propVal));
+          args.add(bytes(value));
+          args.add(bytes(target));
+          args.add(bytes(options.fetchNext() ? "1" : ""));
+          args.add(bytes(keys.getBaseKey()));
+          args.add(msgPackSerializer.serialize(packed));
+
+          Map<String, Object> fields = new LinkedHashMap<>();
+          if (!options.completed()) {
+            fields.put("failedReason", nullToEmpty(options.failedReason()));
+          }
+          if (options.fieldsToUpdate() != null) {
+            fields.putAll(options.fieldsToUpdate());
+          }
+          if (!fields.isEmpty()) {
+            args.add(msgPackSerializer.serialize(fields));
+          }
 
           var result =
-              executor.evalShaStringList(
-                  script.name,
-                  keysList.stream().map(String::valueOf).toList(),
-                  argsList.stream().map(bytes -> new String(bytes)).toList());
-          return parseMoveToFinishedResult(result);
+              executor.evalShaRawFull(
+                  script.name, keyList.stream().map(key -> bytes(key)).toList(), args);
+          return parseMoveToFinishedResult(result, timestamp);
         });
   }
 
@@ -399,45 +481,19 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("removeJob");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getCompletedKey().getBytes(),
-                  keys.getFailedKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList =
-              List.of(jobId.getBytes(), removeChildren ? "1".getBytes() : "0".getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          // KEYS: jobKey, repeat
+          var keysList = List.of(keys.getJobKey(jobId).getBytes(), keys.getRepeatKey().getBytes());
+          // ARGV: jobId, removeChildren, prefix(base)
+          var argsList = List.of(jobId.getBytes(), removeChildren ? "1".getBytes() : "0".getBytes(), keys.getBaseKey().getBytes());
+          var result = executor.evalShaInteger(script.name, keysList, argsList);
+          return result == 1L;
         });
   }
 
   @Override
   public CompletionStage<Long> removeJobs(RemoveJobsOptions options) {
-    return CompletableFuture.supplyAsync(
-        () -> {
-          var script = registry.require("cleanJobsInSet");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getCompletedKey().getBytes(),
-                  keys.getFailedKey().getBytes());
-          var argsList =
-              List.of(
-                  options.queueName().getBytes(),
-                  String.valueOf(options.count()).getBytes(),
-                  options.state().getBytes(),
-                  String.valueOf(options.timestamp()).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result);
-        });
+    long grace = options.timestamp() > 0 ? options.timestamp() : 0L;
+    return cleanJobs(new CleanJobsOptions(options.queueName(), (int) Math.min(Integer.MAX_VALUE, grace), options.count(), options.state(), 0L));
   }
 
   @Override
@@ -445,15 +501,13 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("cleanJobsInSet");
-          var keysList = List.of(keys.getCompletedKey().getBytes(), keys.getFailedKey().getBytes());
-          var argsList =
-              List.of(
-                  options.queueName().getBytes(),
-                  String.valueOf(options.graceTime()).getBytes(),
-                  String.valueOf(options.limit()).getBytes(),
-                  options.state().getBytes(),
-                  String.valueOf(options.timestamp()).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
+          String state = options.state() == null ? "completed" : options.state();
+          String setKey = keys.getStateKey(state);
+          var keysList = List.of(setKey.getBytes(), keys.getEventsKey().getBytes(), keys.getRepeatKey().getBytes());
+          long timestamp = System.currentTimeMillis() - Math.max(0, options.graceTime());
+          var argsList = List.of(keys.getBaseKey().getBytes(), String.valueOf(timestamp).getBytes(), String.valueOf(options.limit()).getBytes(), state.getBytes());
+          var result = executor.evalShaRawFull(script.name, keysList, argsList);
+          if (result instanceof List<?> l && !l.isEmpty()) return toLongSafe(l.get(0));
           return toLongSafe(result);
         });
   }
@@ -463,23 +517,11 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("drain");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getCompletedKey().getBytes(),
-                  keys.getFailedKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList =
-              List.of(options.queueName().getBytes(), String.valueOf(options.count()).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result);
+          // KEYS: wait, paused, delayed, prioritized, jobschedulers
+          var keysList = List.of(keys.getWaitKey().getBytes(), keys.getPausedKey().getBytes(), keys.getDelayedKey().getBytes(), keys.getPrioritizedKey().getBytes(), keys.getRepeatKey().getBytes());
+          var argsList = List.of(keys.getBaseKey().getBytes(), "1".getBytes());
+          executor.evalShaRaw(script.name, keysList, argsList);
+          return 0L;
         });
   }
 
@@ -488,10 +530,20 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("pause");
-          var keysList = List.of(keys.getPausedKey().getBytes(), keys.getEventsKey().getBytes());
-          var argsList = List.of(paused ? "1".getBytes() : "0".getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          var src = paused ? keys.getWaitKey() : keys.getPausedKey();
+          var dst = paused ? keys.getPausedKey() : keys.getWaitKey();
+          var keysList =
+              List.of(
+                  src,
+                  dst,
+                  keys.getMetaKey(),
+                  keys.getPrioritizedKey(),
+                  keys.getEventsKey(),
+                  keys.getDelayedKey(),
+                  keys.getMarkerKey());
+          var argsList = List.of(paused ? "paused" : "resumed");
+          var result = executor.evalShaRawFullString(script.name, keysList, argsList);
+          return toLongSafe(result) == 0L;
         });
   }
 
@@ -499,8 +551,8 @@ public final class RedisBackend implements IQueueBackend {
   public CompletionStage<Boolean> isPaused() {
     return CompletableFuture.supplyAsync(
         () -> {
-          var result = connection.sync().exists(keys.getPausedKey().getBytes());
-          return result > 0;
+          var result = connection.hashes().hexists(keys.getMetaKey().getBytes(), "paused".getBytes());
+          return Boolean.TRUE.equals(result);
         });
   }
 
@@ -529,12 +581,12 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("getCountsPerPriority");
-          var keysList = List.of(keys.getWaitKey().getBytes());
-          var argsList = List.of(String.valueOf(priority).getBytes());
-          var result =
-              executor.evalShaLongList(
-                  script.name, List.of(keys.getWaitKey()), List.of(String.valueOf(priority)));
-          return new JobCounts(result.size() > 0 ? result.get(0) : 0, 0, 0, 0, 0, 0);
+          // KEYS: wait, prioritized
+          var result = executor.evalShaRawFull(script.name,
+              List.of(keys.getWaitKey().getBytes(), keys.getPrioritizedKey().getBytes()),
+              List.of(String.valueOf(priority).getBytes()));
+          var values = toLongList(result);
+          return new JobCounts(valueAt(values, 0), 0, 0, 0, 0, 0);
         });
   }
 
@@ -543,16 +595,12 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("getDependencyCounts");
-          var keysList =
-              List.of(keys.getDependenciesKey().getBytes(), keys.getDependentsKey().getBytes());
-          var argsList = List.of(jobId.getBytes());
-          var result =
-              executor.evalShaLongList(
-                  script.name,
-                  List.of(keys.getDependenciesKey(), keys.getDependentsKey()),
-                  List.of(jobId));
-          return new DependencyCounts(
-              result.size() > 0 ? result.get(0) : 0, result.size() > 1 ? result.get(1) : 0);
+          // KEYS: dependencies, processed; ARGV: jobId
+          var result = executor.evalShaRawFull(script.name,
+              List.of(keys.getDependenciesKey(jobId).getBytes(), (keys.getJobKey(jobId) + ":processed").getBytes()),
+              List.of(jobId.getBytes()));
+          var values = toLongList(result);
+          return new DependencyCounts(valueAt(values, 0), valueAt(values, 1));
         });
   }
 
@@ -665,24 +713,54 @@ public final class RedisBackend implements IQueueBackend {
   // =========================================================================
 
   @Override
-  public CompletionStage<Boolean> moveToDelayed(String jobId, long timestamp, String targetQueue) {
+  public CompletionStage<MoveToFinishedResult> moveToDelayed(MoveToDelayedOptions options) {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("moveToDelayed");
-          var keysList =
+          long timestamp = System.currentTimeMillis();
+
+          // KEYS: marker, active, prioritized, delayed, job, events, meta, stalled, wait, limiter, pc
+          var keyList =
               List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList =
-              List.of(
-                  jobId.getBytes(),
-                  String.valueOf(timestamp).getBytes(),
-                  targetQueue != null ? targetQueue.getBytes() : "".getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+                  keys.getMarkerKey(),
+                  keys.getActiveKey(),
+                  keys.getPrioritizedKey(),
+                  keys.getDelayedKey(),
+                  keys.getJobKey(options.jobId()),
+                  keys.getEventsKey(),
+                  keys.getMetaKey(),
+                  keys.getStalledKey(),
+                  keys.getWaitKey(),
+                  keys.getLimiterKey(),
+                  keys.getPriorityCounterKey());
+
+          // ARGV: prefix, timestamp, jobId, token, delay, skipAttempt, fields, fetchNext, opts?
+          var args = new ArrayList<byte[]>();
+          args.add(bytes(keys.getBaseKey()));
+          args.add(bytes(String.valueOf(timestamp)));
+          args.add(bytes(options.jobId()));
+          args.add(bytes(options.token() != null ? options.token() : "0"));
+          args.add(bytes(String.valueOf(Math.max(0, options.delay()))));
+          args.add(bytes(options.skipAttempt() ? "1" : "0"));
+          Map<String, Object> fields = new LinkedHashMap<>();
+          if (options.fieldsToUpdate() != null) {
+            fields.putAll(options.fieldsToUpdate());
+          }
+          args.add(msgPackSerializer.serialize(fields));
+          args.add(bytes(options.fetchNext() ? "1" : "0"));
+          if (options.fetchNext()) {
+            Map<String, Object> nextOpts = new LinkedHashMap<>();
+            nextOpts.put("token", options.token() != null ? options.token() : "0");
+            nextOpts.put(
+                "lockDuration", options.lockDuration() > 0 ? options.lockDuration() : 30000L);
+            putIfNotNull(nextOpts, "limiter", options.limiter());
+            nextOpts.put("name", options.name() != null ? options.name() : "bull");
+            args.add(msgPackSerializer.serialize(nextOpts));
+          }
+
+          var result =
+              executor.evalShaRawFull(script.name, keyList.stream().map(key -> bytes(key)).toList(), args);
+          return parseMoveToFinishedResult(result, timestamp);
         });
   }
 
@@ -691,14 +769,20 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("changeDelay");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), String.valueOf(delay).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          // KEYS: delayed, meta, marker, events
+          var keysList = List.of(
+              keys.getDelayedKey().getBytes(),
+              keys.getMetaKey().getBytes(),
+              keys.getMarkerKey().getBytes(),
+              keys.getEventsKey().getBytes());
+          // ARGV: delay, timestamp, jobId, jobKey
+          var argsList = List.of(
+              String.valueOf(delay).getBytes(),
+              String.valueOf(System.currentTimeMillis()).getBytes(),
+              jobId.getBytes(),
+              keys.getJobKey(jobId).getBytes());
+          var result = executor.evalShaInteger(script.name, keysList, argsList);
+          return result == 0L;
         });
   }
 
@@ -707,38 +791,40 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("moveToActive");
-          var keysList =
+          // KEYS: wait, active, prioritized, events, stalled, limiter, delayed, paused, meta, pc, marker
+          var keyList =
               List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes(),
-                  keys.getRateLimiterKey().getBytes(),
-                  keys.getRateLimiterMaxKey().getBytes());
+                  keys.getWaitKey(),
+                  keys.getActiveKey(),
+                  keys.getPrioritizedKey(),
+                  keys.getEventsKey(),
+                  keys.getStalledKey(),
+                  keys.getLimiterKey(),
+                  keys.getDelayedKey(),
+                  keys.getPausedKey(),
+                  keys.getMetaKey(),
+                  keys.getPriorityCounterKey(),
+                  keys.getMarkerKey());
+
+          Map<String, Object> packed = new java.util.HashMap<>();
+          packed.put("token", options.token() != null ? options.token() : "0");
+          packed.put("lockDuration", options.lockDuration());
+          if (options.rateLimitMaxJobs() > 0 || options.rateLimitWindow() > 0) {
+            Map<String, Object> limiter = new java.util.HashMap<>();
+            limiter.put("max", options.rateLimitMaxJobs());
+            limiter.put("duration", options.rateLimitWindow());
+            packed.put("limiter", limiter);
+          }
+          packed.put("name", options.queueQualifiedName());
 
           var argsList =
               List.of(
-                  options.queueName().getBytes(),
-                  options.queueQualifiedName().getBytes(),
-                  String.valueOf(options.timestamp()).getBytes(),
-                  String.valueOf(options.maxJobs()).getBytes(),
-                  String.valueOf(options.lockDuration()).getBytes(),
-                  options.token().getBytes(),
-                  options.limiterKey() != null ? options.limiterKey().getBytes() : "".getBytes(),
-                  String.valueOf(options.rateLimitMaxJobs()).getBytes(),
-                  String.valueOf(options.rateLimitWindow()).getBytes());
+                  keys.getBaseKey().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                  String.valueOf(options.timestamp()).getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                  msgPackSerializer.serialize(packed));
 
-          var result =
-              executor.evalShaStringList(
-                  script.name,
-                  keysList.stream().map(String::valueOf).toList(),
-                  argsList.stream().map(bytes -> new String(bytes)).toList());
-          return parseNextJobData(result);
+          var result = executor.evalShaRawFull(script.name, keyList.stream().map(k -> k.getBytes()).toList(), argsList);
+          return parseMoveToActiveResult(result);
         });
   }
 
@@ -751,8 +837,9 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("addLog");
-          var keysList = List.of(keys.getJobLogsKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), log.getBytes());
+          // KEYS: jobKey, logsKey; ARGV: id, log, keepLogs
+          var keysList = List.of(keys.getJobKey(jobId).getBytes(), keys.getJobLogsKey(jobId).getBytes());
+          var argsList = List.of(jobId.getBytes(), log.getBytes(), "".getBytes());
           executor.evalShaRaw(script.name, keysList, argsList);
           return null;
         });
@@ -762,19 +849,10 @@ public final class RedisBackend implements IQueueBackend {
   public CompletionStage<List<String>> getLogs(String jobId, int start, int end) {
     return CompletableFuture.supplyAsync(
         () -> {
-          var script = registry.require("getRanges");
-          var keysList = List.of(keys.getJobLogsKey().getBytes());
-          var argsList =
-              List.of(
-                  jobId.getBytes(),
-                  String.valueOf(start).getBytes(),
-                  String.valueOf(end).getBytes());
-          var result =
-              executor.evalShaStringList(
-                  script.name,
-                  List.of(keys.getJobLogsKey()),
-                  List.of(jobId, String.valueOf(start), String.valueOf(end)));
-          return result;
+          // Use LRANGE directly on logs list for simplicity/correctness
+          var list = connection.lists().lrange(keys.getJobLogsKey(jobId).getBytes(), start, end);
+          if (list == null) return List.<String>of();
+          return list.stream().map(b -> new String(b, java.nio.charset.StandardCharsets.UTF_8)).toList();
         });
   }
 
@@ -782,12 +860,8 @@ public final class RedisBackend implements IQueueBackend {
   public CompletionStage<Long> keepLogs(String jobId, int count) {
     return CompletableFuture.supplyAsync(
         () -> {
-          var script = registry.require("getRanges");
-          var keysList = List.of(keys.getJobLogsKey().getBytes());
-          var argsList =
-              List.of(jobId.getBytes(), "0".getBytes(), String.valueOf(-count - 1).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result);
+          connection.lists().ltrim(keys.getJobLogsKey(jobId).getBytes(), -count, -1);
+          return (long) count;
         });
   }
 
@@ -864,27 +938,40 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("addJobScheduler");
-          var keysList =
-              List.of(
-                  keys.getRepeatKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList =
-              List.of(
-                  options.schedulerId().getBytes(),
-                  options.name().getBytes(),
-                  options.data().getBytes(),
-                  options.opts().getBytes(),
-                  options.repeat().getBytes(),
-                  String.valueOf(options.nextMillis()).getBytes(),
-                  String.valueOf(options.prevMillis()).getBytes(),
-                  String.valueOf(options.tzOffset()).getBytes());
-          var result =
-              executor.evalShaStringList(
-                  script.name,
-                  List.of(keys.getRepeatKey(), keys.getJobDataKey(), keys.getEventsKey()),
-                  argsList.stream().map(bytes -> new String(bytes)).toList());
-          return parseSchedulerResult(result);
+          // KEYS: repeat, delayed, wait, paused, meta, prioritized, marker, id, events, pc, active
+          var keyList = List.of(keys.getRepeatKey(), keys.getDelayedKey(), keys.getWaitKey(), keys.getPausedKey(), keys.getMetaKey(), keys.getPrioritizedKey(), keys.getMarkerKey(), keys.getIdKey(), keys.getEventsKey(), keys.getPriorityCounterKey(), keys.getActiveKey());
+          // ARGV: nextMillis, msgpacked scheduler opts, schedulerId, templateDataJson, msgpacked template opts, msgpacked delayed opts, timestamp, prefix, producerKey
+          Map<String,Object> schedulerOpts = new java.util.HashMap<>();
+          // options.repeat() is JSON string; pass basic fields
+          schedulerOpts.put("pattern", null);
+          schedulerOpts.put("every", null);
+          // try to parse simple repeat json for 'every'/'pattern'
+          String repeat = options.repeat();
+          if (repeat != null) {
+            try {
+              var mEvery = java.util.regex.Pattern.compile("\"every\"\\s*:\\s*(\\d+)").matcher(repeat);
+              if (mEvery.find()) schedulerOpts.put("every", Long.parseLong(mEvery.group(1)));
+            } catch (Exception ignored) {}
+            try {
+              var mPattern = java.util.regex.Pattern.compile("\"pattern\"\\s*:\\s*\"([^\"]+)\"").matcher(repeat);
+              if (mPattern.find()) schedulerOpts.put("pattern", mPattern.group(1));
+            } catch (Exception ignored) {}
+          }
+          Map<String,Object> templateOpts = new java.util.HashMap<>();
+          Map<String,Object> delayedOpts = new java.util.HashMap<>();
+          var args = new ArrayList<byte[]>();
+          args.add(String.valueOf(options.nextMillis()).getBytes());
+          args.add(msgPackSerializer.serialize(schedulerOpts));
+          args.add((options.schedulerId() == null ? "" : options.schedulerId()).getBytes());
+          args.add((options.data() == null ? "{}" : options.data()).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+          args.add(msgPackSerializer.serialize(templateOpts));
+          args.add(msgPackSerializer.serialize(delayedOpts));
+          args.add(String.valueOf(System.currentTimeMillis()).getBytes());
+          args.add(keys.getBaseKey().getBytes());
+          args.add("".getBytes());
+          var result = executor.evalShaRawFull(script.name, keyList.stream().map(String::getBytes).toList(), args);
+          String jobId = toStringSafe(result);
+          return new SchedulerResult(jobId, options.nextMillis());
         });
   }
 
@@ -893,14 +980,11 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("removeJobScheduler");
-          var keysList =
-              List.of(
-                  keys.getRepeatKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList = List.of(schedulerId.getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          // KEYS: repeat, delayed, events
+          var keysList = List.of(keys.getRepeatKey().getBytes(), keys.getDelayedKey().getBytes(), keys.getEventsKey().getBytes());
+          var argsList = List.of(schedulerId.getBytes(), keys.getBaseKey().getBytes());
+          var result = executor.evalShaInteger(script.name, keysList, argsList);
+          return result == 0L;
         });
   }
 
@@ -909,12 +993,16 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("getJobScheduler");
-          var keysList = List.of(keys.getRepeatKey().getBytes());
-          var argsList = List.of(schedulerId.getBytes());
-          var result =
-              executor.evalShaStringList(
-                  script.name, List.of(keys.getRepeatKey()), List.of(schedulerId));
-          return parseSchedulerData(result);
+          var result = executor.evalShaRawFullString(script.name, List.of(keys.getRepeatKey()), List.of(schedulerId));
+          if (!(result instanceof List<?> l) || l.size() < 2) return null;
+          Object fieldsObj = l.get(0);
+          long next = toLongSafe(l.get(1));
+          if (fieldsObj == null) return null;
+          List<String> fields = new ArrayList<>();
+          if (fieldsObj instanceof List<?> fl) {
+            for (Object o : fl) fields.add(toStringSafe(o));
+          }
+          return new SchedulerData(fields, next);
         });
   }
 
@@ -922,29 +1010,21 @@ public final class RedisBackend implements IQueueBackend {
   public CompletionStage<List<SchedulerData>> getJobSchedulers(int start, int end) {
     return CompletableFuture.supplyAsync(
         () -> {
-          var script = registry.require("getRanges");
-          var keysList = List.of(keys.getRepeatKey().getBytes());
-          var argsList = List.of(String.valueOf(start).getBytes(), String.valueOf(end).getBytes());
-          var result =
-              executor.evalShaStringList(
-                  script.name,
-                  List.of(keys.getRepeatKey()),
-                  List.of(String.valueOf(start), String.valueOf(end)));
-          if (result == null || result.isEmpty()) return List.of();
-          return List.of(parseSchedulerData(result));
+          // repeat set holds scheduler ids scored by next millis
+          var raw = connection.zsets().zrangeWithScores(keys.getRepeatKey().getBytes(), start, end);
+          if (raw == null || raw.isEmpty()) return List.<SchedulerData>of();
+          var out = new ArrayList<SchedulerData>();
+          for (var tv : raw) {
+            String id = new String(tv.getValue(), java.nio.charset.StandardCharsets.UTF_8);
+            out.add(new SchedulerData(List.of("name", id), (long) tv.getScore()));
+          }
+          return out;
         });
   }
 
   @Override
   public CompletionStage<Long> getSchedulersCount() {
-    return CompletableFuture.supplyAsync(
-        () -> {
-          var script = registry.require("getCounts");
-          var keysList = List.of(keys.getRepeatKey().getBytes());
-          var result =
-              executor.evalShaLongList(script.name, List.of(keys.getRepeatKey()), List.of());
-          return result.isEmpty() ? 0L : result.get(0);
-        });
+    return CompletableFuture.supplyAsync(() -> connection.zsets().zcard(keys.getRepeatKey().getBytes()));
   }
 
   // =========================================================================
@@ -956,10 +1036,9 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("getRateLimitTtl");
-          var keysList =
-              List.of(keys.getRateLimiterKey().getBytes(), keys.getRateLimiterMaxKey().getBytes());
-          var argsList =
-              List.of(String.valueOf(maxJobs).getBytes(), String.valueOf(windowMs).getBytes());
+          // KEYS: limiter, limiter max? depends; use limiter key only + limiter
+          var keysList = List.of(keys.getLimiterKey().getBytes(), keys.getLimiterKey().getBytes());
+          var argsList = List.of(String.valueOf(maxJobs).getBytes(), String.valueOf(windowMs).getBytes());
           var result = executor.evalShaRaw(script.name, keysList, argsList);
           return toLongSafe(result);
         });
@@ -1008,28 +1087,8 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("obliterate");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getCompletedKey().getBytes(),
-                  keys.getFailedKey().getBytes(),
-                  keys.getDelayedKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes(),
-                  keys.getRepeatKey().getBytes(),
-                  keys.getRateLimiterKey().getBytes(),
-                  keys.getRateLimiterMaxKey().getBytes(),
-                  keys.getMetricsKey().getBytes(),
-                  keys.getDeduplicationKey().getBytes(),
-                  keys.getLockKey().getBytes(),
-                  keys.getPriorityCounterKey().getBytes());
-          var argsList =
-              List.of(options.queueName().getBytes(), String.valueOf(options.count()).getBytes());
+          var keysList = List.of(keys.getMetaKey().getBytes(), keys.getBaseKey().getBytes());
+          var argsList = List.of(String.valueOf(options.count()).getBytes(), "".getBytes());
           var result = executor.evalShaRaw(script.name, keysList, argsList);
           return toLongSafe(result);
         });
@@ -1044,10 +1103,11 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("removeDeduplicationKey");
-          var keysList = List.of(keys.getDeduplicationKey().getBytes());
-          var argsList = List.of(key.getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          // KEYS: dedup key (actual key value passed)
+          var result = executor.evalShaInteger(script.name,
+              List.of(keys.getDeduplicationKey(key).getBytes()),
+              List.of());
+          return result == 1L;
         });
   }
 
@@ -1060,9 +1120,9 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("saveStacktrace");
-          var keysList = List.of(keys.getJobDataKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), stackTrace.getBytes());
-          executor.evalShaRaw(script.name, keysList, argsList);
+          executor.evalShaInteger(script.name,
+              List.of(keys.getJobKey(jobId).getBytes()),
+              List.of(stackTrace.getBytes(java.nio.charset.StandardCharsets.UTF_8), "".getBytes()));
           return null;
         });
   }
@@ -1105,19 +1165,15 @@ public final class RedisBackend implements IQueueBackend {
   public CompletionStage<List<MarkerResult>> getNextDelayedJobTimestamp() {
     return CompletableFuture.supplyAsync(
         () -> {
-          var script = registry.require("getRanges");
-          var keysList = List.of(keys.getDelayedKey().getBytes());
-          var argsList = List.of("0".getBytes(), "0".getBytes());
-          var result =
-              executor.evalShaStringList(
-                  script.name, List.of(keys.getDelayedKey()), List.of("0", "0"));
-          return result.stream()
-              .map(
-                  s -> {
-                    var parts = s.split(":");
-                    return new MarkerResult(parts[0], Double.parseDouble(parts[1]));
-                  })
-              .toList();
+          // Return delayed entries as (jobId, score=timestamp)
+          var raw = connection.zsets().zrangeWithScores(keys.getDelayedKey().getBytes(), 0, 0);
+          if (raw == null || raw.isEmpty()) return List.of();
+          var out = new ArrayList<MarkerResult>();
+          for (var tv : raw) {
+            String member = new String(tv.getValue(), java.nio.charset.StandardCharsets.UTF_8);
+            out.add(new MarkerResult(member, tv.getScore()));
+          }
+          return out;
         });
   }
 
@@ -1126,39 +1182,39 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("moveStalledJobsToWait");
-          var keysList =
-              List.of(
-                  keys.getWaitKey().getBytes(),
-                  keys.getActiveKey().getBytes(),
-                  keys.getJobDataKey().getBytes(),
-                  keys.getJobLogsKey().getBytes(),
-                  keys.getJobProgressKey().getBytes(),
-                  keys.getDependenciesKey().getBytes(),
-                  keys.getDependentsKey().getBytes(),
-                  keys.getEventsKey().getBytes());
-          var argsList =
-              List.of(
-                  options.queueName().getBytes(),
-                  options.queueQualifiedName().getBytes(),
-                  String.valueOf(options.maxStalledCount()).getBytes(),
-                  String.valueOf(options.stalledInterval()).getBytes(),
-                  String.valueOf(options.timestamp()).getBytes());
-          var result = executor.evalShaRaw(script.name, keysList, argsList);
+          // KEYS: stalled, wait, active, stalled-check, meta, paused, marker, events, repeat
+          var keysList = List.of(
+              keys.getStalledKey().getBytes(),
+              keys.getWaitKey().getBytes(),
+              keys.getActiveKey().getBytes(),
+              keys.getStalledCheckKey().getBytes(),
+              keys.getMetaKey().getBytes(),
+              keys.getPausedKey().getBytes(),
+              keys.getMarkerKey().getBytes(),
+              keys.getEventsKey().getBytes(),
+              keys.getRepeatKey().getBytes());
+          // ARGV: maxStalledJobCount, queueKeyPrefix, timestamp, maxCheckTime
+          var argsList = List.of(
+              String.valueOf(options.maxStalledCount()).getBytes(),
+              keys.getBaseKey().getBytes(),
+              String.valueOf(options.timestamp() > 0 ? options.timestamp() : System.currentTimeMillis()).getBytes(),
+              String.valueOf(options.stalledInterval()).getBytes());
+          var result = executor.evalShaRawFull(script.name, keysList, argsList);
+          if (result instanceof List<?> l) return (long) l.size();
           return toLongSafe(result);
         });
   }
 
   @Override
-  public CompletionStage<Boolean> extendLock(String jobId, long token, long lockDuration) {
+  public CompletionStage<Boolean> extendLock(String jobId, String token, long lockDuration) {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("extendLock");
-          var keysList = List.of(keys.getActiveKey().getBytes());
-          var argsList =
-              List.of(
-                  jobId.getBytes(),
-                  String.valueOf(token).getBytes(),
-                  String.valueOf(lockDuration).getBytes());
+          var keysList = List.of(keys.getLockKey(jobId).getBytes(), keys.getStalledKey().getBytes());
+          var argsList = List.of(
+              (token != null ? token : "0").getBytes(),
+              String.valueOf(lockDuration).getBytes(),
+              jobId.getBytes());
           var result = executor.evalShaRaw(script.name, keysList, argsList);
           return toLongSafe(result) == 1L;
         });
@@ -1169,29 +1225,35 @@ public final class RedisBackend implements IQueueBackend {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("extendLocks");
-          var keysList = List.of(keys.getActiveKey().getBytes());
-          var argsList = new ArrayList<byte[]>();
-          argsList.add(String.valueOf(options.token()).getBytes());
-          argsList.add(String.valueOf(options.lockDuration()).getBytes());
-          argsList.addAll(options.jobIds().stream().map(String::getBytes).toList());
-          var result =
-              executor.evalShaStringList(
-                  script.name,
-                  List.of(keys.getActiveKey()),
-                  argsList.stream().map(bytes -> new String(bytes)).toList());
-          return result;
+          // KEYS: stalled
+          // ARGV: prefix, msgpack(tokens), msgpack(jobIds), duration
+          List<Object> tokens =
+              options.tokens() != null
+                  ? new ArrayList<>(options.tokens())
+                  : options.jobIds().stream().map(id -> (Object) "0").collect(Collectors.toList());
+          List<Object> ids = new ArrayList<>(options.jobIds());
+          var args = new ArrayList<byte[]>();
+          args.add(keys.getBaseKey().getBytes());
+          args.add(msgPackSerializer.serialize(tokens));
+          args.add(msgPackSerializer.serialize(ids));
+          args.add(String.valueOf(options.lockDuration()).getBytes());
+          var result = executor.evalShaRawFull(script.name, List.of(keys.getStalledKey().getBytes()), args);
+          if (result instanceof List<?> l) {
+            return l.stream().map(this::toStringSafe).toList();
+          }
+          return List.<String>of();
         });
   }
 
   @Override
-  public CompletionStage<Boolean> releaseLock(String jobId, long token) {
+  public CompletionStage<Boolean> releaseLock(String jobId, String token) {
     return CompletableFuture.supplyAsync(
         () -> {
           var script = registry.require("releaseLock");
-          var keysList = List.of(keys.getActiveKey().getBytes());
-          var argsList = List.of(jobId.getBytes(), String.valueOf(token).getBytes());
+          var keysList = List.of(keys.getLockKey(jobId).getBytes());
+          var argsList = List.of((token != null ? token : "0").getBytes());
           var result = executor.evalShaRaw(script.name, keysList, argsList);
-          return toLongSafe(result) == 1L;
+          return toLongSafe(result) >= 1L;
         });
   }
 
@@ -1219,31 +1281,31 @@ public final class RedisBackend implements IQueueBackend {
   @Override
   public CompletionStage<Long> getWaitingCount() {
     return CompletableFuture.supplyAsync(
-        () -> connection.sync().zcard(keys.getWaitKey().getBytes()));
+        () -> connection.lists().llen(keys.getWaitKey().getBytes()));
   }
 
   @Override
   public CompletionStage<Long> getActiveCount() {
     return CompletableFuture.supplyAsync(
-        () -> connection.sync().zcard(keys.getActiveKey().getBytes()));
+        () -> connection.lists().llen(keys.getActiveKey().getBytes()));
   }
 
   @Override
   public CompletionStage<Long> getCompletedCount() {
     return CompletableFuture.supplyAsync(
-        () -> connection.sync().zcard(keys.getCompletedKey().getBytes()));
+        () -> connection.zsets().zcard(keys.getCompletedKey().getBytes()));
   }
 
   @Override
   public CompletionStage<Long> getFailedCount() {
     return CompletableFuture.supplyAsync(
-        () -> connection.sync().zcard(keys.getFailedKey().getBytes()));
+        () -> connection.zsets().zcard(keys.getFailedKey().getBytes()));
   }
 
   @Override
   public CompletionStage<Long> getDelayedCount() {
     return CompletableFuture.supplyAsync(
-        () -> connection.sync().zcard(keys.getDelayedKey().getBytes()));
+        () -> connection.zsets().zcard(keys.getDelayedKey().getBytes()));
   }
 
   // =========================================================================
@@ -1256,13 +1318,10 @@ public final class RedisBackend implements IQueueBackend {
         () -> {
           var id =
               connection
-                  .sync()
+                  .streams()
                   .xadd(
                       keys.getEventsKey().getBytes(),
-                      "*".getBytes(),
-                      "event".getBytes(),
-                      event.getBytes());
-          // Stream entry ID format is "timestamp-sequence", return timestamp part
+                      java.util.Collections.singletonMap("event".getBytes(), event == null ? "".getBytes() : event.getBytes()));
           if (id != null && id.contains("-")) {
             return Long.parseLong(id.split("-")[0]);
           }
@@ -1355,6 +1414,46 @@ public final class RedisBackend implements IQueueBackend {
     return String.valueOf(System.nanoTime());
   }
 
+  private static byte[] bytes(String value) {
+    return value.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+  }
+
+  private static String nullToEmpty(String value) {
+    return value != null ? value : "";
+  }
+
+  private static void putIfNotNull(Map<String, Object> map, String key, Object value) {
+    if (value != null) {
+      map.put(key, value);
+    }
+  }
+
+  /** Matches the reference GetKeepJobs helper. */
+  private static Map<String, Object> keepJobs(Object shouldRemove) {
+    Map<String, Object> result = new LinkedHashMap<>();
+    if (shouldRemove instanceof Boolean b) {
+      result.put("count", b ? 0 : -1);
+    } else if (shouldRemove instanceof Number n) {
+      result.put("count", n.longValue());
+    } else if (shouldRemove instanceof Map<?, ?> map) {
+      Object count = map.get("count");
+      result.put("count", count instanceof Number n ? n.longValue() : -1L);
+      Object age = map.get("age");
+      if (age instanceof Number n) result.put("age", n.longValue());
+      Object limit = map.get("limit");
+      if (limit instanceof Number n) result.put("limit", n.longValue());
+    } else {
+      result.put("count", -1);
+    }
+    return result;
+  }
+
+  private int parseAttemptsMade(Map<String, String> map) {
+    String value = map.get("attemptsMade");
+    if (value == null) value = map.get("atm");
+    return (int) parseLongField(value, 0L);
+  }
+
   private byte[] serializeOpts(AddJobOptions options) {
     var jobsOpts =
         JobsOptions.builder()
@@ -1425,14 +1524,17 @@ public final class RedisBackend implements IQueueBackend {
         map.get("timestamp") != null ? Long.parseLong(map.get("timestamp")) : 0,
         map.get("priority") != null ? Integer.parseInt(map.get("priority")) : 0,
         map.get("delay") != null ? Long.parseLong(map.get("delay")) : 0,
-        map.get("attemptsMade") != null ? Integer.parseInt(map.get("attemptsMade")) : 0,
-        map.get("attempts") != null ? Integer.parseInt(map.get("attempts")) : 1,
+        parseAttemptsMade(map),
+        (int) parseLongField(attemptsFromOpts(map.get("opts")), 1L),
         map.get("progress"),
         map.get("returnValue"),
         map.get("failedReason"),
         map.get("stackTrace"),
         map.get("processedOn") != null ? Long.parseLong(map.get("processedOn")) : 0,
-        map.get("finishedOn") != null ? Long.parseLong(map.get("finishedOn")) : 0);
+        map.get("finishedOn") != null ? Long.parseLong(map.get("finishedOn")) : 0,
+        map.get("rjk"),
+        map.get("defa"),
+        parseLongField(map.get("ats"), 0L) > 0 ? (int) parseLongField(map.get("ats"), 0L) : 0);
   }
 
   @SuppressWarnings("unchecked")
@@ -1508,34 +1610,87 @@ public final class RedisBackend implements IQueueBackend {
     return null; // TODO: implement
   }
 
-  private MoveToFinishedResult parseMoveToFinishedResult(List<String> result) {
-    if (result == null || result.isEmpty()) {
-      return new MoveToFinishedResult(false, 0, 0, false, false);
+  private MoveToFinishedResult parseMoveToFinishedResult(Object result, long timestamp) {
+    // Lua returns integer codes (<0 errors, 0 ok/no-next) or a next-job tuple
+    if (result instanceof Number n) {
+      long code = n.longValue();
+      if (code < 0) {
+        throw new IllegalStateException("moveToFinished/moveToDelayed failed with code " + code);
+      }
+      return new MoveToFinishedResult(code == 0, code, 0, false, false, null, timestamp);
     }
-    return new MoveToFinishedResult(
-        "1".equals(result.get(0)),
-        result.size() > 1 ? Long.parseLong(result.get(1)) : 0,
-        result.size() > 2 ? Long.parseLong(result.get(2)) : 0,
-        result.size() > 3 && "1".equals(result.get(3)),
-        result.size() > 4 && "1".equals(result.get(4)));
+    if (result instanceof List<?> list && !list.isEmpty()) {
+      var next = parseMoveToActiveResult(result);
+      boolean hasNext = next != null && next.id != null && !next.id.isEmpty();
+      return new MoveToFinishedResult(true, 0, 0, false, false, hasNext ? next : null, timestamp);
+    }
+    return new MoveToFinishedResult(false, 0, 0, false, false, null, timestamp);
   }
 
-  private NextJobData parseNextJobData(List<String> result) {
-    if (result == null || result.isEmpty()) {
-      return new NextJobData(null, null, 0, 0, null, null, null, null, 0, 0);
+  private NextJobData parseMoveToActiveResult(Object result) {
+    if (!(result instanceof List<?> list) || list.isEmpty()) return null;
+    // format: [flatJobDataArray, jobId, rateLimitDelay, delayUntil] or [0,0,expire,delay]
+    Object first = list.get(0);
+    long rateLimitDelay = list.size() > 2 ? toLongSafe(list.get(2)) : 0L;
+    long delayUntil = list.size() > 3 ? toLongSafe(list.get(3)) : 0L;
+    if (first instanceof Number n && n.longValue() == 0) {
+      return NextJobData.builder()
+          .rateLimitDelay(rateLimitDelay)
+          .delayUntil(delayUntil)
+          .build();
     }
-    return new NextJobData(
-        result.get(0), // jobId
-        result.get(1), // name
-        result.size() > 2 ? Long.parseLong(result.get(2)) : 0, // delay
-        result.size() > 3 ? Long.parseLong(result.get(3)) : 0, // timestamp
-        result.size() > 4 ? result.get(4) : null, // data
-        result.size() > 5 ? result.get(5) : null, // opts
-        result.size() > 6 ? result.get(6) : null, // returnValue
-        result.size() > 7 ? result.get(7) : null, // failedReason
-        result.size() > 8 ? Long.parseLong(result.get(8)) : 0, // processedOn
-        result.size() > 9 ? Long.parseLong(result.get(9)) : 0 // finishedOn
-        );
+    Map<String, String> fields = new HashMap<>();
+    if (first instanceof List<?> flat) {
+      for (int i = 0; i + 1 < flat.size(); i += 2) {
+        fields.put(toStringSafe(flat.get(i)), toStringSafe(flat.get(i + 1)));
+      }
+    } else if (first instanceof Map<?, ?> map) {
+      for (var e : map.entrySet()) fields.put(toStringSafe(e.getKey()), toStringSafe(e.getValue()));
+    }
+    String jobId = list.size() > 1 ? toStringSafe(list.get(1)) : fields.get("id");
+    String opts = fields.get("opts");
+    long timestamp = parseLongField(fields.get("timestamp"), 0L);
+    long processedOn = parseLongField(fields.get("processedOn"), System.currentTimeMillis());
+    int attemptsMade =
+        (int) parseLongField(fields.get("atm"), parseLongField(fields.get("attemptsMade"), 0L));
+    int attempts = (int) parseLongField(attemptsFromOpts(opts), 1L);
+    return NextJobData.builder()
+        .id(jobId)
+        .name(fields.get("name"))
+        .delay(parseLongField(fields.get("delay"), 0L))
+        .timestamp(timestamp)
+        .data(fields.get("data") != null ? fields.get("data") : "{}")
+        .opts(opts != null ? opts : "{}")
+        .returnValue(fields.get("returnvalue"))
+        .failedReason(fields.get("failedReason"))
+        .processedOn(processedOn)
+        .finishedOn(parseLongField(fields.get("finishedOn"), 0L))
+        .attemptsMade(attemptsMade)
+        .attempts(attempts)
+        .repeatJobKey(fields.get("rjk"))
+        .prevMillis(fields.get("prevMillis"))
+        .rateLimitDelay(rateLimitDelay)
+        .delayUntil(delayUntil)
+        .build();
+  }
+
+  private String attemptsFromOpts(String opts) {
+    if (opts == null || opts.isEmpty()) return "1";
+    try {
+      var tree = new ObjectMapper().readTree(opts);
+      var attempts = tree.get("attempts");
+      if (attempts != null && !attempts.isNull()) return attempts.asText();
+      var compressed = tree.get("ats");
+      if (compressed != null && !compressed.isNull()) return compressed.asText();
+    } catch (Exception ignored) {
+      // fall through to the default
+    }
+    return "1";
+  }
+
+  private long parseLongField(String v, long def) {
+    if (v == null || v.isEmpty()) return def;
+    try { return Long.parseLong(v); } catch (Exception e) { return def; }
   }
 
   private SchedulerResult parseSchedulerResult(List<String> result) {

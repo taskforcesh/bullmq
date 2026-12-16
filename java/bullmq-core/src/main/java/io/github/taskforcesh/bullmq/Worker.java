@@ -1,21 +1,22 @@
 package io.github.taskforcesh.bullmq;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import io.github.taskforcesh.bullmq.backend.*;
-import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.model.JobData;
+import io.github.taskforcesh.bullmq.model.MoveToFinishedResult;
+import io.github.taskforcesh.bullmq.model.NextJobData;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
-/**
- * Worker for processing jobs from a queue. Handles job processing with concurrency, retries,
- * backoff, lock renewal, stall detection, and rate limiting.
- */
+/** Worker for processing jobs from a queue with concurrency, retries, backoff and lock renewal. */
 public final class Worker {
 
   private final Queue queue;
@@ -26,30 +27,28 @@ public final class Worker {
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean closing = new AtomicBoolean(false);
   private final AtomicLong activeJobs = new AtomicLong(0);
+  private final ConcurrentHashMap<String, String> activeTokens = new ConcurrentHashMap<>();
+  private final Semaphore slots;
 
-  private final ScheduledExecutorService scheduler;
+  private final ExecutorService fetchExecutor;
   private final ExecutorService jobExecutor;
+  private final ScheduledExecutorService scheduler;
   private final List<CompletableFuture<Void>> runningTasks = new CopyOnWriteArrayList<>();
 
   private ScheduledFuture<?> stalledCheckFuture;
   private ScheduledFuture<?> lockRenewalFuture;
-  private ScheduledFuture<?> drainFuture;
 
-  /**
-   * Creates a new Worker.
-   *
-   * @param queue Queue to process jobs from
-   * @param processor Job processor function
-   * @param options Worker options
-   */
+  private volatile Consumer<Throwable> errorHandler = Throwable::printStackTrace;
+
   Worker(Queue queue, Function<Job, CompletionStage<String>> processor, WorkerOptions options) {
     this.queue = queue;
     this.processor = processor;
     this.options = options;
     this.backend = queue.getBackend();
 
-    // Use virtual threads if available (Java 21+), otherwise platform threads
     int concurrency = Math.max(1, options.concurrency);
+    this.slots = new Semaphore(concurrency, true);
+    this.fetchExecutor = singleThreadExecutor("bullmq-worker-fetch-" + queue.getName());
     this.jobExecutor = createExecutor(concurrency);
     this.scheduler =
         Executors.newScheduledThreadPool(
@@ -61,13 +60,22 @@ public final class Worker {
             });
   }
 
+  private static ExecutorService singleThreadExecutor(String name) {
+    return Executors.newSingleThreadExecutor(
+        r -> {
+          Thread t = new Thread(r, name);
+          t.setDaemon(true);
+          return t;
+        });
+  }
+
   private static ExecutorService createExecutor(int concurrency) {
     if (isVirtualThreadsAvailable()) {
       try {
         return (ExecutorService)
             Executors.class.getMethod("newVirtualThreadPerTaskExecutor").invoke(null);
-      } catch (Exception e) {
-        // Fall through to fixed thread pool
+      } catch (Exception ignored) {
+        // Fall through to the fixed pool.
       }
     }
     return Executors.newFixedThreadPool(
@@ -88,46 +96,32 @@ public final class Worker {
     }
   }
 
-  /**
-   * Creates a Worker with default options.
-   *
-   * @param queue Queue to process jobs from
-   * @param processor Job processor function
-   * @return Worker instance
-   */
   public static Worker create(Queue queue, Function<Job, CompletionStage<String>> processor) {
     return new Worker(queue, processor, WorkerOptions.builder().build());
   }
 
-  /**
-   * Creates a Worker with options.
-   *
-   * @param queue Queue to process jobs from
-   * @param processor Job processor function
-   * @param options Worker options
-   * @return Worker instance
-   */
   public static Worker create(
       Queue queue, Function<Job, CompletionStage<String>> processor, WorkerOptions options) {
     return new Worker(queue, processor, options);
   }
 
+  /** Sets a handler for errors raised by the processor or by the backend. */
+  public void setErrorHandler(Consumer<Throwable> handler) {
+    this.errorHandler = handler != null ? handler : Throwable::printStackTrace;
+  }
+
   /** Starts the worker. Begins processing jobs from the queue. */
   public void start() {
     if (!running.compareAndSet(false, true)) {
-      return; // Already running
+      return;
     }
     closing.set(false);
-
-    // Connect blocking connection if not already connected
     queue.connectBlocking();
 
-    // Start job processing loop
-    for (int i = 0; i < options.concurrency; i++) {
-      startProcessingLoop();
-    }
+    CompletableFuture<Void> loop =
+        CompletableFuture.runAsync(this::processingLoop, fetchExecutor);
+    runningTasks.add(loop);
 
-    // Start stalled job check
     if (!options.skipStalledCheck) {
       stalledCheckFuture =
           scheduler.scheduleAtFixedRate(
@@ -137,200 +131,294 @@ public final class Worker {
               TimeUnit.MILLISECONDS);
     }
 
-    // Start lock renewal
+    long renewalInterval = Math.max(1, options.lockRenewalInterval);
     lockRenewalFuture =
         scheduler.scheduleAtFixedRate(
-            this::renewLocks,
-            options.lockRenewalInterval,
-            options.lockRenewalInterval,
-            TimeUnit.MILLISECONDS);
+            this::renewLocks, renewalInterval, renewalInterval, TimeUnit.MILLISECONDS);
+  }
 
-    // Start drain check if draining
-    if (options.drainDelay > 0) {
-      drainFuture =
-          scheduler.scheduleAtFixedRate(
-              this::checkDrain, options.drainDelay, options.drainDelay, TimeUnit.MILLISECONDS);
+  /**
+   * Acquires a processing slot before fetching. This prevents the fetch flood the previous loop
+   * caused when several threads observed a free slot at the same time.
+   */
+  private void processingLoop() {
+    while (running.get() && !closing.get()) {
+      try {
+        if (!slots.tryAcquire(200, TimeUnit.MILLISECONDS)) {
+          continue;
+        }
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+
+      boolean transferred = false;
+      try {
+        FetchResult fetched = fetchNextJob();
+        NextJobData next = fetched.data;
+        if (next == null || next.id == null || next.id.isEmpty()) {
+          sleepQuietly(waitDelay(next));
+          continue;
+        }
+
+        String token = fetched.token;
+        Job job = new Job(
+            backend,
+            next.id,
+            queue.getName(),
+            toJobData(next),
+            options.name != null ? options.name : "bull",
+            options.lockDuration,
+            limiterMap());
+        activeJobs.incrementAndGet();
+        activeTokens.put(job.getId(), token);
+
+        CompletableFuture<Void> done = new CompletableFuture<>();
+        done.whenComplete((ignored, error) -> slots.release());
+        processJobSlot(job, token, done);
+        transferred = true;
+      } catch (Throwable t) {
+        errorHandler.accept(t);
+        sleepQuietly(200);
+      } finally {
+        if (!transferred) {
+          slots.release();
+        }
+      }
     }
   }
 
-  private void startProcessingLoop() {
-    CompletableFuture<Void> task =
-        CompletableFuture.runAsync(
-            () -> {
-              while (running.get() && !closing.get()) {
-                try {
-                  if (activeJobs.get() >= options.concurrency) {
-                    Thread.sleep(100); // Back off if at concurrency limit
-                    continue;
-                  }
+  private record FetchResult(NextJobData data, String token) {}
 
-                  processNextJob();
-                } catch (InterruptedException e) {
-                  Thread.currentThread().interrupt();
-                  break;
-                } catch (Exception e) {
-                  // Log error and continue
-                  try {
-                    Thread.sleep(1000); // Brief pause on error
-                  } catch (InterruptedException ie) {
-                    Thread.currentThread().interrupt();
-                    break;
-                  }
-                }
-              }
-            },
-            jobExecutor);
-
-    runningTasks.add(task);
-  }
-
-  private void processNextJob() {
+  private FetchResult fetchNextJob() {
     var limiter = options.limiter;
-    var tokenForActive = String.valueOf(generateToken());
-    var moveToActiveOpts =
+    String token = generateToken();
+    var optionsForFetch =
         new MoveToActiveOptions(
             queue.getName(),
             queue.getQualifiedName(),
             System.currentTimeMillis(),
-            1, // maxJobs
+            1,
             options.lockDuration,
-            tokenForActive,
+            token,
             limiter != null ? limiter.key() : "",
             limiter != null ? limiter.maxJobs() : 0,
             limiter != null ? limiter.windowMs() : 0);
-
-    backend
-        .moveToActive(moveToActiveOpts)
-        .thenAccept(
-            nextJobData -> {
-              if (nextJobData == null || nextJobData.id == null) {
-                // No job available, wait a bit
-                try {
-                  Thread.sleep(500);
-                } catch (InterruptedException ignored) {
-                }
-                return;
-              }
-
-              activeJobs.incrementAndGet();
-
-              // Create Job object with available fields from NextJobData
-              var jobData =
-                  new JobData(
-                      nextJobData.id,
-                      nextJobData.name,
-                      nextJobData.data,
-                      nextJobData.opts,
-                      nextJobData.timestamp,
-                      0, // priority - not in NextJobData
-                      nextJobData.delay,
-                      0, // attemptsMade - not in NextJobData
-                      1, // attempts - default
-                      null, // progress - not in NextJobData
-                      nextJobData.returnValue,
-                      nextJobData.failedReason,
-                      null, // stackTrace - not in NextJobData
-                      nextJobData.processedOn,
-                      nextJobData.finishedOn);
-
-              var job = new Job(backend, nextJobData.id, queue.getName(), jobData);
-              var token = generateToken(); // Generate token for this processing
-
-              // Process job with retries (default 1 attempt if not in data)
-              processJobWithRetries(job, token, 0, 1);
-            })
-        .exceptionally(
-            e -> {
-              // Error moving to active, continue loop
-              return null;
-            });
+    try {
+      return new FetchResult(backend.moveToActive(optionsForFetch).toCompletableFuture().join(), token);
+    } catch (CompletionException e) {
+      errorHandler.accept(e.getCause() != null ? e.getCause() : e);
+      return new FetchResult(null, token);
+    }
   }
 
-  private void processJobWithRetries(Job job, long token, int attemptsMade, int maxAttempts) {
-    CompletableFuture<String> processFuture = (CompletableFuture<String>) processor.apply(job);
-
-    processFuture
-        .thenAccept(
-            result -> {
-              // Job completed successfully
-              job.complete(result)
-                  .thenAccept(
-                      moveResult -> {
-                        job.releaseLock(token);
-                        activeJobs.decrementAndGet();
-                      })
-                  .exceptionally(
-                      e -> {
-                        job.releaseLock(token);
-                        activeJobs.decrementAndGet();
-                        return null;
-                      });
-            })
-        .exceptionally(
-            e -> {
-              // Job failed
-              handleJobFailure(job, token, attemptsMade, maxAttempts, e);
-              return null;
-            });
+  private long waitDelay(NextJobData next) {
+    if (next == null) {
+      return options.drainDelay > 0 ? options.drainDelay : 500;
+    }
+    long now = System.currentTimeMillis();
+    if (next.rateLimitDelay > 0) {
+      long cap = options.drainDelay > 0 ? options.drainDelay : 5000;
+      return Math.max(1, Math.min(next.rateLimitDelay, cap));
+    }
+    if (next.delayUntil > 0) {
+      return Math.max(1, Math.min(next.delayUntil - now, options.drainDelay > 0 ? options.drainDelay : 5000));
+    }
+    return options.drainDelay > 0 ? options.drainDelay : 500;
   }
 
-  private void handleJobFailure(
-      Job job, long token, int attemptsMade, int maxAttempts, Throwable error) {
-    String failedReason = error.getMessage();
+  private JobData toJobData(NextJobData next) {
+    return JobData.builder()
+        .id(next.id)
+        .name(next.name)
+        .data(next.data != null ? next.data : "{}")
+        .opts(next.opts != null ? next.opts : "{}")
+        .timestamp(next.timestamp)
+        .delay(next.delay)
+        .attemptsMade(next.attemptsMade)
+        .attempts(next.attempts > 0 ? next.attempts : 1)
+        .returnValue(next.returnValue)
+        .failedReason(next.failedReason)
+        .processedOn(next.processedOn)
+        .finishedOn(next.finishedOn)
+        .repeatJobKey(next.repeatJobKey)
+        .build();
+  }
+
+  /** Processes a job in the current slot; the completion releases the slot. */
+  private void processJobSlot(Job job, String token, CompletableFuture<Void> done) {
+    CompletionStage<String> stage;
+    try {
+      if (job.getData().deferredFailure != null && !job.getData().deferredFailure.isEmpty()) {
+        stage = CompletableFuture.failedFuture(new IllegalStateException(job.getData().deferredFailure));
+      } else {
+        stage = processor.apply(job);
+        if (stage == null) stage = CompletableFuture.completedFuture(null);
+      }
+    } catch (Throwable t) {
+      stage = CompletableFuture.failedFuture(t);
+    }
+
+    final CompletionStage<String> result = stage;
+    CompletableFuture.runAsync(
+        () ->
+            result
+                .toCompletableFuture()
+                .whenComplete(
+                    (value, error) -> {
+                      Throwable failure = error != null ? unwrap(error) : null;
+                      CompletionStage<MoveToFinishedResult> finish =
+                          failure == null
+                              ? job.complete(
+                                  value,
+                                  token,
+                                  !closing.get(),
+                                  null,
+                                  0,
+                                  null)
+                              : handleJobFailure(job, token, failure);
+                      finish.whenComplete(
+                          (finishResult, finishError) -> {
+                            if (finishError != null) {
+                              errorHandler.accept(unwrap(finishError));
+                            }
+                            untrack(job);
+                            if (finishError == null
+                                && finishResult != null
+                                && finishResult.next != null
+                                && finishResult.next.id != null
+                                && !finishResult.next.id.isEmpty()
+                                && running.get()
+                                && !closing.get()) {
+                              Job nextJob = new Job(
+                                  backend,
+                                  finishResult.next.id,
+                                  queue.getName(),
+                                  toJobData(finishResult.next),
+                                  options.name != null ? options.name : "bull",
+                                  options.lockDuration,
+                                  limiterMap());
+                              activeJobs.incrementAndGet();
+                              activeTokens.put(nextJob.getId(), token);
+                              processJobSlot(nextJob, token, done);
+                            } else {
+                              done.complete(null);
+                            }
+                          });
+                    }),
+        jobExecutor);
+  }
+
+  private CompletionStage<MoveToFinishedResult> handleJobFailure(
+      Job job, String token, Throwable error) {
+    String reason = error.getMessage() != null ? error.getMessage() : error.getClass().getName();
     String stackTrace = getStackTrace(error);
+    Map<String, Object> fields = Map.of("failedReason", reason, "stacktrace", stackTrace);
 
-    if (attemptsMade >= maxAttempts - 1) {
-      // Max attempts reached, move to failed
-      job.fail(failedReason, stackTrace)
-          .thenAccept(
-              r -> {
-                job.releaseLock(token);
-                activeJobs.decrementAndGet();
-              })
-          .exceptionally(
-              e -> {
-                job.releaseLock(token);
-                activeJobs.decrementAndGet();
-                return null;
-              });
-    } else {
-      // Retry with backoff
-      long delay = calculateBackoff(attemptsMade, job.getData());
-
-      job.updateProgress(0); // Reset progress
-      backend
-          .moveToDelayed(job.getId(), System.currentTimeMillis() + delay, queue.getName())
-          .thenAccept(
-              success -> {
-                job.releaseLock(token);
-                activeJobs.decrementAndGet();
-              })
-          .exceptionally(
-              e -> {
-                job.releaseLock(token);
-                activeJobs.decrementAndGet();
-                return null;
-              });
+    boolean exhausted = job.attemptsMade() + 1 >= job.attempts();
+    if (exhausted || error instanceof UnrecoverableException) {
+      return job.fail(
+          reason,
+          stackTrace,
+          token,
+          !closing.get(),
+          null,
+          0,
+          fields);
     }
+
+    long delay = calculateBackoff(job);
+    if (delay < 0) {
+      return job.fail(
+          reason,
+          stackTrace,
+          token,
+          !closing.get(),
+          null,
+          0,
+          fields);
+    }
+    if (delay == 0 && job.option("backoff") == null) {
+      return backend
+          .moveJobFromActiveToWait(job.getId(), token)
+          .thenApply(code -> new MoveToFinishedResult(false, code, 0, false, false, null, 0));
+    }
+    return job.moveToDelayed(token, delay, false, !closing.get(), reason, stackTrace);
   }
 
-  private long calculateBackoff(int attempt, JobData jobData) {
-    // Default exponential backoff
-    long baseDelay = 1000;
-    if (jobData != null && jobData.opts != null) {
-      // Parse backoff from opts if available
-      // For now use default
+  /** Returns -1 when a custom strategy rejects the retry, 0 when there is no backoff. */
+  private long calculateBackoff(Job job) {
+    Object raw = job.option("backoff");
+    if (raw == null) return 0L;
+    if (raw instanceof Number n) return Math.max(0, n.longValue());
+    if (!(raw instanceof Map<?, ?> map)) return 0L;
+
+    Object typeObj = map.get("type");
+    String type = typeObj != null ? typeObj.toString() : "fixed";
+    long delay = number(map.get("delay"), 0L);
+    double jitter = number(map.get("jitter"), 0.0d);
+    int attempt = job.attemptsMade() + 1;
+    long base = type.equals("exponential") ? exponential(delay, attempt) : delay;
+    if (jitter > 0) {
+      double min = base * (1 - jitter);
+      base = (long) Math.floor(min + Math.random() * base * jitter);
     }
-    return baseDelay * (1L << attempt); // Exponential backoff
+    return Math.max(0, base);
   }
 
-  private long generateToken() {
-    return System.nanoTime();
+  private static long exponential(long delay, int attempt) {
+    double value = Math.scalb((double) delay, Math.max(0, attempt - 1));
+    return value >= Long.MAX_VALUE ? Long.MAX_VALUE : Math.round(value);
+  }
+
+  private static long number(Object value, long fallback) {
+    if (value instanceof Number n) return n.longValue();
+    if (value instanceof String s) {
+      try {
+        return Long.parseLong(s);
+      } catch (NumberFormatException ignored) {
+        return fallback;
+      }
+    }
+    return fallback;
+  }
+
+  private static double number(Object value, double fallback) {
+    if (value instanceof Number n) return n.doubleValue();
+    if (value instanceof String s) {
+      try {
+        return Double.parseDouble(s);
+      } catch (NumberFormatException ignored) {
+        return fallback;
+      }
+    }
+    return fallback;
+  }
+
+  private Map<String, Object> limiterMap() {
+    var limiter = options.limiter;
+    if (limiter == null) return null;
+    return Map.of("max", limiter.max, "duration", limiter.duration);
+  }
+
+  private void untrack(Job job) {
+    if (job != null && job.getId() != null) {
+      activeTokens.remove(job.getId());
+    }
+    activeJobs.decrementAndGet();
+  }
+
+  private Throwable unwrap(Throwable t) {
+    if (t instanceof CompletionException && t.getCause() != null) return t.getCause();
+    return t;
+  }
+
+  private String generateToken() {
+    return java.util.UUID.randomUUID().toString();
   }
 
   private void checkStalledJobs() {
     if (!running.get() || closing.get()) return;
-
     var opts =
         new MoveStalledJobsOptions(
             queue.getName(),
@@ -338,113 +426,104 @@ public final class Worker {
             options.maxStalledCount,
             options.stalledInterval,
             System.currentTimeMillis());
-
     backend.moveStalledJobsToWait(opts).exceptionally(e -> 0L);
   }
 
   private void renewLocks() {
-    if (!running.get() || closing.get()) return;
-
-    // Lock renewal is handled per-job during processing
-    // This is a placeholder for any global lock maintenance
+    if (!running.get() || closing.get() || activeTokens.isEmpty()) return;
+    List<String> ids = new ArrayList<>(activeTokens.keySet());
+    List<String> tokens = new ArrayList<>(activeTokens.values());
+    backend
+        .extendLocks(new ExtendLocksOptions(ids, tokens, options.lockDuration))
+        .whenComplete(
+            (failed, error) -> {
+              if (error != null) {
+                errorHandler.accept(unwrap(error));
+                return;
+              }
+              if (failed != null) {
+                failed.forEach(activeTokens::remove);
+              }
+            });
   }
 
-  private void checkDrain() {
-    if (!closing.get()) return;
-
-    if (activeJobs.get() == 0 && runningTasks.stream().allMatch(CompletableFuture::isDone)) {
-      shutdown();
+  private void sleepQuietly(long ms) {
+    if (ms <= 0) return;
+    try {
+      Thread.sleep(Math.min(ms, 5000));
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
   }
 
-  /** Stops the worker gracefully. Waits for active jobs to complete. */
+  /** Stops the worker gracefully, waiting for active jobs to finish. */
   public CompletionStage<Void> close() {
     return close(Duration.ofSeconds(30));
   }
 
-  /**
-   * Stops the worker gracefully with timeout.
-   *
-   * @param timeout Maximum time to wait for active jobs
-   */
+  /** Stops the worker gracefully with timeout. */
   public CompletionStage<Void> close(Duration timeout) {
     if (!running.compareAndSet(true, false)) {
-      return CompletableFuture.completedFuture(null); // Already stopped
+      return CompletableFuture.completedFuture(null);
     }
     closing.set(true);
-
-    // Stop scheduled tasks
     cancelFuture(stalledCheckFuture);
     cancelFuture(lockRenewalFuture);
-    cancelFuture(drainFuture);
 
-    // Wait for active jobs to complete
     return CompletableFuture.runAsync(
         () -> {
           long deadline = System.currentTimeMillis() + timeout.toMillis();
-
           while (activeJobs.get() > 0 && System.currentTimeMillis() < deadline) {
             try {
-              Thread.sleep(100);
-            } catch (InterruptedException ignored) {
+              Thread.sleep(50);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              break;
             }
           }
-
-          // Force shutdown if timeout
           shutdown();
         },
-        jobExecutor);
+        fetchExecutor);
   }
 
   private void cancelFuture(ScheduledFuture<?> future) {
-    if (future != null) {
-      future.cancel(false);
-    }
+    if (future != null) future.cancel(false);
   }
 
   private void shutdown() {
     running.set(false);
     closing.set(true);
-
-    // Shutdown executors
     scheduler.shutdownNow();
+    fetchExecutor.shutdownNow();
     jobExecutor.shutdownNow();
-
     try {
-      if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) {
-        scheduler.shutdownNow();
-      }
-      if (!jobExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
-        jobExecutor.shutdownNow();
-      }
+      if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) scheduler.shutdownNow();
+      if (!fetchExecutor.awaitTermination(5, TimeUnit.SECONDS)) fetchExecutor.shutdownNow();
+      if (!jobExecutor.awaitTermination(5, TimeUnit.SECONDS)) jobExecutor.shutdownNow();
     } catch (InterruptedException e) {
       scheduler.shutdownNow();
+      fetchExecutor.shutdownNow();
       jobExecutor.shutdownNow();
       Thread.currentThread().interrupt();
     }
   }
 
-  /** Checks if the worker is running. */
   public boolean isRunning() {
     return running.get();
   }
 
-  /** Checks if the worker is closing. */
   public boolean isClosing() {
     return closing.get();
   }
 
-  /** Gets the number of currently active jobs. */
   public long getActiveJobCount() {
     return activeJobs.get();
   }
 
-  /** Gets the queue this worker processes. */
   public Queue getQueue() {
     return queue;
   }
 
-  /** Gets the worker options. */
   public WorkerOptions getOptions() {
     return options;
   }
@@ -454,6 +533,13 @@ public final class Worker {
     var pw = new java.io.PrintWriter(sw);
     t.printStackTrace(pw);
     return sw.toString();
+  }
+
+  /** Marker for failures that must not be retried. */
+  public static final class UnrecoverableException extends RuntimeException {
+    public UnrecoverableException(String message) {
+      super(message);
+    }
   }
 
   @Override

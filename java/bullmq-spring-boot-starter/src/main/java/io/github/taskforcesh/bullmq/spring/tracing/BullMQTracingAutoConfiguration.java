@@ -79,23 +79,36 @@ public class BullMQTracingAutoConfiguration {
         String queueName, Function<Job, java.util.concurrent.CompletionStage<String>> processor) {
       return job -> {
         Span span = startJobProcessingSpan(queueName, job.getId(), job.getName());
-        try (Scope scope = span.makeCurrent()) {
-          return processor
-              .apply(job)
-              .thenApply(
-                  result -> {
-                    span.setAttribute("bullmq.job.result", "success");
-                    span.end();
-                    return result;
-                  })
-              .exceptionally(
-                  e -> {
-                    span.recordException(e);
-                    span.setAttribute("bullmq.job.result", "failure");
-                    span.setAttribute("bullmq.job.error", e.getMessage());
-                    span.end();
-                    throw new RuntimeException(e);
+        try {
+          java.util.concurrent.CompletionStage<String> stage = processor.apply(job);
+          if (stage == null) {
+            throw new IllegalStateException("processor returned null");
+          }
+          return stage
+              .toCompletableFuture()
+              .whenComplete(
+                  (result, error) -> {
+                    try (Scope ignored = span.makeCurrent()) {
+                      if (error != null) {
+                        span.recordException(error);
+                        span.setAttribute("bullmq.job.result", "failure");
+                        span.setAttribute("bullmq.job.error", String.valueOf(error.getMessage()));
+                      } else {
+                        span.setAttribute("bullmq.job.result", "success");
+                      }
+                    } finally {
+                      span.end();
+                    }
                   });
+        } catch (Throwable t) {
+          try (Scope ignored = span.makeCurrent()) {
+            span.recordException(t);
+            span.setAttribute("bullmq.job.result", "failure");
+            span.setAttribute("bullmq.job.error", String.valueOf(t.getMessage()));
+          } finally {
+            span.end();
+          }
+          return java.util.concurrent.CompletableFuture.failedFuture(t);
         }
       };
     }

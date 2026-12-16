@@ -24,17 +24,27 @@ public final class MoveToFinishedResult {
   @JsonProperty("parentCompleted")
   public final boolean parentCompleted;
 
+  @JsonProperty("next")
+  public final NextJobData next;
+
+  @JsonProperty("finishedOn")
+  public final long finishedOn;
+
   public MoveToFinishedResult(
       boolean finished,
       long removedOnComplete,
       long removedOnFail,
       boolean parentFailed,
-      boolean parentCompleted) {
+      boolean parentCompleted,
+      NextJobData next,
+      long finishedOn) {
     this.finished = finished;
     this.removedOnComplete = removedOnComplete;
     this.removedOnFail = removedOnFail;
     this.parentFailed = parentFailed;
     this.parentCompleted = parentCompleted;
+    this.next = next;
+    this.finishedOn = finishedOn;
   }
 
   public static Builder builder() {
@@ -47,6 +57,8 @@ public final class MoveToFinishedResult {
     private long removedOnFail;
     private boolean parentFailed;
     private boolean parentCompleted;
+    private NextJobData next;
+    private long finishedOn;
 
     public Builder finished(boolean finished) {
       this.finished = finished;
@@ -73,9 +85,19 @@ public final class MoveToFinishedResult {
       return this;
     }
 
+    public Builder next(NextJobData next) {
+      this.next = next;
+      return this;
+    }
+
+    public Builder finishedOn(long finishedOn) {
+      this.finishedOn = finishedOn;
+      return this;
+    }
+
     public MoveToFinishedResult build() {
       return new MoveToFinishedResult(
-          finished, removedOnComplete, removedOnFail, parentFailed, parentCompleted);
+          finished, removedOnComplete, removedOnFail, parentFailed, parentCompleted, next, finishedOn);
     }
   }
 

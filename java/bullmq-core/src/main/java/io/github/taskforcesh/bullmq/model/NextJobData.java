@@ -39,6 +39,26 @@ public final class NextJobData {
   @JsonProperty("finishedOn")
   public final long finishedOn;
 
+  @JsonProperty("attemptsMade")
+  public final int attemptsMade;
+
+  @JsonProperty("attempts")
+  public final int attempts;
+
+  @JsonProperty("repeatJobKey")
+  public final String repeatJobKey;
+
+  @JsonProperty("prevMillis")
+  public final String prevMillis;
+
+  /** Non-zero when the queue is rate limited; the worker must wait before fetching again. */
+  @JsonProperty("rateLimitDelay")
+  public final long rateLimitDelay;
+
+  /** Timestamp of the next delayed job, or zero when there is none. */
+  @JsonProperty("delayUntil")
+  public final long delayUntil;
+
   public NextJobData(
       String id,
       String name,
@@ -49,7 +69,13 @@ public final class NextJobData {
       String returnValue,
       String failedReason,
       long processedOn,
-      long finishedOn) {
+      long finishedOn,
+      int attemptsMade,
+      int attempts,
+      String repeatJobKey,
+      String prevMillis,
+      long rateLimitDelay,
+      long delayUntil) {
     this.id = id;
     this.name = name;
     this.delay = delay;
@@ -60,6 +86,12 @@ public final class NextJobData {
     this.failedReason = failedReason;
     this.processedOn = processedOn;
     this.finishedOn = finishedOn;
+    this.attemptsMade = attemptsMade;
+    this.attempts = attempts;
+    this.repeatJobKey = repeatJobKey;
+    this.prevMillis = prevMillis;
+    this.rateLimitDelay = rateLimitDelay;
+    this.delayUntil = delayUntil;
   }
 
   public static Builder builder() {
@@ -77,6 +109,12 @@ public final class NextJobData {
     private String failedReason;
     private long processedOn;
     private long finishedOn;
+    private int attemptsMade;
+    private int attempts;
+    private String repeatJobKey;
+    private String prevMillis;
+    private long rateLimitDelay;
+    private long delayUntil;
 
     public Builder id(String id) {
       this.id = id;
@@ -128,6 +166,36 @@ public final class NextJobData {
       return this;
     }
 
+    public Builder attemptsMade(int attemptsMade) {
+      this.attemptsMade = attemptsMade;
+      return this;
+    }
+
+    public Builder attempts(int attempts) {
+      this.attempts = attempts;
+      return this;
+    }
+
+    public Builder repeatJobKey(String repeatJobKey) {
+      this.repeatJobKey = repeatJobKey;
+      return this;
+    }
+
+    public Builder prevMillis(String prevMillis) {
+      this.prevMillis = prevMillis;
+      return this;
+    }
+
+    public Builder rateLimitDelay(long rateLimitDelay) {
+      this.rateLimitDelay = rateLimitDelay;
+      return this;
+    }
+
+    public Builder delayUntil(long delayUntil) {
+      this.delayUntil = delayUntil;
+      return this;
+    }
+
     public NextJobData build() {
       return new NextJobData(
           id,
@@ -139,7 +207,13 @@ public final class NextJobData {
           returnValue,
           failedReason,
           processedOn,
-          finishedOn);
+          finishedOn,
+          attemptsMade,
+          attempts,
+          repeatJobKey,
+          prevMillis,
+          rateLimitDelay,
+          delayUntil);
     }
   }
 

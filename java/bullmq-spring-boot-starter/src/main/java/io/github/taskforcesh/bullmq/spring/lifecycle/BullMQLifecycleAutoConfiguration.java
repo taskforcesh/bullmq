@@ -26,13 +26,13 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 public class BullMQLifecycleAutoConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean
+  @ConditionalOnMissingBean(name = "bullMQQueues")
   public Map<String, Queue> bullMQQueues(IQueueBackend backend) {
     Map<String, Queue> queues = new ConcurrentHashMap<>();
 
-    // Register default queue
-    String defaultQueueName = "default";
-    Queue queue = new Queue(backend, defaultQueueName);
+    // Derive the advertised queue identity from the backend.
+    String defaultQueueName = backend.getQueueName();
+    Queue queue = new Queue(backend, defaultQueueName, backend.getPrefix());
     queue.connect();
     queue.connectBlocking();
     queues.put(defaultQueueName, queue);
@@ -143,12 +143,12 @@ public class BullMQLifecycleAutoConfiguration {
           queueOptions.getConnection() != null
               ? io.github.taskforcesh.bullmq.backend.BackendBuilder.create(
                       queueOptions.getConnection(), queueOptions)
-                  .build()
+                  .buildAndWaitReady(java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1))
               : null;
       if (backend == null) {
         throw new IllegalStateException("Cannot create worker without backend");
       }
-      Queue queue = new Queue(backend, queueName, queueOptions.getPrefix());
+      Queue queue = new Queue(backend, queueName, queueOptions.getPrefix() != null ? queueOptions.getPrefix() : backend.getPrefix());
       Worker worker = Worker.create(queue, processor, workerOptions);
       registry.registerWorker(queueName, worker);
       return worker;

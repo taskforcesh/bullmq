@@ -54,6 +54,17 @@ public final class JobData {
   @JsonProperty("finishedOn")
   public final long finishedOn;
 
+  /** Scheduler key of a repeatable/cron job. */
+  @JsonProperty("repeatJobKey")
+  public final String repeatJobKey;
+
+  /** Reason why a stalled job must fail without running the processor. */
+  @JsonProperty("deferredFailure")
+  public final String deferredFailure;
+
+  @JsonProperty("attemptsStarted")
+  public final int attemptsStarted;
+
   public JobData(
       String id,
       String name,
@@ -69,7 +80,10 @@ public final class JobData {
       String failedReason,
       String stackTrace,
       long processedOn,
-      long finishedOn) {
+      long finishedOn,
+      String repeatJobKey,
+      String deferredFailure,
+      int attemptsStarted) {
     this.id = id;
     this.name = name;
     this.data = data;
@@ -85,6 +99,9 @@ public final class JobData {
     this.stackTrace = stackTrace;
     this.processedOn = processedOn;
     this.finishedOn = finishedOn;
+    this.repeatJobKey = repeatJobKey;
+    this.deferredFailure = deferredFailure;
+    this.attemptsStarted = attemptsStarted;
   }
 
   // Builder for easier construction
@@ -108,6 +125,9 @@ public final class JobData {
     private String stackTrace;
     private long processedOn;
     private long finishedOn;
+    private String repeatJobKey;
+    private String deferredFailure;
+    private int attemptsStarted;
 
     public Builder id(String id) {
       this.id = id;
@@ -184,6 +204,21 @@ public final class JobData {
       return this;
     }
 
+    public Builder repeatJobKey(String repeatJobKey) {
+      this.repeatJobKey = repeatJobKey;
+      return this;
+    }
+
+    public Builder deferredFailure(String deferredFailure) {
+      this.deferredFailure = deferredFailure;
+      return this;
+    }
+
+    public Builder attemptsStarted(int attemptsStarted) {
+      this.attemptsStarted = attemptsStarted;
+      return this;
+    }
+
     public JobData build() {
       return new JobData(
           id,
@@ -200,7 +235,10 @@ public final class JobData {
           failedReason,
           stackTrace,
           processedOn,
-          finishedOn);
+          finishedOn,
+          repeatJobKey,
+          deferredFailure,
+          attemptsStarted);
     }
   }
 
