@@ -1,3 +1,10 @@
+## [6.7.15](https://github.com/taskforcesh/bullmq/compare/v6.7.14...v6.7.15) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
 ## [6.7.14](https://github.com/taskforcesh/bullmq/compare/v6.7.13...v6.7.14) (2026-12-12)
 
 
