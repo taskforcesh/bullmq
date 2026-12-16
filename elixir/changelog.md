@@ -1,3 +1,9 @@
+## [2.5.2](https://github.com/taskforcesh/bullmq/compare/vex2.5.1...vex2.5.2) (2026-12-16)
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
 # [2.5.0](https://github.com/taskforcesh/bullmq/compare/vex2.4.3...vex2.5.0) (2026-11-26)
 
 ### Features
