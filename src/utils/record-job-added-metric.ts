@@ -34,6 +34,10 @@ export function recordJobAddedMetric(
         [TelemetryAttributes.JobName]: job.name,
       });
   } catch (err) {
-    onError(err as Error);
+    try {
+      onError(err as Error);
+    } catch {
+      // Error reporting must not make an already-stored job fail to add.
+    }
   }
 }
