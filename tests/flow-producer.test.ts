@@ -106,6 +106,61 @@ describe('FlowProducer unit tests', () => {
       await flow.close();
     });
 
+    it('resolves when a child job returns ParentJobCannotBeReplaced (-7)', async () => {
+      const factory = createMockBackendFactory(async entries => {
+        expect(entries).toHaveLength(2);
+        return [
+          [null, entries[0].jobId],
+          [null, ErrorCode.ParentJobCannotBeReplaced],
+        ];
+      });
+
+      const flow = new FlowProducer({ connection: {} }, factory);
+
+      const tree = await flow.add({
+        name: 'root',
+        queueName: 'test-queue',
+        data: {},
+        opts: { jobId: 'root' },
+        children: [
+          {
+            name: 'child',
+            queueName: 'test-queue',
+            data: {},
+            opts: { jobId: 'child' },
+          },
+        ],
+      });
+
+      expect(tree.job.id).toBe('root');
+      await flow.close();
+    });
+
+    it('throws when the root job returns ParentJobCannotBeReplaced (-7)', async () => {
+      const factory = createMockBackendFactory(async entries => {
+        expect(entries).toHaveLength(1);
+        return [[null, ErrorCode.ParentJobCannotBeReplaced]];
+      });
+
+      const flow = new FlowProducer({ connection: {} }, factory);
+
+      await expect(
+        flow.add({
+          name: 'root',
+          queueName: 'test-queue',
+          data: {},
+          opts: {
+            jobId: 'root',
+            parent: { id: 'ext-parent', queue: 'bull:test-queue' },
+          },
+        }),
+      ).rejects.toThrow(
+        'The parent job bull:test-queue:ext-parent cannot be replaced. addJob',
+      );
+
+      await flow.close();
+    });
+
     it('throws when a nested grandchild returns an error', async () => {
       const grandchildErr = new Error('grandchild insert failed');
       const factory = createMockBackendFactory(async entries => {

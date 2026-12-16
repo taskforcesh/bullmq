@@ -285,7 +285,12 @@ export class FlowProducer<
           if (err) {
             throw err;
           }
-          if (typeof jobId === 'number' && jobId < 0) {
+          if (
+            typeof jobId === 'number' &&
+            jobId < 0 &&
+            // Child attachment conflicts (-7) keep the parent waiting without throwing.
+            (i === 0 || jobId !== ErrorCode.ParentJobCannotBeReplaced)
+          ) {
             throw this.toFlowError(
               jobId,
               entries[i]?.parentKeyOpts?.parentKey ?? parentKey,
