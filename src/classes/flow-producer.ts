@@ -117,6 +117,7 @@ export class FlowProducer<
     tracer: Tracer | undefined;
     contextManager: ContextManager | undefined;
   };
+  private entryJobs = new WeakMap<FlowJobEntry, Job>();
 
   constructor(
     opts: FlowProducerOptions<NoInferType<ConnectionOptionsType>>,
@@ -274,17 +275,34 @@ export class FlowProducer<
         });
 
         const results = await this.backend.addFlow(entries);
-        const [result] = results || [];
-        if (result) {
+        for (let i = 0; i < (results?.length ?? 0); ++i) {
+          const result = results[i];
+          if (!result) {
+            continue;
+          }
+
           const [err, jobId] = result;
           if (err) {
             throw err;
           }
-          if (typeof jobId === 'number' && jobId < 0) {
-            throw this.toFlowError(jobId, parentKey);
+          if (
+            typeof jobId === 'number' &&
+            jobId < 0 &&
+            // Child attachment conflicts (-7) keep the parent waiting without throwing.
+            (i === 0 || jobId !== ErrorCode.ParentJobCannotBeReplaced)
+          ) {
+            throw this.toFlowError(
+              jobId,
+              entries[i]?.parentKeyOpts?.parentKey ?? parentKey,
+            );
           }
           if (typeof jobId === 'string') {
-            jobsTree.job.id = jobId;
+            const entryJob = this.entryJobs.get(entries[i]);
+            if (entryJob) {
+              entryJob.id = jobId;
+            } else if (i === 0) {
+              jobsTree.job.id = jobId;
+            }
           }
         }
 
@@ -360,15 +378,18 @@ export class FlowProducer<
         const jobsTrees = await this.addNodes(entries, flows);
 
         const results = await this.backend.addFlow(entries);
-        for (let index = 0; index < jobsTrees.length; ++index) {
-          const result = results?.[index];
+        for (let i = 0; i < (results?.length ?? 0); ++i) {
+          const result = results[i];
           if (!result) {
             continue;
           }
 
           const [err, jobId] = result;
           if (!err && typeof jobId === 'string') {
-            jobsTrees[index].job.id = jobId;
+            const entryJob = this.entryJobs.get(entries[i]);
+            if (entryJob) {
+              entryJob.id = jobId;
+            }
           }
         }
 
@@ -442,13 +463,7 @@ export class FlowProducer<
           );
         }
 
-        const job = new this.Job(
-          queue,
-          node.name,
-          node.data,
-          jobOpts,
-          jobId,
-        );
+        const job = new this.Job(queue, node.name, node.data, jobOpts, jobId);
 
         const parentKey = getParentKey(parent?.parentOpts);
 
@@ -512,7 +527,9 @@ export class FlowProducer<
     job: Job,
     parentOpts: ParentKeyOpts,
   ): Promise<void> {
-    entries.push(job.toFlowEntry(parentOpts));
+    const entry = job.toFlowEntry(parentOpts);
+    this.entryJobs.set(entry, job);
+    entries.push(entry);
   }
 
   protected addNodes(
