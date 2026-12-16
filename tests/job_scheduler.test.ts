@@ -12,7 +12,16 @@ import {
 
 import * as sinon from 'sinon';
 import { rrulestr } from 'rrule';
-import { Job, Queue, QueueEvents, getNextMillis, Worker } from '../src/classes';
+
+import {
+  InvalidRepeatOptionsError,
+  Job,
+  Queue,
+  QueueEvents,
+  getNextMillis,
+  Worker,
+} from '../src/classes';
+
 import { JobSchedulerJobOptions } from '../src/types';
 import { delay, randomUUID } from '../src/utils';
 import { createTestConnection } from './utils/connection-factory';
@@ -3735,6 +3744,98 @@ describe('Job Scheduler', () => {
       const jobScheduler = await queue.jobScheduler;
       const isScheduler = await jobScheduler.isJobScheduler(jobSchedulerId);
       expect(isScheduler).toBe(true);
+    });
+  });
+
+  describe('when invalid repeat options are provided', () => {
+    it('throws InvalidRepeatOptionsError with cause for an invalid cron pattern', async () => {
+      let caughtError: unknown;
+      try {
+        await queue.upsertJobScheduler('invalid-pattern', {
+          pattern: '61 * * * *',
+          tz: 'UTC',
+        });
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(InvalidRepeatOptionsError);
+      expect((caughtError as InvalidRepeatOptionsError).cause).toBeInstanceOf(
+        Error,
+      );
+    });
+
+    it('throws InvalidRepeatOptionsError with cause for an invalid timezone', async () => {
+      let caughtError: unknown;
+      try {
+        await queue.upsertJobScheduler('invalid-tz', {
+          pattern: '0 9 * * 1-5',
+          tz: 'Not/A_Timezone',
+        });
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(InvalidRepeatOptionsError);
+      expect((caughtError as InvalidRepeatOptionsError).cause).toBeInstanceOf(
+        Error,
+      );
+    });
+
+    it('throws InvalidRepeatOptionsError with cause when cron pattern has no next occurrence', async () => {
+      let caughtError: unknown;
+      try {
+        await queue.upsertJobScheduler('feb-30', {
+          pattern: '0 0 30 2 *',
+        });
+      } catch (err) {
+        caughtError = err;
+      }
+
+      expect(caughtError).toBeInstanceOf(InvalidRepeatOptionsError);
+      expect((caughtError as InvalidRepeatOptionsError).cause).toBeInstanceOf(
+        Error,
+      );
+    });
+
+    it('throws InvalidRepeatOptionsError when endDate is in the past', async () => {
+      await expect(
+        queue.upsertJobScheduler('past-end-date', {
+          every: ONE_MINUTE,
+          endDate: Date.now() - 1000,
+        }),
+      ).rejects.toBeInstanceOf(InvalidRepeatOptionsError);
+    });
+
+    it('throws InvalidRepeatOptionsError when limit is 0 or negative', async () => {
+      await expect(
+        queue.upsertJobScheduler('limit-zero', {
+          every: ONE_MINUTE,
+          limit: 0,
+        }),
+      ).rejects.toBeInstanceOf(InvalidRepeatOptionsError);
+
+      await expect(
+        queue.upsertJobScheduler('limit-negative', {
+          every: ONE_MINUTE,
+          limit: -1,
+        }),
+      ).rejects.toBeInstanceOf(InvalidRepeatOptionsError);
+    });
+
+    it('throws InvalidRepeatOptionsError when both pattern and every are defined', async () => {
+      await expect(
+        queue.upsertJobScheduler('both-pattern-and-every', {
+          pattern: '0 9 * * *',
+          every: ONE_MINUTE,
+        }),
+      ).rejects.toBeInstanceOf(InvalidRepeatOptionsError);
+    });
+
+    it('throws InvalidRepeatOptionsError when neither pattern nor every is defined', async () => {
+      await expect(
+        queue.upsertJobScheduler('missing-pattern-and-every', {}),
+      ).rejects.toBeInstanceOf(InvalidRepeatOptionsError);
     });
   });
 });

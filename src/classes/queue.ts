@@ -29,6 +29,7 @@ import type {
 } from '../types/queue-type';
 import type { DefaultQueueOptions } from '../types/default-queue-options';
 import type { NoInferType } from '../types/no-infer';
+import { InvalidRepeatOptionsError } from './errors';
 
 export interface ObliterateOpts {
   /**
@@ -481,7 +482,9 @@ export class Queue<
   ) {
     if (repeatOpts.endDate) {
       if (+new Date(repeatOpts.endDate) < Date.now()) {
-        throw new Error('End date must be greater than current timestamp');
+        throw new InvalidRepeatOptionsError(
+          'End date must be greater than current timestamp',
+        );
       }
     }
 
