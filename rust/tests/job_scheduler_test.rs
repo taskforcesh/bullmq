@@ -3645,3 +3645,26 @@ async fn test_scheduler_processes_jobs_by_priority() {
     worker.close(5000).await.unwrap();
     cleanup_queue(&queue).await;
 }
+
+#[test]
+fn cron_preserves_utc_and_daylight_saving_boundaries() {
+    use bullmq::job_scheduler::next_cron_millis;
+
+    // The reference instant is exclusive, even on an exact minute.
+    assert_eq!(
+        next_cron_millis("* * * * *", 60_000, None, None).unwrap(),
+        Some(120_000)
+    );
+
+    let zone = Some("America/New_York");
+    // March 10, 2024: 02:30 is skipped. Run at 03:00 EDT (07:00 UTC).
+    assert_eq!(
+        next_cron_millis("30 2 * * *", 1_710_053_999_000, zone, None).unwrap(),
+        Some(1_710_054_000_000)
+    );
+    // November 3, 2024: the first 01:30 is in EDT (05:30 UTC).
+    assert_eq!(
+        next_cron_millis("30 1 * * *", 1_730_610_000_000, zone, None).unwrap(),
+        Some(1_730_611_800_000)
+    );
+}
