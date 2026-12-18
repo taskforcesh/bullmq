@@ -6720,38 +6720,178 @@ describe('flows', () => {
       await flow.close();
     });
 
-    it('should not corrupt id mapping for successful jobs when some addBulk commands fail', async () => {
+    it('throws when a root job has a missing parent', async () => {
       const flow = new FlowProducer({ connection, prefix });
+      const jobId = 'missing-parent-root';
+      const parentKey = `${qualify(queue, queueName)}:missing-parent`;
 
-      const trees = await flow.addBulk([
-        {
-          name: 'valid-root',
-          data: {},
-          queueName,
-          opts: {
-            deduplication: { id: 'dedup-valid-on-partial-failure' },
-            delay: 1000,
-          },
-        },
-        {
-          name: 'invalid-root',
-          data: {},
-          queueName,
-          opts: {
-            parent: {
-              id: 'missing-parent',
-              queue: `${qualify(queue, queueName)}`,
+      await expect(
+        flow.addBulk([
+          {
+            name: 'invalid-root',
+            data: {},
+            queueName,
+            opts: {
+              jobId,
+              parent: {
+                id: 'missing-parent',
+                queue: `${qualify(queue, queueName)}`,
+              },
             },
           },
-        },
-      ]);
+        ]),
+      ).rejects.toThrow(`Missing key for parent job ${parentKey}. addJob`);
 
-      const [validTree, invalidTree] = trees;
-      const validJob = await queue.getJob(validTree.job.id);
-      const invalidJob = await queue.getJob(invalidTree.job.id);
+      expect(await queue.getJob(jobId)).toBeUndefined();
 
-      expect(validJob).toBeDefined();
+      await flow.close();
+    });
+
+    it('throws when a child job insertion fails', async () => {
+      const flow = new FlowProducer({ connection, prefix });
+      const rootId = 'child-error-root';
+      const childId = 'child-error-child';
+      const client = await getRedisClient(queue);
+      const childKey = queue.toKey(childId);
+
+      await client.set(childKey, 'not-a-job-hash');
+
+      await expect(
+        flow.addBulk([
+          {
+            name: 'root',
+            data: {},
+            queueName,
+            opts: { jobId: rootId },
+            children: [
+              {
+                name: 'child',
+                data: {},
+                queueName,
+                opts: { jobId: childId },
+              },
+            ],
+          },
+        ]),
+      ).rejects.toThrow('WRONGTYPE');
+
+      expect(await client.type(queue.toKey(rootId))).toBe('hash');
+      expect(await client.type(childKey)).toBe('string');
+      expect(
+        await client.smembers(`${queue.toKey(rootId)}:dependencies`),
+      ).toEqual([]);
+
+      await flow.close();
+    });
+
+    it('throws when a root job insertion fails', async () => {
+      const flow = new FlowProducer({ connection, prefix });
+      const jobId = 'root-command-error';
+      const client = await getRedisClient(queue);
+      const jobKey = queue.toKey(jobId);
+
+      await client.set(jobKey, 'not-a-job-hash');
+
+      await expect(
+        flow.addBulk([
+          {
+            name: 'root',
+            data: {},
+            queueName,
+            opts: { jobId },
+          },
+        ]),
+      ).rejects.toThrow('WRONGTYPE');
+
+      expect(await client.type(jobKey)).toBe('string');
+      expect(await client.lrange(queue.toKey('wait'), 0, -1)).toEqual([]);
+
+      await flow.close();
+    });
+
+    it('does not create an orphan child when its parent key has the wrong type', async () => {
+      const flow = new FlowProducer({ connection, prefix });
+      const parentId = 'wrong-type-parent';
+      const childId = 'orphan-child';
+      const client = await getRedisClient(queue);
+      const parentKey = queue.toKey(parentId);
+      const childKey = queue.toKey(childId);
+
+      await client.set(parentKey, 'not-a-job-hash');
+
+      await expect(
+        flow.addBulk([
+          {
+            name: 'parent',
+            data: {},
+            queueName,
+            opts: { jobId: parentId },
+            children: [
+              {
+                name: 'child',
+                data: {},
+                queueName,
+                opts: { jobId: childId },
+              },
+            ],
+          },
+        ]),
+      ).rejects.toThrow('WRONGTYPE');
+
+      expect(await client.type(parentKey)).toBe('string');
+      expect(await client.type(childKey)).toBe('none');
+      expect(await client.smembers(`${parentKey}:dependencies`)).toEqual([]);
+      expect(await client.lrange(queue.toKey('wait'), 0, -1)).toEqual([]);
+
+      await flow.close();
+    });
+
+    it('keeps successful jobs before and after another root job is rejected', async () => {
+      const flow = new FlowProducer({ connection, prefix });
+
+      const validJobIdBefore = 'valid-root-before-error';
+      const validJobIdAfter = 'valid-root-after-error';
+      const parentKey = `${qualify(queue, queueName)}:missing-parent`;
+
+      await expect(
+        flow.addBulk([
+          {
+            name: 'valid-root-before-error',
+            data: {},
+            queueName,
+            opts: {
+              jobId: validJobIdBefore,
+              deduplication: { id: 'dedup-valid-on-partial-failure' },
+              delay: 1000,
+            },
+          },
+          {
+            name: 'invalid-root',
+            data: {},
+            queueName,
+            opts: {
+              parent: {
+                id: 'missing-parent',
+                queue: `${qualify(queue, queueName)}`,
+              },
+            },
+          },
+          {
+            name: 'valid-root-after-error',
+            data: {},
+            queueName,
+            opts: { jobId: validJobIdAfter },
+          },
+        ]),
+      ).rejects.toThrow(`Missing key for parent job ${parentKey}. addJob`);
+
+      const validJobBefore = await queue.getJob(validJobIdBefore);
+      const invalidJob = await queue.getJob('invalid-root');
+      const validJobAfter = await queue.getJob(validJobIdAfter);
+
+      expect(validJobBefore).toBeDefined();
       expect(invalidJob).toBeUndefined();
+      expect(validJobAfter).toBeDefined();
 
       await flow.close();
     });

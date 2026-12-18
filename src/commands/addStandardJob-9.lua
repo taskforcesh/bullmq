@@ -74,7 +74,7 @@ local parentData
 --- @include "includes/storeJob"
 
 if parentKey ~= nil then
-    if rcall("EXISTS", parentKey) ~= 1 then return -5 end
+    if rcall("TYPE", parentKey)["ok"] ~= "hash" then return -5 end
 
     parentData = cjson.encode(parent)
 end
