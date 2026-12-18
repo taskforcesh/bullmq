@@ -340,8 +340,7 @@ impl PostgresBackend {
             // The candidate may have completed, been retried or been locked
             // since it was selected, and the shared `remove` function does not
             // look at the state. Lock the row and check the same predicates
-            // again in the transaction that removes it. As `move_to_completed`
-            // does, take the parent advisory lock before the row lock.
+            // again in the transaction that removes it.
             let mut tx = pool.begin().await.map_err(map_sqlx)?;
             let parent: Option<(Option<String>, Option<String>)> = sqlx::query_as(
                 "SELECT parent_queue, parent_id FROM job WHERE queue = $1 AND id = $2",
@@ -354,6 +353,19 @@ impl PostgresBackend {
             let Some((parent_queue, parent_id)) = parent else {
                 continue;
             };
+            // Take the advisory locks in the order `move_to_failed` does: the
+            // candidate's own lock first (a child that completes takes it
+            // before it touches the dependency rows this removal cascades
+            // to), then its parent's, the one `handle_child_failure` takes.
+            // Both are taken before the row lock. Every path orders them from
+            // the job up to its ancestors, so none waits on another in
+            // opposite order.
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))")
+                .bind(&self.name)
+                .bind(&id)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_sqlx)?;
             if let (Some(pq), Some(pid)) = (parent_queue, parent_id) {
                 sqlx::query("SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))")
                     .bind(pq)
@@ -362,17 +374,6 @@ impl PostgresBackend {
                     .await
                     .map_err(map_sqlx)?;
             }
-            // Removing the candidate cascades to its dependency rows, while a
-            // child that completes takes the candidate's own advisory lock
-            // before it touches those rows. Take that lock here too, before
-            // the row lock, so the two never wait on each other in opposite
-            // order. Locks are taken from the ancestor down.
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))")
-                .bind(&self.name)
-                .bind(&id)
-                .execute(&mut *tx)
-                .await
-                .map_err(map_sqlx)?;
             let still_expired = sqlx::query_scalar::<_, i32>(
                 "SELECT 1 FROM job \
                  WHERE queue = $1 AND id = $2 AND state = 'active' AND scheduler_id IS NULL \
