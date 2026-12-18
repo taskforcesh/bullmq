@@ -68,7 +68,7 @@ defmodule BullMQ.MixProject do
       {:redix, "== 1.10.0"},
 
       # PostgreSQL client (optional backend)
-      {:postgrex, "== 0.23.0", optional: true},
+      {:postgrex, "== 0.23.1", optional: true},
 
       # Connection pooling
       {:nimble_pool, "== 1.2.0"},
