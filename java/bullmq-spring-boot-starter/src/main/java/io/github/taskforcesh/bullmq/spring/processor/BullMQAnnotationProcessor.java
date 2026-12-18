@@ -21,8 +21,8 @@ import io.github.taskforcesh.bullmq.Job;
 import io.github.taskforcesh.bullmq.Queue;
 import io.github.taskforcesh.bullmq.QueueEvents;
 import io.github.taskforcesh.bullmq.Worker;
-import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.backend.BackendBuilder;
+import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
 import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 import io.github.taskforcesh.bullmq.opts.RateLimiterOptions;
@@ -37,7 +37,9 @@ import io.github.taskforcesh.bullmq.spring.annotation.BullWorker;
 @AutoConfiguration
 @Configuration
 public class BullMQAnnotationProcessor
-    implements BeanPostProcessor, ApplicationContextAware, org.springframework.beans.factory.DisposableBean {
+    implements BeanPostProcessor,
+        ApplicationContextAware,
+        org.springframework.beans.factory.DisposableBean {
 
   private ApplicationContext applicationContext;
   private final List<Worker> workers = new ArrayList<>();
@@ -168,7 +170,9 @@ public class BullMQAnnotationProcessor
   private Queue getOrCreateQueue(String queueName) {
     @SuppressWarnings("unchecked")
     Map<String, IQueueBackend> backendMap =
-        applicationContext.getBean("bullMQBackendMap", Map.class);
+        applicationContext.containsBean("bullMQBackendMap")
+            ? applicationContext.getBean("bullMQBackendMap", Map.class)
+            : Map.of();
     IQueueBackend backend = backendMap != null ? backendMap.get(queueName) : null;
     if (backend != null) {
       return new Queue(backend, queueName, backend.getPrefix());
@@ -179,7 +183,11 @@ public class BullMQAnnotationProcessor
         applicationContext.getBean(io.github.taskforcesh.bullmq.spring.BullMQProperties.class);
     ConnectionOptions connection = properties.getRedis().toConnectionOptions();
     QueueBaseOptions queueOptions =
-        QueueBaseOptions.builder().name(queueName).prefix(properties.getPrefix()).connection(connection).build();
+        QueueBaseOptions.builder()
+            .name(queueName)
+            .prefix(properties.getPrefix())
+            .connection(connection)
+            .build();
     IQueueBackend created =
         BackendBuilder.create(connection, queueOptions)
             .buildAndWaitReady(java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1));

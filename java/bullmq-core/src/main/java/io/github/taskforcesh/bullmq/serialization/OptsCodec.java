@@ -10,7 +10,10 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.fasterxml.jackson.module.paramnames.ParameterNamesModule;
 
-import io.github.taskforcesh.bullmq.opts.*;
+import io.github.taskforcesh.bullmq.opts.BackoffOptions;
+import io.github.taskforcesh.bullmq.opts.DeduplicationOptions;
+import io.github.taskforcesh.bullmq.opts.JobsOptions;
+import io.github.taskforcesh.bullmq.opts.KeepJobs;
 
 /**
  * MessagePack codec for job options with reference (Node.js/C#) parity.
@@ -220,13 +223,11 @@ public final class OptsCodec {
     if (map.containsKey("lifo")) builder.lifo(booleanValue(map.get("lifo")));
     if (map.containsKey("removeOnComplete"))
       builder.removeOnComplete(mapToRemove(map.get("removeOnComplete")));
-    if (map.containsKey("removeOnFail"))
-      builder.removeOnFail(mapToRemove(map.get("removeOnFail")));
+    if (map.containsKey("removeOnFail")) builder.removeOnFail(mapToRemove(map.get("removeOnFail")));
     if (map.containsKey("keepLogs")) builder.keepLogs(number(map.get("keepLogs")).intValue());
     if (map.containsKey("stackTraceLimit"))
       builder.stackTraceLimit(number(map.get("stackTraceLimit")).intValue());
-    if (map.containsKey("sizeLimit"))
-      builder.sizeLimit(number(map.get("sizeLimit")).longValue());
+    if (map.containsKey("sizeLimit")) builder.sizeLimit(number(map.get("sizeLimit")).longValue());
     if (map.containsKey("deduplication"))
       builder.deduplication(
           mapToDeduplicationOptions((Map<String, Object>) map.get("deduplication")));

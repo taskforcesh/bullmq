@@ -1,14 +1,25 @@
 package io.github.taskforcesh.bullmq.backend.redis;
 
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
-import io.lettuce.core.*;
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisURI;
+import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.api.StatefulConnection;
 import io.lettuce.core.api.StatefulRedisConnection;
-import io.lettuce.core.api.sync.*;
+import io.lettuce.core.api.sync.RedisCommands;
+import io.lettuce.core.api.sync.RedisHashCommands;
+import io.lettuce.core.api.sync.RedisKeyCommands;
+import io.lettuce.core.api.sync.RedisListCommands;
+import io.lettuce.core.api.sync.RedisScriptingCommands;
+import io.lettuce.core.api.sync.RedisServerCommands;
+import io.lettuce.core.api.sync.RedisSortedSetCommands;
+import io.lettuce.core.api.sync.RedisStreamCommands;
+import io.lettuce.core.api.sync.RedisStringCommands;
 import io.lettuce.core.cluster.RedisClusterClient;
 import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
 import io.lettuce.core.cluster.api.sync.RedisClusterCommands;
@@ -220,6 +231,15 @@ public final class RedisConnection implements AutoCloseable {
     return keys().expire(key, seconds);
   }
 
+  /**
+   * Returns the standalone command connection for MULTI/EXEC flows, or {@code null} in cluster mode
+   * (where cross-queue transactions are not atomic).
+   */
+  public StatefulRedisConnection<byte[], byte[]> standaloneCommandConnection() {
+    requireConnected();
+    return isCluster ? null : (StatefulRedisConnection<byte[], byte[]>) commandConnection;
+  }
+
   /** Gets the blocking connection for long-running operations. */
   public StatefulConnection<byte[], byte[]> blockingConnection() {
     if (blockingConnection == null || !blockingConnection.isOpen()) {
@@ -255,9 +275,7 @@ public final class RedisConnection implements AutoCloseable {
    */
   public String scriptLoad(String script) {
     requireConnected();
-    return isCluster
-        ? clusterSyncCommands.scriptLoad(script)
-        : syncCommands.scriptLoad(script);
+    return isCluster ? clusterSyncCommands.scriptLoad(script) : syncCommands.scriptLoad(script);
   }
 
   /**
@@ -305,8 +323,7 @@ public final class RedisConnection implements AutoCloseable {
     if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
       return clusterConn.sync().evalsha(sha1, type, keyArray, argArray);
     }
-    return ((StatefulRedisConnection<byte[], byte[]>)
-            conn)
+    return ((StatefulRedisConnection<byte[], byte[]>) conn)
         .sync()
         .evalsha(sha1, type, keyArray, argArray);
   }
@@ -484,8 +501,7 @@ public final class RedisConnection implements AutoCloseable {
         uriBuilder.withSsl(true);
       }
 
-      var resources =
-          clientResources != null ? clientResources : DefaultClientResources.create();
+      var resources = clientResources != null ? clientResources : DefaultClientResources.create();
 
       if (clusterUris != null && !clusterUris.isEmpty()) {
         return new RedisConnection(clusterUris, clientName, timeout, resources);

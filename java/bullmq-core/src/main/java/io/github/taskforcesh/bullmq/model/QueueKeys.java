@@ -17,8 +17,8 @@ import java.util.Map;
 public final class QueueKeys {
 
   /**
-   * The exact 19 key types used by the reference runtimes. Order matters for {@link #getKeys()}
-   * and for parity tests.
+   * The exact 19 key types used by the reference runtimes. Order matters for {@link #getKeys()} and
+   * for parity tests.
    */
   private static final String[] KEY_TYPES = {
     "",
@@ -251,49 +251,65 @@ public final class QueueKeys {
     return getBaseKey();
   }
 
-  /** @deprecated Use {@link #getJobLogsKey(String)}. */
+  /**
+   * @deprecated Use {@link #getJobLogsKey(String)}.
+   */
   @Deprecated
   public String getJobLogsKey() {
     return getBaseKey();
   }
 
-  /** @deprecated Use {@link #getDependenciesKey(String)}. */
+  /**
+   * @deprecated Use {@link #getDependenciesKey(String)}.
+   */
   @Deprecated
   public String getDependenciesKey() {
     return getBaseKey();
   }
 
-  /** @deprecated Use {@link #getDependentsKey(String)}. */
+  /**
+   * @deprecated Use {@link #getDependentsKey(String)}.
+   */
   @Deprecated
   public String getDependentsKey() {
     return getBaseKey();
   }
 
-  /** @deprecated Use {@link #getProgressKey(String)}. */
+  /**
+   * @deprecated Use {@link #getProgressKey(String)}.
+   */
   @Deprecated
   public String getJobProgressKey() {
     return getBaseKey();
   }
 
-  /** @deprecated Use {@link #getLimiterKey()}. */
+  /**
+   * @deprecated Use {@link #getLimiterKey()}.
+   */
   @Deprecated
   public String getRateLimiterKey() {
     return getLimiterKey();
   }
 
-  /** @deprecated Use {@link #getLimiterKey()}. */
+  /**
+   * @deprecated Use {@link #getLimiterKey()}.
+   */
   @Deprecated
   public String getRateLimiterMaxKey() {
     return getLimiterKey();
   }
 
-  /** @deprecated Use {@link #getMetricsKey(String)}. */
+  /**
+   * @deprecated Use {@link #getMetricsKey(String)}.
+   */
   @Deprecated
   public String getMetricsKey() {
     return toKey("metrics");
   }
 
-  /** @deprecated Use {@link #getLockKey(String)}. */
+  /**
+   * @deprecated Use {@link #getLockKey(String)}.
+   */
   @Deprecated
   public String getLockKey() {
     return getBaseKey();

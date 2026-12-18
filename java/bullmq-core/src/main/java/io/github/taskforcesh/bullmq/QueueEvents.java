@@ -3,7 +3,15 @@ package io.github.taskforcesh.bullmq;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -51,7 +59,8 @@ public final class QueueEvents {
     this.queue = queue;
     this.options = options;
     this.backend = queue.getBackend();
-    String start = options.lastEventId != null && !options.lastEventId.isEmpty() ? options.lastEventId : "0-0";
+    String start =
+        options.lastEventId != null && !options.lastEventId.isEmpty() ? options.lastEventId : "0-0";
     this.lastEventId = new AtomicReference<>(start);
 
     this.scheduler =
@@ -99,11 +108,7 @@ public final class QueueEvents {
 
     // Start event consumption loop
     consumeFuture =
-        scheduler.scheduleWithFixedDelay(
-            this::consumeEvents,
-            0,
-            100,
-            TimeUnit.MILLISECONDS);
+        scheduler.scheduleWithFixedDelay(this::consumeEvents, 0, 100, TimeUnit.MILLISECONDS);
   }
 
   private void consumeEvents() {
@@ -136,11 +141,20 @@ public final class QueueEvents {
           // Parse event from stream entry
           @SuppressWarnings("unchecked")
           Map<Object, Object> body = (Map<Object, Object>) (Map<?, ?>) entry.getBody();
-          java.util.function.Function<Object, String> S = o -> o == null ? "" : (o instanceof byte[] b ? new String(b, java.nio.charset.StandardCharsets.UTF_8) : String.valueOf(o));
-          java.util.function.Function<String, String> get = k -> {
-            for (var e : body.entrySet()) { if (k.equals(S.apply(e.getKey()))) return S.apply(e.getValue()); }
-            return "";
-          };
+          java.util.function.Function<Object, String> S =
+              o ->
+                  o == null
+                      ? ""
+                      : (o instanceof byte[] b
+                          ? new String(b, java.nio.charset.StandardCharsets.UTF_8)
+                          : String.valueOf(o));
+          java.util.function.Function<String, String> get =
+              k -> {
+                for (var e : body.entrySet()) {
+                  if (k.equals(S.apply(e.getKey()))) return S.apply(e.getValue());
+                }
+                return "";
+              };
           String eventType = get.apply("event");
           if (eventType.isEmpty()) eventType = "unknown";
           String jobId = get.apply("jobId");
@@ -153,11 +167,22 @@ public final class QueueEvents {
           String delay = get.apply("delay");
           String attemptsMade = get.apply("attemptsMade");
           long timestamp = 0L;
-          try { String ts = get.apply("ms"); if (ts.isEmpty()) ts = get.apply("timestamp"); if (!ts.isEmpty()) timestamp = Long.parseLong(ts); } catch (Exception ignored) {}
+          try {
+            String ts = get.apply("ms");
+            if (ts.isEmpty()) ts = get.apply("timestamp");
+            if (!ts.isEmpty()) timestamp = Long.parseLong(ts);
+          } catch (Exception ignored) {
+          }
           int attempts = 0;
-          try { if (!attemptsMade.isEmpty()) attempts = Integer.parseInt(attemptsMade); } catch (Exception ignored) {}
+          try {
+            if (!attemptsMade.isEmpty()) attempts = Integer.parseInt(attemptsMade);
+          } catch (Exception ignored) {
+          }
           long delayMs = 0L;
-          try { if (!delay.isEmpty()) delayMs = Long.parseLong(delay); } catch (Exception ignored) {}
+          try {
+            if (!delay.isEmpty()) delayMs = Long.parseLong(delay);
+          } catch (Exception ignored) {
+          }
 
           var eventEntry =
               EventEntry.builder()

@@ -179,7 +179,6 @@ import io.github.taskforcesh.bullmq.backend.BackendBuilder;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
 import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
-import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 
 import java.time.Duration;
 import java.util.concurrent.CompletionStage;
@@ -204,7 +203,7 @@ public class QuickStart {
 
         var queue = new Queue(backend, "my-queue", queueOpts.prefix);
 
-        // Add a job (use AddJobOptions' canonical constructor for all options)
+        // Add a job (AddJobOptions.builder() accepts every option)
         CompletionStage<String> jobIdFuture =
             queue.addJob("send-email", "{\"to\":\"user@example.com\",\"subject\":\"Hello\"}");
 
@@ -507,19 +506,23 @@ public class QueueService {
     
     private final io.github.taskforcesh.bullmq.spring.lifecycle.BullMQLifecycleAutoConfiguration.WorkerFactory workerFactory;
     private final io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration.BullMQMetricsBinder metricsBinder;
+    private final io.github.taskforcesh.bullmq.spring.BullMQProperties properties;
     
     public QueueService(
         io.github.taskforcesh.bullmq.spring.lifecycle.BullMQLifecycleAutoConfiguration.WorkerFactory workerFactory,
-        io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration.BullMQMetricsBinder metricsBinder
+        io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration.BullMQMetricsBinder metricsBinder,
+        io.github.taskforcesh.bullmq.spring.BullMQProperties properties
     ) {
         this.workerFactory = workerFactory;
         this.metricsBinder = metricsBinder;
+        this.properties = properties;
     }
     
     public void setupWorker() {
         var queueOpts = io.github.taskforcesh.bullmq.opts.QueueBaseOptions.builder()
             .name("my-queue")
-            .prefix("bull")
+            .prefix(properties.getPrefix())
+            .connection(properties.getRedis().toConnectionOptions())
             .build();
         
         Worker worker = workerFactory.createWorker("my-queue", queueOpts, job -> {
