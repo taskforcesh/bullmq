@@ -1,7 +1,7 @@
 defmodule BullMQ.MixProject do
   use Mix.Project
 
-  @version "2.5.0"
+  @version "2.5.2"
   @source_url "https://github.com/taskforcesh/bullmq"
   @description "A powerful, fast, and robust job queue for Elixir backed by Redis"
 
@@ -68,7 +68,7 @@ defmodule BullMQ.MixProject do
       {:redix, "== 1.10.0"},
 
       # PostgreSQL client (optional backend)
-      {:postgrex, "== 0.23.0", optional: true},
+      {:postgrex, "== 0.23.1", optional: true},
 
       # Connection pooling
       {:nimble_pool, "== 1.2.0"},
