@@ -3,8 +3,16 @@ package io.github.taskforcesh.bullmq.backend;
 import java.util.List;
 import java.util.concurrent.CompletionStage;
 
-import io.github.taskforcesh.bullmq.model.*;
-import io.github.taskforcesh.bullmq.opts.*;
+import io.github.taskforcesh.bullmq.model.FlowJobNode;
+import io.github.taskforcesh.bullmq.model.FlowNode;
+import io.github.taskforcesh.bullmq.model.JobData;
+import io.github.taskforcesh.bullmq.model.JobState;
+import io.github.taskforcesh.bullmq.model.MarkerResult;
+import io.github.taskforcesh.bullmq.model.MoveToFinishedResult;
+import io.github.taskforcesh.bullmq.model.NextJobData;
+import io.github.taskforcesh.bullmq.model.QueueKeys;
+import io.github.taskforcesh.bullmq.model.SchedulerData;
+import io.github.taskforcesh.bullmq.model.SchedulerResult;
 
 /** Interface for queue backend operations. All methods delegate to Lua scripts for atomicity. */
 public interface IQueueBackend {
@@ -39,6 +47,16 @@ public interface IQueueBackend {
 
   // Job operations
   CompletionStage<String> addJob(AddJobOptions options);
+
+  /**
+   * Adds a whole job tree atomically. Nodes keep their own queue/prefix identity and every ID is
+   * allocated before insertion so children can reference their parent.
+   */
+  CompletionStage<FlowJobNode> addFlow(FlowNode flow);
+
+  /** Attaches children to an existing parent atomically, without recreating the parent. */
+  CompletionStage<List<FlowJobNode>> addChildrenFlow(
+      String parentId, String parentQueue, String prefix, List<FlowNode> children);
 
   CompletionStage<List<String>> addJobs(List<AddJobOptions> optionsList);
 
@@ -133,6 +151,17 @@ public interface IQueueBackend {
   CompletionStage<List<SchedulerData>> getJobSchedulers(int start, int end);
 
   CompletionStage<Long> getSchedulersCount();
+
+  /** Returns whether a scheduler id is registered in this queue. */
+  CompletionStage<Boolean> isJobScheduler(String schedulerId);
+
+  /** Advances a scheduler to its next iteration without changing its template. */
+  CompletionStage<String> updateJobSchedulerNextMillis(
+      String schedulerId,
+      long nextMillis,
+      String templateData,
+      java.util.Map<String, Object> delayedJobOpts,
+      String producerId);
 
   // Rate limiting
   CompletionStage<Long> getRateLimitTtl(int maxJobs, long windowMs);

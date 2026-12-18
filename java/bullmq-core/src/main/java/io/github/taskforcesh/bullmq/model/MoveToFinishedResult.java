@@ -97,7 +97,13 @@ public final class MoveToFinishedResult {
 
     public MoveToFinishedResult build() {
       return new MoveToFinishedResult(
-          finished, removedOnComplete, removedOnFail, parentFailed, parentCompleted, next, finishedOn);
+          finished,
+          removedOnComplete,
+          removedOnFail,
+          parentFailed,
+          parentCompleted,
+          next,
+          finishedOn);
     }
   }
 

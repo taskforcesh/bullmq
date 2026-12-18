@@ -1,20 +1,18 @@
 package io.github.taskforcesh.bullmq.serialization;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import org.msgpack.core.MessagePack;
 import org.msgpack.core.MessagePacker;
 import org.msgpack.core.MessageUnpacker;
-import org.msgpack.value.Value;
-import org.msgpack.value.ValueFactory;
 import org.msgpack.value.ArrayValue;
 import org.msgpack.value.MapValue;
-import org.msgpack.value.StringValue;
-import org.msgpack.value.IntegerValue;
-import org.msgpack.value.BooleanValue;
-import org.msgpack.value.NilValue;
-
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.util.*;
+import org.msgpack.value.Value;
 
 /**
  * MessagePack serializer using msgpack-core directly. Matches C# MessagePack serialization exactly.
@@ -80,7 +78,10 @@ public final class MessagePackSerializer {
     } else if (value instanceof Boolean) {
       packer.packBoolean((Boolean) value);
     } else if (value instanceof Number) {
-      if (value instanceof Long || value instanceof Integer || value instanceof Short || value instanceof Byte) {
+      if (value instanceof Long
+          || value instanceof Integer
+          || value instanceof Short
+          || value instanceof Byte) {
         packer.packLong(((Number) value).longValue());
       } else {
         packer.packDouble(((Number) value).doubleValue());

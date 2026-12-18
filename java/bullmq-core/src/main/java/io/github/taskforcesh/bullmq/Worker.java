@@ -4,13 +4,28 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import io.github.taskforcesh.bullmq.backend.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import io.github.taskforcesh.bullmq.backend.ExtendLocksOptions;
+import io.github.taskforcesh.bullmq.backend.IQueueBackend;
+import io.github.taskforcesh.bullmq.backend.MoveStalledJobsOptions;
+import io.github.taskforcesh.bullmq.backend.MoveToActiveOptions;
 import io.github.taskforcesh.bullmq.model.JobData;
 import io.github.taskforcesh.bullmq.model.MoveToFinishedResult;
 import io.github.taskforcesh.bullmq.model.NextJobData;
@@ -118,8 +133,7 @@ public final class Worker {
     closing.set(false);
     queue.connectBlocking();
 
-    CompletableFuture<Void> loop =
-        CompletableFuture.runAsync(this::processingLoop, fetchExecutor);
+    CompletableFuture<Void> loop = CompletableFuture.runAsync(this::processingLoop, fetchExecutor);
     runningTasks.add(loop);
 
     if (!options.skipStalledCheck) {
@@ -162,16 +176,18 @@ public final class Worker {
         }
 
         String token = fetched.token;
-        Job job = new Job(
-            backend,
-            next.id,
-            queue.getName(),
-            toJobData(next),
-            options.name != null ? options.name : "bull",
-            options.lockDuration,
-            limiterMap());
+        Job job =
+            new Job(
+                backend,
+                next.id,
+                queue.getName(),
+                toJobData(next),
+                options.name != null ? options.name : "bull",
+                options.lockDuration,
+                limiterMap());
         activeJobs.incrementAndGet();
         activeTokens.put(job.getId(), token);
+        rescheduleIfNeeded(job);
 
         CompletableFuture<Void> done = new CompletableFuture<>();
         done.whenComplete((ignored, error) -> slots.release());
@@ -186,6 +202,70 @@ public final class Worker {
         }
       }
     }
+  }
+
+  /**
+   * When the fetched job was produced by a scheduler, enqueue the scheduler's next iteration. The
+   * Lua update script only advances the scheduler when the producer id still owns the previous
+   * iteration, so duplicate fetch attempts are harmless.
+   */
+  @SuppressWarnings("unchecked")
+  private void rescheduleIfNeeded(Job job) {
+    String schedulerId = job.getData() != null ? job.getData().repeatJobKey : null;
+    if (schedulerId == null || schedulerId.isEmpty()) {
+      return;
+    }
+    CompletableFuture.runAsync(
+        () -> {
+          try {
+            if (!Boolean.TRUE.equals(
+                backend.isJobScheduler(schedulerId).toCompletableFuture().join())) {
+              return;
+            }
+            var opts = new ObjectMapper().readValue(job.getData().opts, Map.class);
+            Object repeatObj = opts.get("repeat");
+            Map<String, Object> repeat =
+                repeatObj instanceof Map<?, ?> m
+                    ? new java.util.LinkedHashMap<>((Map<String, Object>) m)
+                    : new java.util.LinkedHashMap<>();
+            long now = System.currentTimeMillis();
+            long prev =
+                repeat.get("prevMillis") instanceof Number n
+                    ? n.longValue()
+                    : job.getData().timestamp > 0 ? job.getData().timestamp : now;
+            long next;
+            Object everyObj = repeat.get("every");
+            Object patternObj =
+                repeat.containsKey("pattern") ? repeat.get("pattern") : repeat.get("cron");
+            Object endObj = repeat.get("endDate");
+            Long end = endObj instanceof Number n ? n.longValue() : null;
+            if (everyObj instanceof Number n && n.longValue() > 0) {
+              long every = n.longValue();
+              next = (prev / every) * every + every;
+              Object startObj = repeat.get("startDate");
+              if (startObj instanceof Number sn && next < sn.longValue()) next = sn.longValue();
+            } else if (patternObj != null) {
+              String tz = repeat.get("tz") != null ? repeat.get("tz").toString() : null;
+              next = JobScheduler.nextCronMillis(patternObj.toString(), tz, prev, end);
+            } else {
+              return;
+            }
+            if (end != null && next > end) {
+              return;
+            }
+            Map<String, Object> delayedOpts = new java.util.LinkedHashMap<>(opts);
+            delayedOpts.put("prevMillis", next);
+            delayedOpts.put("repeat", repeat);
+            backend
+                .updateJobSchedulerNextMillis(
+                    schedulerId, next, job.getData().data, delayedOpts, job.getId())
+                .toCompletableFuture()
+                .join();
+          } catch (Throwable t) {
+            errorHandler.accept(t);
+          }
+        },
+        jobExecutor);
   }
 
   private record FetchResult(NextJobData data, String token) {}
@@ -205,7 +285,8 @@ public final class Worker {
             limiter != null ? limiter.maxJobs() : 0,
             limiter != null ? limiter.windowMs() : 0);
     try {
-      return new FetchResult(backend.moveToActive(optionsForFetch).toCompletableFuture().join(), token);
+      return new FetchResult(
+          backend.moveToActive(optionsForFetch).toCompletableFuture().join(), token);
     } catch (CompletionException e) {
       errorHandler.accept(e.getCause() != null ? e.getCause() : e);
       return new FetchResult(null, token);
@@ -222,7 +303,8 @@ public final class Worker {
       return Math.max(1, Math.min(next.rateLimitDelay, cap));
     }
     if (next.delayUntil > 0) {
-      return Math.max(1, Math.min(next.delayUntil - now, options.drainDelay > 0 ? options.drainDelay : 5000));
+      return Math.max(
+          1, Math.min(next.delayUntil - now, options.drainDelay > 0 ? options.drainDelay : 5000));
     }
     return options.drainDelay > 0 ? options.drainDelay : 500;
   }
@@ -250,7 +332,9 @@ public final class Worker {
     CompletionStage<String> stage;
     try {
       if (job.getData().deferredFailure != null && !job.getData().deferredFailure.isEmpty()) {
-        stage = CompletableFuture.failedFuture(new IllegalStateException(job.getData().deferredFailure));
+        stage =
+            CompletableFuture.failedFuture(
+                new IllegalStateException(job.getData().deferredFailure));
       } else {
         stage = processor.apply(job);
         if (stage == null) stage = CompletableFuture.completedFuture(null);
@@ -269,13 +353,7 @@ public final class Worker {
                       Throwable failure = error != null ? unwrap(error) : null;
                       CompletionStage<MoveToFinishedResult> finish =
                           failure == null
-                              ? job.complete(
-                                  value,
-                                  token,
-                                  !closing.get(),
-                                  null,
-                                  0,
-                                  null)
+                              ? job.complete(value, token, !closing.get(), null, 0, null)
                               : handleJobFailure(job, token, failure);
                       finish.whenComplete(
                           (finishResult, finishError) -> {
@@ -290,14 +368,15 @@ public final class Worker {
                                 && !finishResult.next.id.isEmpty()
                                 && running.get()
                                 && !closing.get()) {
-                              Job nextJob = new Job(
-                                  backend,
-                                  finishResult.next.id,
-                                  queue.getName(),
-                                  toJobData(finishResult.next),
-                                  options.name != null ? options.name : "bull",
-                                  options.lockDuration,
-                                  limiterMap());
+                              Job nextJob =
+                                  new Job(
+                                      backend,
+                                      finishResult.next.id,
+                                      queue.getName(),
+                                      toJobData(finishResult.next),
+                                      options.name != null ? options.name : "bull",
+                                      options.lockDuration,
+                                      limiterMap());
                               activeJobs.incrementAndGet();
                               activeTokens.put(nextJob.getId(), token);
                               processJobSlot(nextJob, token, done);
@@ -317,26 +396,12 @@ public final class Worker {
 
     boolean exhausted = job.attemptsMade() + 1 >= job.attempts();
     if (exhausted || error instanceof UnrecoverableException) {
-      return job.fail(
-          reason,
-          stackTrace,
-          token,
-          !closing.get(),
-          null,
-          0,
-          fields);
+      return job.fail(reason, stackTrace, token, !closing.get(), null, 0, fields);
     }
 
     long delay = calculateBackoff(job);
     if (delay < 0) {
-      return job.fail(
-          reason,
-          stackTrace,
-          token,
-          !closing.get(),
-          null,
-          0,
-          fields);
+      return job.fail(reason, stackTrace, token, !closing.get(), null, 0, fields);
     }
     if (delay == 0 && job.option("backoff") == null) {
       return backend

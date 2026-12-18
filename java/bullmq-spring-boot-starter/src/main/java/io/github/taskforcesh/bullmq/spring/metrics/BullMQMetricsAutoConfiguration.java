@@ -3,6 +3,7 @@ package io.github.taskforcesh.bullmq.spring.metrics;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -12,6 +13,7 @@ import io.github.taskforcesh.bullmq.Queue;
 import io.github.taskforcesh.bullmq.Worker;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.backend.JobCounts;
+import io.github.taskforcesh.bullmq.spring.BullMQAutoConfiguration;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -23,6 +25,10 @@ import io.micrometer.core.instrument.binder.MeterBinder;
  * Micrometer.
  */
 @AutoConfiguration
+@AutoConfigureAfter(
+    value = BullMQAutoConfiguration.class,
+    // Referenced by name so the starter keeps working without Actuator on the classpath.
+    name = "org.springframework.boot.actuate.autoconfigure.metrics.MetricsAutoConfiguration")
 @ConditionalOnClass(MeterRegistry.class)
 @ConditionalOnBean({IQueueBackend.class, MeterRegistry.class})
 public class BullMQMetricsAutoConfiguration {
@@ -84,7 +90,9 @@ public class BullMQMetricsAutoConfiguration {
           .description("Total jobs completed")
           .register(registry);
 
-      Counter.builder(prefix + ".jobs.failed.total").description("Total jobs failed").register(registry);
+      Counter.builder(prefix + ".jobs.failed.total")
+          .description("Total jobs failed")
+          .register(registry);
 
       // Processing time
       Timer.builder(prefix + ".processing.time")

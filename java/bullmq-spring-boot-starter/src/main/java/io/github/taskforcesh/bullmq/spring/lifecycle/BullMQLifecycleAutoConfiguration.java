@@ -143,12 +143,17 @@ public class BullMQLifecycleAutoConfiguration {
           queueOptions.getConnection() != null
               ? io.github.taskforcesh.bullmq.backend.BackendBuilder.create(
                       queueOptions.getConnection(), queueOptions)
-                  .buildAndWaitReady(java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1))
+                  .buildAndWaitReady(
+                      java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1))
               : null;
       if (backend == null) {
         throw new IllegalStateException("Cannot create worker without backend");
       }
-      Queue queue = new Queue(backend, queueName, queueOptions.getPrefix() != null ? queueOptions.getPrefix() : backend.getPrefix());
+      Queue queue =
+          new Queue(
+              backend,
+              queueName,
+              queueOptions.getPrefix() != null ? queueOptions.getPrefix() : backend.getPrefix());
       Worker worker = Worker.create(queue, processor, workerOptions);
       registry.registerWorker(queueName, worker);
       return worker;

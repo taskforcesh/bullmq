@@ -25,8 +25,7 @@ class OptsCodecTest {
   @Test
   void doesNotPersistStackOrSizeLimits() {
     var storage =
-        codec.toStorageMap(
-            JobsOptions.builder().stackTraceLimit(10).sizeLimit(2048L).build());
+        codec.toStorageMap(JobsOptions.builder().stackTraceLimit(10).sizeLimit(2048L).build());
 
     assertThat(storage).doesNotContainKeys("stackTraceLimit", "sizeLimit");
   }
@@ -64,10 +63,7 @@ class OptsCodecTest {
   @Test
   void keepsLongNamesForNonCompressedOptions() {
     var opts =
-        JobsOptions.builder()
-            .removeOnComplete(KeepJobs.count(10))
-            .removeOnFail(true)
-            .build();
+        JobsOptions.builder().removeOnComplete(KeepJobs.count(10)).removeOnFail(true).build();
 
     var encoded = codec.encodeOptsKeys(codec.toStorageMap(opts));
 
@@ -104,8 +100,7 @@ class OptsCodecTest {
   @Test
   void encodedBytesUseShortKeys() {
     var bytes =
-        codec.encodeJobOpts(
-            JobsOptions.builder().attempts(1).delay(0L).keepLogs(3).build());
+        codec.encodeJobOpts(JobsOptions.builder().attempts(1).delay(0L).keepLogs(3).build());
     Map<String, Object> map = codec.decodeToMap(bytes);
 
     assertThat(map).containsKeys("attempts", "delay", "kl").doesNotContainKey("keepLogs");

@@ -28,7 +28,8 @@ class LuaScriptRegistryTest {
 
   @Test
   void loadsBundledIncludes() {
-    assertThat(registry.getIncludeNames()).contains("storeJob", "addJobInTargetList", "deduplicateJob");
+    assertThat(registry.getIncludeNames())
+        .contains("storeJob", "addJobInTargetList", "deduplicateJob");
     assertThat(registry.getInclude("storeJob")).isNotBlank();
   }
 

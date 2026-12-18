@@ -8,7 +8,6 @@ import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.NestedConfigurationProperty;
 
-import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
 import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.opts.QueueSettings;
 import io.github.taskforcesh.bullmq.opts.RateLimiterOptions;
@@ -40,43 +39,139 @@ public class BullMQProperties {
     private Duration timeout = Duration.ofSeconds(5);
     private boolean useSsl = false;
     private String sentinelMaster;
-    private java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.SentinelNode> sentinelNodes;
-    private java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.ClusterNode> clusterNodes;
+    private java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.SentinelNode>
+        sentinelNodes;
+    private java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.ClusterNode>
+        clusterNodes;
     private boolean enableOfflineQueue = true;
     private boolean enableReadyCheck = true;
     private int maxRetriesPerRequest = 3;
 
-    public String getHost() { return host; }
-    public void setHost(String host) { this.host = host; }
-    public int getPort() { return port; }
-    public void setPort(int port) { this.port = port; }
-    public String getPassword() { return password; }
-    public void setPassword(String password) { this.password = password; }
-    public int getDatabase() { return database; }
-    public void setDatabase(int database) { this.database = database; }
-    public String getClientName() { return clientName; }
-    public void setClientName(String clientName) { this.clientName = clientName; }
-    public Duration getTimeout() { return timeout; }
-    public void setTimeout(Duration timeout) { this.timeout = timeout; }
-    public boolean isUseSsl() { return useSsl; }
-    public void setUseSsl(boolean useSsl) { this.useSsl = useSsl; }
-    public String getSentinelMaster() { return sentinelMaster; }
-    public void setSentinelMaster(String sentinelMaster) { this.sentinelMaster = sentinelMaster; }
-    public java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.SentinelNode> getSentinelNodes() { return sentinelNodes; }
-    public void setSentinelNodes(java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.SentinelNode> sentinelNodes) { this.sentinelNodes = sentinelNodes; }
-    public java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.ClusterNode> getClusterNodes() { return clusterNodes; }
-    public void setClusterNodes(java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.ClusterNode> clusterNodes) { this.clusterNodes = clusterNodes; }
-    public boolean isEnableOfflineQueue() { return enableOfflineQueue; }
-    public void setEnableOfflineQueue(boolean enableOfflineQueue) { this.enableOfflineQueue = enableOfflineQueue; }
-    public boolean isEnableReadyCheck() { return enableReadyCheck; }
-    public void setEnableReadyCheck(boolean enableReadyCheck) { this.enableReadyCheck = enableReadyCheck; }
-    public int getMaxRetriesPerRequest() { return maxRetriesPerRequest; }
-    public void setMaxRetriesPerRequest(int maxRetriesPerRequest) { this.maxRetriesPerRequest = maxRetriesPerRequest; }
+    public String getHost() {
+      return host;
+    }
+
+    public void setHost(String host) {
+      this.host = host;
+    }
+
+    public int getPort() {
+      return port;
+    }
+
+    public void setPort(int port) {
+      this.port = port;
+    }
+
+    public String getPassword() {
+      return password;
+    }
+
+    public void setPassword(String password) {
+      this.password = password;
+    }
+
+    public int getDatabase() {
+      return database;
+    }
+
+    public void setDatabase(int database) {
+      this.database = database;
+    }
+
+    public String getClientName() {
+      return clientName;
+    }
+
+    public void setClientName(String clientName) {
+      this.clientName = clientName;
+    }
+
+    public Duration getTimeout() {
+      return timeout;
+    }
+
+    public void setTimeout(Duration timeout) {
+      this.timeout = timeout;
+    }
+
+    public boolean isUseSsl() {
+      return useSsl;
+    }
+
+    public void setUseSsl(boolean useSsl) {
+      this.useSsl = useSsl;
+    }
+
+    public String getSentinelMaster() {
+      return sentinelMaster;
+    }
+
+    public void setSentinelMaster(String sentinelMaster) {
+      this.sentinelMaster = sentinelMaster;
+    }
+
+    public java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.SentinelNode>
+        getSentinelNodes() {
+      return sentinelNodes;
+    }
+
+    public void setSentinelNodes(
+        java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.SentinelNode>
+            sentinelNodes) {
+      this.sentinelNodes = sentinelNodes;
+    }
+
+    public java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.ClusterNode>
+        getClusterNodes() {
+      return clusterNodes;
+    }
+
+    public void setClusterNodes(
+        java.util.List<io.github.taskforcesh.bullmq.opts.ConnectionOptions.ClusterNode>
+            clusterNodes) {
+      this.clusterNodes = clusterNodes;
+    }
+
+    public boolean isEnableOfflineQueue() {
+      return enableOfflineQueue;
+    }
+
+    public void setEnableOfflineQueue(boolean enableOfflineQueue) {
+      this.enableOfflineQueue = enableOfflineQueue;
+    }
+
+    public boolean isEnableReadyCheck() {
+      return enableReadyCheck;
+    }
+
+    public void setEnableReadyCheck(boolean enableReadyCheck) {
+      this.enableReadyCheck = enableReadyCheck;
+    }
+
+    public int getMaxRetriesPerRequest() {
+      return maxRetriesPerRequest;
+    }
+
+    public void setMaxRetriesPerRequest(int maxRetriesPerRequest) {
+      this.maxRetriesPerRequest = maxRetriesPerRequest;
+    }
 
     public io.github.taskforcesh.bullmq.opts.ConnectionOptions toConnectionOptions() {
       return new io.github.taskforcesh.bullmq.opts.ConnectionOptions(
-          host, port, password, database, clientName, timeout, useSsl, sentinelMaster,
-          sentinelNodes, clusterNodes, enableOfflineQueue, enableReadyCheck, maxRetriesPerRequest,
+          host,
+          port,
+          password,
+          database,
+          clientName,
+          timeout,
+          useSsl,
+          sentinelMaster,
+          sentinelNodes,
+          clusterNodes,
+          enableOfflineQueue,
+          enableReadyCheck,
+          maxRetriesPerRequest,
           null);
     }
   }

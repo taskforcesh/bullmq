@@ -6,7 +6,8 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
-import io.lettuce.core.*;
+import io.lettuce.core.RedisException;
+import io.lettuce.core.ScriptOutputType;
 import io.lettuce.core.codec.RedisCodec;
 
 /**
@@ -53,8 +54,8 @@ public final class LettuceScriptExecutor {
   /**
    * Executes a script whose reply is an integer, using {@link ScriptOutputType#INTEGER}. Use this
    * instead of {@link #evalShaRaw} for scripts such as {@code updateData}, {@code extendLock} or
-   * {@code moveToFinished} that return integer status codes: {@code MULTI} would return a
-   * {@link Long} but the dedicated integer type fails loudly if the script contract changes.
+   * {@code moveToFinished} that return integer status codes: {@code MULTI} would return a {@link
+   * Long} but the dedicated integer type fails loudly if the script contract changes.
    */
   public long evalShaInteger(String scriptName, List<byte[]> keys, List<byte[]> args) {
     var script = registry.require(scriptName);

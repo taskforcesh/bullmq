@@ -5,7 +5,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.*;
+import java.util.Collections;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
@@ -217,7 +219,8 @@ public final class LuaScriptRegistry {
   /** Expands @include directives in Lua script content iteratively until no more includes. */
   private String expandIncludes(String content) {
     var result = content;
-    // Match both --- @include "includes/name" and --- @include "name" (Lua comment style with 3 dashes)
+    // Match both --- @include "includes/name" and --- @include "name" (Lua comment style with 3
+    // dashes)
     var includePattern = Pattern.compile("--- @include\\s+\"(?:includes/)?([^\"]+)\"");
     var expandedIncludes = new java.util.HashSet<String>();
     boolean changed;
@@ -253,7 +256,8 @@ public final class LuaScriptRegistry {
       result = buffer.toString();
       iterations++;
       if (iterations > 100) {
-        throw new IllegalStateException("Too many include expansion iterations, possible circular reference");
+        throw new IllegalStateException(
+            "Too many include expansion iterations, possible circular reference");
       }
     } while (changed);
     return result;

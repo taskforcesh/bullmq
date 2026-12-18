@@ -58,7 +58,7 @@ class RedisBackendCoreTest extends RedisTestBase {
 
   @BeforeEach
   void flush() {
-    backend.getConnection().sync().flushall();
+    backend.getConnection().flushAll();
   }
 
   @AfterAll
@@ -74,30 +74,14 @@ class RedisBackendCoreTest extends RedisTestBase {
 
   private AddJobOptions job(String name, String data, String id, int priority, long delay) {
     return new AddJobOptions(
-        name,
-        data,
-        null,
-        id,
-        0,
-        priority,
-        delay,
-        1,
-        null,
-        false,
-        null,
-        null,
-        0,
-        0,
-        0,
-        null,
-        null,
-        null,
-        0);
+        name, data, null, id, 0, priority, delay, 1, null, false, null, null, 0, 0, 0, null, null,
+        null, 0);
   }
 
   @Test
   void addsStandardJobAndReadsItBack() {
-    var jobId = backend.addJob(standardJob("standard", "{\"value\":1}")).toCompletableFuture().join();
+    var jobId =
+        backend.addJob(standardJob("standard", "{\"value\":1}")).toCompletableFuture().join();
 
     assertThat(jobId).isNotBlank();
 
@@ -109,7 +93,7 @@ class RedisBackendCoreTest extends RedisTestBase {
 
     // The job hash must live under the reference job key: <prefix>:<name>:<id>.
     var exists =
-        backend.getConnection().sync().exists((PREFIX + ":" + QUEUE_NAME + ":" + jobId).getBytes());
+        backend.getConnection().keys().exists((PREFIX + ":" + QUEUE_NAME + ":" + jobId).getBytes());
     assertThat(exists).isEqualTo(1);
   }
 
@@ -139,8 +123,7 @@ class RedisBackendCoreTest extends RedisTestBase {
 
   @Test
   void routesDelayedJobsToTheDelayedSet() {
-    var jobId =
-        backend.addJob(job("delayed", "{}", null, 0, 60_000L)).toCompletableFuture().join();
+    var jobId = backend.addJob(job("delayed", "{}", null, 0, 60_000L)).toCompletableFuture().join();
 
     assertThat(backend.getState(jobId).toCompletableFuture().join()).isEqualTo(JobState.DELAYED);
 
@@ -173,7 +156,8 @@ class RedisBackendCoreTest extends RedisTestBase {
 
   @Test
   void getsJobsByState() {
-    var jobId = backend.addJob(standardJob("by-state", "{\"ok\":true}")).toCompletableFuture().join();
+    var jobId =
+        backend.addJob(standardJob("by-state", "{\"ok\":true}")).toCompletableFuture().join();
 
     List<JobData> jobs =
         backend
@@ -191,7 +175,7 @@ class RedisBackendCoreTest extends RedisTestBase {
   void fallsBackToEvalWhenScriptCacheIsFlushed() {
     var jobId = backend.addJob(standardJob("noscript", "{}")).toCompletableFuture().join();
 
-    backend.getConnection().sync().scriptFlush();
+    backend.getConnection().scriptFlush();
 
     // The first call after the flush must transparently fall back to EVAL.
     assertThat(backend.getState(jobId).toCompletableFuture().join()).isEqualTo(JobState.WAITING);

@@ -327,7 +327,8 @@ public final class Job {
     return fallback;
   }
 
-  /** Removes this job.
+  /**
+   * Removes this job.
    *
    * @param removeChildren Whether to remove child jobs (for flows)
    */
