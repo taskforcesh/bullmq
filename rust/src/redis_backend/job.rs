@@ -106,10 +106,11 @@ impl RedisBackend {
                 &[job_id.as_bytes(), row.as_bytes(), keep.as_bytes()],
             )
             .await?;
-        Ok(match result {
-            redis::Value::Int(count) => count as u64,
-            _ => 0,
-        })
+        match result {
+            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
+            redis::Value::Int(count) => Ok(count as u64),
+            _ => Ok(0),
+        }
     }
 
     pub(super) async fn clear_logs_impl(

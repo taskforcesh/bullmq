@@ -154,6 +154,10 @@ pub(crate) fn pack_job_opts(opts: &JobOptions) -> Vec<u8> {
     if let Some(ref dedup) = opts.deduplication {
         entries.push(("de", encode_deduplication(dedup)));
     }
+    // Needed when a worker fetches the job, so `Job::log` keeps applying it.
+    if let Some(keep_logs) = opts.keep_logs {
+        entries.push(("keepLogs", uint(keep_logs as u64)));
+    }
     // Persist the custom job id so the qualified job key
     // (`{prefix}:{queueName}:{jobId}`) can be parsed back unambiguously.
     // Mirrors `optsAsJSON` in the Node.js backend, which stores `jobId` too.
@@ -429,6 +433,9 @@ pub(crate) fn pack_template_opts(opts: &JobOptions) -> Vec<u8> {
 }
 
 fn push_retention_and_priority(entries: &mut Vec<(&str, Vec<u8>)>, opts: &JobOptions) {
+    if let Some(keep_logs) = opts.keep_logs {
+        entries.push(("keepLogs", uint(keep_logs as u64)));
+    }
     if let Some(ref backoff) = opts.backoff {
         entries.push(("backoff", encode_backoff(backoff)));
     }
@@ -584,6 +591,24 @@ mod tests {
         let opts = JobOptions::default();
         assert_eq!(args(&opts, false)[0], 0x99);
         assert_eq!(args(&opts, true)[0], 0x9a);
+    }
+
+    fn contains(buf: &[u8], needle: &[u8]) -> bool {
+        buf.windows(needle.len()).any(|w| w == needle)
+    }
+
+    #[test]
+    fn keep_logs_is_persisted_in_job_and_scheduler_opts() {
+        let with = JobOptions {
+            keep_logs: Some(3),
+            ..Default::default()
+        };
+        let without = JobOptions::default();
+        assert!(contains(&pack_job_opts(&with), b"keepLogs"));
+        assert!(!contains(&pack_job_opts(&without), b"keepLogs"));
+        assert!(contains(&pack_template_opts(&with), b"keepLogs"));
+        assert!(contains(&pack_update_scheduler_opts(&with), b"keepLogs"));
+        assert!(!contains(&pack_template_opts(&without), b"keepLogs"));
     }
 
     #[test]
