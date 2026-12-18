@@ -1961,7 +1961,9 @@ impl Queue {
 
             let prefix = self.keys.key_prefix();
             let ts_str = timestamp.to_string();
-            let limit_str = max_per_call.to_string();
+            let remaining = max_total.saturating_sub(all_deleted.len() as u32);
+            let count_for_call = max_per_call.min(remaining);
+            let limit_str = count_for_call.to_string();
 
             let args: Vec<&[u8]> = vec![
                 prefix.as_bytes(),
@@ -1990,7 +1992,7 @@ impl Queue {
             let batch_len = batch.len() as u32;
             all_deleted.extend(batch);
 
-            if batch_len < max_per_call || all_deleted.len() as u32 >= max_total {
+            if batch_len < count_for_call || all_deleted.len() as u32 >= max_total {
                 break;
             }
         }
