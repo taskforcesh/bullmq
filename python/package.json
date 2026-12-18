@@ -69,6 +69,7 @@
     "minimatch": "11.0.10",
     "picomatch": "4.0.7",
     "tar": "8.0.2",
-    "smol-toml": "1.9.1"
+    "smol-toml": "1.9.1",
+    "**/npm/glob": "14.0.7"
   }
 }
