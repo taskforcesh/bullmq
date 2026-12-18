@@ -879,7 +879,7 @@ export class Queue<
    * @param opts - An object with the following properties:
    *   - count  number to limit how many jobs will be moved to wait status per iteration,
    *   - state  failed by default or completed.
-   *   - timestamp from which timestamp to start moving jobs to wait status, default Date.now().
+   *   - timestamp only jobs that finished at or before this time are moved to wait status, default Date.now().
    *
    * @returns
    */
@@ -895,12 +895,14 @@ export class Queue<
           [TelemetryAttributes.QueueOptions]: JSON.stringify(opts),
         });
 
+        // One cutoff for all batches, so a job that fails again is not retried again.
+        const timestamp = opts.timestamp ?? Date.now();
         let cursor = 0;
         do {
           cursor = await this.backend.retryFinishedJobs(
             opts.state,
             opts.count,
-            opts.timestamp,
+            timestamp,
           );
         } while (cursor);
       },
