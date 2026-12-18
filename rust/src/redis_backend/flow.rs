@@ -1,6 +1,6 @@
 //! Flow insertion of the Redis backend.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::pack::{self, AddArgs, ParentArgs};
 use super::queue::{add_job_keys, add_script_name};
@@ -97,6 +97,18 @@ fn check_entry_result(
     Ok(extract_job_id(value).unwrap_or_else(|| entry.job_id.clone()))
 }
 
+/// Whether the entry at `index` has its parent, `parent_key`, among the entries
+/// listed before it, so it can be a descendant of that parent in the flow.
+fn parent_listed_earlier(
+    flow_index: &HashMap<String, usize>,
+    parent_key: &str,
+    index: usize,
+) -> bool {
+    flow_index
+        .get(parent_key)
+        .is_some_and(|&position| position < index)
+}
+
 impl RedisBackend {
     /// The parent of a flow entry stored under `entry_prefix`.
     ///
@@ -127,21 +139,26 @@ impl RedisBackend {
             .iter()
             .map(|entry| self.resolve_queue(&entry.queue_name))
             .collect::<Result<_, _>>()?;
-        let flow_keys: HashSet<String> = entries
-            .iter()
-            .zip(&keys)
-            .map(|(entry, keys)| keys.job_key(&entry.job_id))
-            .collect();
+        // Where each job first appears in the flow. An entry whose parent is
+        // listed after it is not a descendant of that parent: its parent has
+        // to exist already, so it is validated like the root of a tree.
+        let mut flow_index: HashMap<String, usize> = HashMap::with_capacity(entries.len());
+        for (index, (entry, keys)) in entries.iter().zip(&keys).enumerate() {
+            flow_index
+                .entry(keys.job_key(&entry.job_id))
+                .or_insert(index);
+        }
 
         entries
             .iter()
             .zip(keys)
-            .map(|(entry, keys)| {
+            .enumerate()
+            .map(|(index, (entry, keys))| {
                 let (parent, is_root) = match entry.job.opts.parent.as_ref() {
                     None => (None, true),
                     Some(parent) => {
                         let internal = self.flow_parent_args(keys.prefix(), parent)?;
-                        if flow_keys.contains(&internal.key) {
+                        if parent_listed_earlier(&flow_index, &internal.key, index) {
                             (Some(internal), false)
                         } else {
                             // An external parent is resolved as the queue does.
@@ -284,6 +301,18 @@ mod tests {
             parent,
             is_root,
         }
+    }
+
+    #[test]
+    fn a_parent_listed_after_its_child_does_not_make_it_a_descendant() {
+        let index: HashMap<String, usize> =
+            [("bull:q:p".to_string(), 1), ("bull:q:c".to_string(), 0)]
+                .into_iter()
+                .collect();
+        assert!(!parent_listed_earlier(&index, "bull:q:p", 0));
+        assert!(parent_listed_earlier(&index, "bull:q:c", 1));
+        assert!(!parent_listed_earlier(&index, "bull:q:other", 1));
+        assert!(!parent_listed_earlier(&index, "bull:q:p", 1));
     }
 
     #[test]

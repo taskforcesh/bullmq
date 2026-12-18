@@ -816,8 +816,8 @@ impl PostgresBackend {
                     .map_err(|e| (None, map_sqlx(e)))?,
             );
         }
-        // A child whose parent is an entry of this batch gets -5 when that
-        // parent was not inserted because it was deduplicated: the existing
+        // A child whose parent is an earlier entry of this batch gets -5 when
+        // that parent was not inserted because it was deduplicated: the existing
         // job wins and the descendants are intentionally skipped, as the Redis
         // backend does. Any other code, or -5 for an external parent, is an
         // error.
@@ -825,15 +825,18 @@ impl PostgresBackend {
         let field = |entry: &Value, name: &str| -> Option<String> {
             entry.get(name).and_then(Value::as_str).map(str::to_string)
         };
-        let in_batch: std::collections::HashSet<(String, String)> = entries
-            .iter()
-            .filter_map(|e| {
-                Some((
-                    field(e, "queue")?,
-                    field(e, "id").filter(|i| !i.is_empty())?,
-                ))
-            })
-            .collect();
+        // Where each job first appears in the batch. A parent listed after its
+        // child is not a deduplicated ancestor: the child's missing parent is
+        // an error and the batch is rolled back.
+        let mut batch_position: HashMap<(String, String), usize> =
+            HashMap::with_capacity(entries.len());
+        for (position, e) in entries.iter().enumerate() {
+            if let (Some(queue), Some(id)) =
+                (field(e, "queue"), field(e, "id").filter(|i| !i.is_empty()))
+            {
+                batch_position.entry((queue, id)).or_insert(position);
+            }
+        }
         for (index, id) in ids.iter_mut().enumerate() {
             let Some(code) = negative_code(id) else {
                 continue;
@@ -841,7 +844,7 @@ impl PostgresBackend {
             let entry = entries.get(index);
             let internal_parent = entry
                 .and_then(|e| Some((field(e, "parentQueue")?, field(e, "parentId")?)))
-                .is_some_and(|parent| in_batch.contains(&parent));
+                .is_some_and(|parent| batch_position.get(&parent).is_some_and(|&p| p < index));
             if skip_deduplicated_descendants
                 && code == error_code::PARENT_JOB_NOT_EXIST
                 && internal_parent
