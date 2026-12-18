@@ -257,7 +257,9 @@ pub struct PostgresBackend {
     /// Whether this backend registered as a user of the pool, and so releases
     /// it when closed. Backends derived with `for_queue` do not.
     owns_pool_use: bool,
-    released: AtomicBool,
+    /// The registration as a user of the pool, shared with the backends
+    /// derived by `for_queue` so the pool outlives the jobs that use them.
+    lease: Arc<PoolLease>,
     ready: AtomicBool,
     server_major: AtomicI32,
     jobs: Listener,
@@ -266,16 +268,37 @@ pub struct PostgresBackend {
     reported_delay: AtomicI64,
 }
 
-impl Drop for PostgresBackend {
-    /// Releases the pool registration of a backend dropped without being
-    /// closed, such as one whose queue failed to initialize, so the shared
-    /// pool can still be closed by the last of the remaining backends.
+/// A backend's registration as a user of the shared pool. The registration is
+/// released by an explicit `close`, or when the last backend holding the lease
+/// (the one that made it and those derived with `for_queue`, such as the ones
+/// behind the jobs of a flow) is dropped, so a dropped `FlowProducer` does not
+/// close the pool under the jobs it returned. The last release closes an owned
+/// pool.
+struct PoolLease {
+    hub: Arc<Hub>,
+    released: AtomicBool,
+}
+
+impl PoolLease {
+    /// Releases the registration once, returning the pool when it was the
+    /// last user of an owned one.
+    fn release(&self) -> Option<PgPool> {
+        if self.released.swap(true, Ordering::AcqRel) {
+            None
+        } else {
+            self.hub.release()
+        }
+    }
+}
+
+impl Drop for PoolLease {
+    /// Releases the registration of a backend dropped without being closed,
+    /// such as one whose queue failed to initialize, so the shared pool can
+    /// still be closed by the last of the remaining backends.
     fn drop(&mut self) {
-        if self.owns_pool_use && !self.released.swap(true, Ordering::AcqRel) {
-            if let Some(pool) = self.hub.release() {
-                if let Ok(handle) = tokio::runtime::Handle::try_current() {
-                    handle.spawn(async move { close_pool(&pool).await });
-                }
+        if let Some(pool) = self.release() {
+            if let Ok(handle) = tokio::runtime::Handle::try_current() {
+                handle.spawn(async move { close_pool(&pool).await });
             }
         }
     }
@@ -462,12 +485,15 @@ impl PostgresBackend {
             jobs: Listener::new(name, JOBS_CHANNEL, &client_name, connect.clone()),
             events: Listener::new(name, EVENTS_CHANNEL, &client_name, connect.clone()),
             name: name.to_string(),
+            lease: Arc::new(PoolLease {
+                hub: hub.clone(),
+                released: AtomicBool::new(false),
+            }),
             hub,
             pool,
             life: Arc::new(Lifetime::new()),
             connect,
             owns_pool_use: true,
-            released: AtomicBool::new(false),
             ready: AtomicBool::new(false),
             server_major: AtomicI32::new(0),
             reported_delay: AtomicI64::new(0),
@@ -930,8 +956,8 @@ impl Backend for PostgresBackend {
         }
         self.jobs.close().await;
         self.events.close().await;
-        if self.owns_pool_use && !self.released.swap(true, Ordering::AcqRel) {
-            if let Some(pool) = self.hub.release() {
+        if self.owns_pool_use {
+            if let Some(pool) = self.lease.release() {
                 close_pool(&pool).await;
             }
         }
@@ -2157,7 +2183,7 @@ impl Backend for PostgresBackend {
             life: self.life.clone(),
             connect: self.connect.clone(),
             owns_pool_use: false,
-            released: AtomicBool::new(true),
+            lease: self.lease.clone(),
             ready: AtomicBool::new(self.ready.load(Ordering::Acquire)),
             server_major: AtomicI32::new(self.server_major.load(Ordering::Acquire)),
             reported_delay: AtomicI64::new(0),
@@ -2329,11 +2355,20 @@ impl Backend for PostgresBackend {
         let pool = self.ready().await?;
         let map = |e| for_job(map_sqlx(e), job_id, "waiting-children");
         // The shared SQL function detaches whichever parent the child stores
-        // and ignores `parent_key`. Take the parent's advisory lock first, as
-        // `move_to_completed` does, then lock the child row and compare the
-        // stored key, all in one transaction. A different parent's key reports
-        // "no relationship" (as Redis does) and nothing is detached.
+        // and ignores `parent_key`. Take the advisory locks in the order
+        // `move_to_failed` does (the child's own lock, then its parent's),
+        // then lock the child row and compare the stored key, all in one
+        // transaction. A different parent's key reports "no relationship" (as
+        // Redis does) and nothing is detached.
         let mut tx = pool.begin().await.map_err(map)?;
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))",
+        )
+        .bind(&self.name)
+        .bind(job_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(map)?;
         let mut stored: Option<Option<String>> = None;
         for _ in 0..3 {
             let coords: Option<(Option<String>, Option<String>)> = sqlx::query_as(
@@ -2637,6 +2672,34 @@ mod tests {
     use super::*;
     use crate::types::KeepJobs;
     use serde_json::json;
+
+    /// A dropped backend that made derived ones keeps the pool open until the
+    /// derived ones are dropped too, and an explicit close ends it at once.
+    #[tokio::test]
+    async fn derived_backends_keep_the_pool_alive_after_the_producer_drops() {
+        let options = PostgresOptions::new("postgres://u:p@127.0.0.1:1/db");
+        let hub = Arc::new(Hub::new(&options).unwrap());
+        let root = PostgresBackend::from_hub("a", hub.clone(), &BackendOptions::default()).unwrap();
+        let pool = root.pool().clone();
+        let derived = root.for_queue("b").unwrap();
+        drop(root);
+        tokio::task::yield_now().await;
+        assert!(!pool.is_closed(), "the derived backend still uses the pool");
+        drop(derived);
+        for _ in 0..50 {
+            if pool.is_closed() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(pool.is_closed(), "the last backend dropped closes the pool");
+
+        let root = PostgresBackend::from_hub("a", hub, &BackendOptions::default()).unwrap();
+        let pool = root.pool().clone();
+        let _derived = root.for_queue("b").unwrap();
+        root.close().await.unwrap();
+        assert!(pool.is_closed(), "an explicit close closes the pool");
+    }
 
     #[test]
     fn keep_args_follow_node() {
