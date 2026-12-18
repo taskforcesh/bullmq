@@ -766,7 +766,15 @@ impl PostgresBackend {
     /// that entry. `add_flow` returns a code for a job it cannot add (-5 for a
     /// missing parent) and goes on with the others, so the transaction is what
     /// keeps a failed batch from leaving the other jobs committed.
-    async fn run_add_flow(&self, payload: Value) -> Result<Vec<String>, (Option<usize>, Error)> {
+    ///
+    /// `skip_deduplicated_descendants` is only for flow insertion: it lets a
+    /// child of a deduplicated parent of the same batch be skipped. A bulk add
+    /// of independent jobs must reject a missing parent instead.
+    async fn run_add_flow(
+        &self,
+        payload: Value,
+        skip_deduplicated_descendants: bool,
+    ) -> Result<Vec<String>, (Option<usize>, Error)> {
         let pool = self.ready().await.map_err(|e| (None, e))?;
         let mut tx = pool.begin().await.map_err(|e| (None, map_sqlx(e)))?;
         let rows = sqlx::query(cmd::ADD_FLOW)
@@ -807,7 +815,10 @@ impl PostgresBackend {
             let internal_parent = entry
                 .and_then(|e| Some((field(e, "parentQueue")?, field(e, "parentId")?)))
                 .is_some_and(|parent| in_batch.contains(&parent));
-            if code == error_code::PARENT_JOB_NOT_EXIST && internal_parent {
+            if skip_deduplicated_descendants
+                && code == error_code::PARENT_JOB_NOT_EXIST
+                && internal_parent
+            {
                 if let Some(own) = entry.and_then(|e| field(e, "id")) {
                     *id = own;
                 }
@@ -1015,7 +1026,7 @@ impl Backend for PostgresBackend {
         let payload = serde_json::to_value(&entries)?;
 
         if !independent {
-            return self.run_add_flow(payload).await.map_err(|(_, e)| e);
+            return self.run_add_flow(payload, false).await.map_err(|(_, e)| e);
         }
         let pool = self.ready().await?;
         let ids: Vec<String> = sqlx::query_scalar(cmd::ADD_JOBS_BULK)
@@ -2169,7 +2180,7 @@ impl Backend for PostgresBackend {
             batch.push(item);
         }
         let payload = serde_json::to_value(&batch)?;
-        match self.run_add_flow(payload).await {
+        match self.run_add_flow(payload, true).await {
             Ok(ids) if ids.len() == entries.len() => Ok(ids),
             Ok(ids) => Err(backend_error(format!(
                 "add_flow returned {} ids for {} jobs",
