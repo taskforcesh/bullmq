@@ -55,6 +55,8 @@ const EVENT_READ_BATCH: i64 = 100;
 /// its connection open and re-arms the wait to the next due delayed job, so
 /// there is no reason to cap it at 10 seconds as on Redis.
 const MAXIMUM_BLOCK_TIMEOUT_MS: u64 = 3_600_000;
+/// How long `close` waits, in total, for in-flight best-effort metrics writes.
+const METRICS_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Signals that a backend (and the ones derived from it) was closed.
 struct Lifetime {
@@ -320,14 +322,23 @@ impl PoolLease {
         }
     }
 
-    /// Waits for the metrics writes still running.
+    /// Waits for the metrics writes still running, giving all of them
+    /// [`METRICS_DRAIN_TIMEOUT`] together and aborting those that are not done
+    /// by then. The writes are best effort, so a statement stuck behind a row
+    /// lock must not hold up closing.
     async fn drain_metrics(&self) {
         let pending = match self.metrics.lock() {
             Ok(mut pending) => std::mem::take(&mut *pending),
             Err(_) => return,
         };
-        for handle in pending {
-            let _ = handle.await;
+        let deadline = tokio::time::Instant::now() + METRICS_DRAIN_TIMEOUT;
+        for mut handle in pending {
+            if tokio::time::timeout_at(deadline, &mut handle)
+                .await
+                .is_err()
+            {
+                handle.abort();
+            }
         }
     }
 
