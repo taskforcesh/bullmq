@@ -2871,16 +2871,23 @@ async fn discovery_names_only_the_dedicated_connections() {
         "{lines:?}"
     );
 
-    // Non-ASCII names come back as their client set them.
+    // Non-ASCII names come back as their client set them. PostgreSQL 13-15
+    // store the non-ASCII bytes as `?`, which cannot be undone.
     worker
         .set_name(&worker.client_name(":w:café"))
         .await
         .unwrap();
+    let version: String = sqlx::query_scalar("SHOW server_version_num")
+        .fetch_one(&h.admin)
+        .await
+        .unwrap();
+    let expected = if version.parse::<i32>().unwrap() / 10000 >= 16 {
+        format!("name={queue}:w:café")
+    } else {
+        format!("name={queue}:w:caf??")
+    };
     let list = plain.get_client_list().await.unwrap();
-    assert!(
-        list[0].lines().any(|l| l == format!("name={queue}:w:café")),
-        "{list:?}"
-    );
+    assert!(list[0].lines().any(|l| l == expected), "{list:?}");
     h.finish().await;
 }
 

@@ -305,9 +305,32 @@ pub struct PostgresBackend {
 struct PoolLease {
     hub: Arc<Hub>,
     released: AtomicBool,
+    /// Metrics writes running off the caller's path, awaited by `close` so
+    /// closing the pool does not drop the counts they still have to write.
+    metrics: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl PoolLease {
+    /// Runs a metrics write in the background and keeps its handle.
+    fn spawn_metrics(&self, statement: MetricsStatement) {
+        let handle = tokio::spawn(statement.run());
+        if let Ok(mut pending) = self.metrics.lock() {
+            pending.retain(|h| !h.is_finished());
+            pending.push(handle);
+        }
+    }
+
+    /// Waits for the metrics writes still running.
+    async fn drain_metrics(&self) {
+        let pending = match self.metrics.lock() {
+            Ok(mut pending) => std::mem::take(&mut *pending),
+            Err(_) => return,
+        };
+        for handle in pending {
+            let _ = handle.await;
+        }
+    }
+
     /// Releases the registration once, returning the pool when it was the
     /// last user of an owned one.
     fn release(&self) -> Option<PgPool> {
@@ -516,6 +539,7 @@ impl PostgresBackend {
             lease: Arc::new(PoolLease {
                 hub: hub.clone(),
                 released: AtomicBool::new(false),
+                metrics: std::sync::Mutex::new(Vec::new()),
             }),
             hub,
             pool,
@@ -712,7 +736,7 @@ impl PostgresBackend {
     /// query (which can queue behind a busy pool) before it renews the lock.
     fn collect_metrics_in_background(&self, kind: &str, finished_on: i64, opts: &FinishOptions) {
         if let Some(statement) = self.metrics_statement(kind, finished_on, opts) {
-            tokio::spawn(statement.run());
+            self.lease.spawn_metrics(statement);
         }
     }
 
@@ -1007,6 +1031,7 @@ impl Backend for PostgresBackend {
         self.jobs.close().await;
         self.events.close().await;
         if self.owns_pool_use {
+            self.lease.drain_metrics().await;
             if let Some(pool) = self.lease.release() {
                 close_pool(&pool).await;
             }

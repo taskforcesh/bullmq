@@ -304,6 +304,9 @@ impl FlowProducer {
     ///
     /// The queues of a flow are reached from this backend with
     /// [`Backend::for_queue`].
+    ///
+    /// The flow producer takes the backend over: [`FlowProducer::close`]
+    /// closes it, which also stops other components that share it.
     pub fn with_backend(backend: SharedBackend) -> Self {
         let prefix = backend
             .as_any()
@@ -638,7 +641,8 @@ impl FlowProducer {
     /// Close the flow producer's backend.
     ///
     /// Connections owned by the backend are released; a connection supplied
-    /// with [`FlowProducer::with_connection`] is left open.
+    /// with [`FlowProducer::with_connection`] is left open. A backend supplied
+    /// with [`FlowProducer::with_backend`] is closed too.
     pub async fn close(&self) {
         let _ = self.backend.close().await;
     }

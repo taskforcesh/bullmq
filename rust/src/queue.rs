@@ -170,6 +170,9 @@ impl Queue {
     ///
     /// Only [`QueueOptions::default_job_options`] is used; the connection and
     /// prefix options belong to the backend.
+    ///
+    /// The queue takes the backend over: [`Queue::close`] closes it, which
+    /// also stops other components that share the same [`SharedBackend`].
     pub async fn with_backend(
         name: &str,
         backend: SharedBackend,
@@ -1603,7 +1606,9 @@ impl Queue {
     /// Close the queue's backend.
     ///
     /// Connections owned by the backend are released; a connection supplied
-    /// with [`Queue::with_connection`] is left open.
+    /// with [`Queue::with_connection`] is left open. A backend supplied with
+    /// [`Queue::with_backend`] is closed too, so other components sharing it
+    /// stop working.
     pub async fn close(&self) {
         let _ = self.backend.close().await;
     }

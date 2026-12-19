@@ -442,6 +442,9 @@ impl QueueEvents {
     /// [`Backend`](crate::Backend), which should have been built with a
     /// dedicated blocking connection
     /// ([`BackendOptions::with_blocking_connection`]).
+    ///
+    /// The listener takes the backend over: [`QueueEvents::close`] closes it,
+    /// which also stops other components that share the same backend.
     pub async fn with_backend(
         name: &str,
         backend: SharedBackend,
@@ -631,7 +634,8 @@ impl QueueEvents {
         rx.try_recv().ok()
     }
 
-    /// Stop consuming events and release the dedicated connection.
+    /// Stop consuming events and release the dedicated connection. A backend
+    /// supplied with [`QueueEvents::with_backend`] is closed too.
     pub async fn close(&self) {
         self.closing.store(true, Ordering::SeqCst);
         if let Some(handle) = self.task.lock().await.take() {
