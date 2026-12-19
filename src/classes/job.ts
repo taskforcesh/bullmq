@@ -42,7 +42,10 @@ const logger = debuglog('bull');
 
 export const PRIORITY_LIMIT = 2 ** 21 - 1;
 
-interface JobQueue extends Omit<
+/**
+ * The view of a queue (or worker) that a {@link Job} depends on.
+ */
+export interface JobQueue extends Omit<
   MinimalQueue,
   'opts' | 'on' | 'removeListener'
 > {
