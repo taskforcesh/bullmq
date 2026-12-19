@@ -24,8 +24,8 @@ import asyncio
 import errno
 import functools
 import inspect
+import logging
 import re
-import traceback
 import time
 import math
 
@@ -36,6 +36,8 @@ default_maximum_block_timeout = 10
 # Obviously we can still process much faster than 1 job per millisecond but delays and
 # rate limits will never work with more accuracy than 1ms.
 minimum_block_timeout = 0.001
+
+logger = logging.getLogger(__name__)
 
 # Short delay (in seconds) used to space out retries after a transient error
 # in the main worker loop. Mirrors the DELAY_TIME_1 constant used by the
@@ -224,7 +226,7 @@ class Worker(EventEmitter):
 
                 except Exception as e:
                     # This should never happen or we will have an endless loop
-                    traceback.print_exc()
+                    logger.error("Worker main loop stopped after an unexpected error", exc_info=True)
                     return
         finally:
             # Ensure background resources are released even when the loop
@@ -695,8 +697,9 @@ class Worker(EventEmitter):
             #    for jobId in result:
             #    self.emit("error", "could not renew lock for job " + jobId)
 
-        except Exception as e:
-            traceback.print_exc()
+        except Exception:
+            logger.error("Failed to extend job locks", exc_info=True)
+
     async def runStalledJobsCheck(self):
         try:
             stalled = await self.backend.moveStalledJobsToWait(self.opts.get("maxStalledCount"), self.opts.get("stalledInterval"))
