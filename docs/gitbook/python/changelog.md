@@ -1,3 +1,10 @@
+## [3.7.2](https://github.com/taskforcesh/bullmq/compare/vpy3.7.1...vpy3.7.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
 ## [3.7.1](https://github.com/taskforcesh/bullmq/compare/vpy3.7.0...vpy3.7.1) (2026-12-16)
 
 
