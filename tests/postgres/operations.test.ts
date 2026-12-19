@@ -1249,6 +1249,105 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  it('queues promoted delayed jobs behind waiting jobs, in due order', async () => {
+    const backend = newBackend();
+    try {
+      await backend.waitUntilReady();
+      const token = randomUUID();
+      // One timestamp for both, so a slow add can't change which is due first.
+      const timestamp = Date.now();
+      const dueLast = await backend.addJob(
+        makeJob({ delay: 60, timestamp }),
+        '',
+      );
+      const dueFirst = await backend.addJob(
+        makeJob({ delay: 20, timestamp }),
+        '',
+      );
+      const waiting = await backend.addJob(makeJob(), '');
+
+      await new Promise(r =>
+        setTimeout(r, Math.max(0, timestamp + 100 - Date.now())),
+      );
+
+      const claimed: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const [, id] = await backend.moveToActive(token);
+        claimed.push(id as string);
+      }
+      expect(claimed).toEqual([waiting, dueFirst, dueLast]);
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it('promoteJobs queues delayed jobs in due order and emits waiting', async () => {
+    const queue = `ops-${randomUUID()}`;
+    const backend = createPostgresBackend(queue, {
+      connection: { connectionString: url, schema, migrate: true },
+    });
+    try {
+      await backend.waitUntilReady();
+      const token = randomUUID();
+      const dueLast = await backend.addJob(makeJob({ delay: 20000 }), '');
+      const dueFirst = await backend.addJob(makeJob({ delay: 10000 }), '');
+      const waiting = await backend.addJob(makeJob(), '');
+
+      expect(await backend.promoteJobs()).toBe(2);
+
+      const claimed: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const [, id] = await backend.moveToActive(token);
+        claimed.push(id as string);
+      }
+      expect(claimed).toEqual([waiting, dueFirst, dueLast]);
+
+      const { rows } = await pool.query<{ job_id: string }>(
+        `SELECT data->>'jobId' AS job_id FROM "${schema}".event
+          WHERE queue = $1 AND event = 'waiting' AND data->>'prev' = 'delayed'
+          ORDER BY id`,
+        [queue],
+      );
+      expect(rows.map(r => r.job_id)).toEqual([dueFirst, dueLast]);
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it.each(['moveToActive', 'promoteJobs'] as const)(
+    'promotes LIFO delayed jobs with the same due time in enqueue order (%s)',
+    async path => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const token = randomUUID();
+        const timestamp = Date.now();
+        const delay = path === 'promoteJobs' ? 10000 : 20;
+        const lifoJob = (): JobJson =>
+          makeJob({ delay, timestamp, opts: { attempts: 3, lifo: true } });
+        const first = await backend.addJob(lifoJob(), '');
+        const second = await backend.addJob(lifoJob(), '');
+
+        if (path === 'promoteJobs') {
+          expect(await backend.promoteJobs()).toBe(2);
+        } else {
+          await new Promise(r =>
+            setTimeout(r, Math.max(0, timestamp + 60 - Date.now())),
+          );
+        }
+
+        const claimed: string[] = [];
+        for (let i = 0; i < 2; i++) {
+          const [, id] = await backend.moveToActive(token);
+          claimed.push(id as string);
+        }
+        expect(claimed).toEqual([first, second]);
+      } finally {
+        await backend.close();
+      }
+    },
+  );
+
   describe('deduplication reschedule', () => {
     it.each([false, true])(
       'preserves payload and updates the due time (extend=%s)',
