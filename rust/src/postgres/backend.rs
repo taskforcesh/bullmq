@@ -1317,6 +1317,12 @@ impl Backend for PostgresBackend {
         lifo: bool,
         opts: &RetryOptions,
     ) -> Result<(), Error> {
+        if !matches!(state, JobState::Completed | JobState::Failed) {
+            return Err(Error::InvalidConfig(format!(
+                "cannot retry a job in state {:?}: only completed or failed jobs",
+                state_name(state)
+            )));
+        }
         let pool = self.ready().await?;
         let row = sqlx::query(cmd::REPROCESS_JOB)
             .bind(&self.name)
@@ -2238,13 +2244,9 @@ impl Backend for PostgresBackend {
         opts: Option<&DependenciesOptions>,
     ) -> Result<Dependencies, Error> {
         let pool = self.ready().await?;
-        let requested = opts.filter(|o| {
-            o.processed.is_some()
-                || o.unprocessed.is_some()
-                || o.ignored.is_some()
-                || o.failed.is_some()
-        });
-        let Some(opts) = requested else {
+        // Only `None` reads every group in full; options that request no group
+        // return an empty `Dependencies`, as the Redis backend does.
+        let Some(opts) = opts else {
             let rows = sqlx::query(cmd::GET_DEPENDENCIES)
                 .bind(&self.name)
                 .bind(job_id)
