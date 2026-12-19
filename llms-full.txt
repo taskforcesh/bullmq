@@ -17763,14 +17763,15 @@ BullMQ automatically records the following metrics:
 
 ### Counters
 
-| Metric Name                    | Description                                                    |
-| ------------------------------ | -------------------------------------------------------------- |
-| `bullmq.jobs.completed`        | Number of jobs that completed successfully                     |
-| `bullmq.jobs.failed`           | Number of jobs that failed (after all retries exhausted)       |
-| `bullmq.jobs.delayed`          | Number of jobs moved to delayed state (including retry delays) |
-| `bullmq.jobs.retried`          | Number of jobs that were retried immediately                   |
-| `bullmq.jobs.waiting`          | Number of jobs moved back to waiting state                     |
-| `bullmq.jobs.waiting_children` | Number of jobs moved to waiting-children state                 |
+| Metric Name                    | Description                                                                  |
+| ------------------------------ | ---------------------------------------------------------------------------- |
+| `bullmq.jobs.added`            | Number of jobs added through `Queue.add`, `Queue.addBulk` and `FlowProducer` |
+| `bullmq.jobs.completed`        | Number of jobs that completed successfully                                   |
+| `bullmq.jobs.failed`           | Number of jobs that failed (after all retries exhausted)                     |
+| `bullmq.jobs.delayed`          | Number of jobs moved to delayed state (including retry delays)               |
+| `bullmq.jobs.retried`          | Number of jobs that were retried immediately                                 |
+| `bullmq.jobs.waiting`          | Number of jobs moved back to waiting state                                   |
+| `bullmq.jobs.waiting_children` | Number of jobs moved to waiting-children state                               |
 
 ### Histograms
 
@@ -17798,16 +17799,89 @@ Different metrics include different attributes for filtering and grouping:
 
 ### Job Metric Attributes (counters and histograms only)
 
-| Attribute          | Description                                                                          |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| `bullmq.job.name`  | Name of the job                                                                      |
-| `bullmq.job.state` | Job state attribute (completed, failed, delayed, retried, waiting, waiting-children) |
+| Attribute          | Description                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `bullmq.job.name`  | Name of the job                                                                                                      |
+| `bullmq.job.state` | Job state attribute (completed, failed, delayed, retried, waiting, waiting-children). Not set on `bullmq.jobs.added` |
+
+`bullmq.jobs.added` carries `bullmq.queue.name`, `bullmq.job.name` and any [custom attributes](#measuring-the-job-addition-rate).
 
 ### Gauge Attributes (`bullmq.queue.jobs` only)
 
 | Attribute                 | Description                                                            |
 | ------------------------- | ---------------------------------------------------------------------- |
 | `bullmq.queue.jobs.state` | Job state for gauge metrics (waiting, active, completed, failed, etc.) |
+
+## Measuring the job addition rate
+
+`bullmq.jobs.added` is incremented every time a job is stored through `Queue.add` or `Queue.addBulk`. In `addBulk` every stored job is counted individually, so if only part of a bulk is stored, only those jobs are counted. Jobs that fail validation or fail to be stored are not counted.
+
+Jobs created through `FlowProducer.add` and `FlowProducer.addBulk` are counted as well: every job of the flow tree (parents and children) is recorded once, using the name of the queue it was added to as `bullmq.queue.name`. As in `addBulk`, only the jobs that were actually stored are counted.
+
+Use the rate function of your observability backend to know how many jobs are added in a period, for example in PromQL:
+
+```
+sum by (bullmq_job_name) (rate(bullmq_jobs_added_total[5m]))
+```
+
+### Extra dimensions
+
+Every measurement includes `bullmq.queue.name` and `bullmq.job.name`. You can add more dimensions with the `jobsAddedMetricAttributes` option of `Queue` and `FlowProducer`, either as a static object or as a function evaluated for each added job. The function receives the job `name`, its `data` and its `opts`:
+
+```typescript
+// Static attributes
+const queue = new Queue('myQueue', {
+  connection,
+  telemetry,
+  jobsAddedMetricAttributes: { 'app.tenant': 'acme' },
+});
+
+// Attributes computed per job
+const tenantQueue = new Queue('myQueue', {
+  connection,
+  telemetry,
+  jobsAddedMetricAttributes: ({ name, data, opts }) => ({
+    'app.tenant': data.tenant,
+    'app.priority': opts?.priority ?? 0,
+  }),
+});
+```
+
+The same option is available on `FlowProducer`. It applies to every job of the flow (parents and children, whatever their queue), and the function receives each job's `name`, `data` and `opts`, so you can derive different values per job:
+
+```typescript
+import { FlowProducer } from 'bullmq';
+
+// Static attributes
+const flowProducer = new FlowProducer({
+  connection,
+  telemetry,
+  jobsAddedMetricAttributes: { 'app.tenant': 'acme' },
+});
+
+// Attributes computed per job of the flow
+const flowProducerWithFn = new FlowProducer({
+  connection,
+  telemetry,
+  jobsAddedMetricAttributes: ({ name, data, opts }) => ({
+    'app.tenant': data.tenant,
+    'app.priority': opts?.priority ?? 0,
+  }),
+});
+
+await flowProducer.add({
+  name: 'parentJob',
+  queueName: 'parentQueue',
+  data: { tenant: 'acme' },
+  children: [
+    { name: 'childJob', queueName: 'childQueue', data: { tenant: 'acme' } },
+  ],
+});
+```
+
+`bullmq.queue.name` and `bullmq.job.name` cannot be overridden. If the function throws, the job is still added and the error is emitted as an `error` event on the `Queue` or `FlowProducer`. For flows, `data` is parsed from the stored payload only when your function reads it.
+
+> **Warning:** Every distinct combination of attribute values creates a new time series. Avoid high-cardinality values such as job ids or user ids, and be careful with values taken from `data`.
 
 ## Configuration Options
 

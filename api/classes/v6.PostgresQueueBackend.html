@@ -23,7 +23,7 @@ indexes, claiming uses <code>FOR UPDATE SKIP LOCKED</code>, and the blocking
 Worker, FlowProducer) depend only on <a href="../interfaces/v6.IQueueBackend.html" class="tsd-kind-interface">IQueueBackend</a> and never touch a
 <code>pg</code> client directly.</p>
 </div></section>
-<section class="tsd-panel tsd-hierarchy" data-refl="672">
+<section class="tsd-panel tsd-hierarchy" data-refl="677">
 <h4>Hierarchy</h4>
 <ul class="tsd-hierarchy">
 <li class="tsd-hierarchy-item"><span class="tsd-signature-type">EventEmitter</span>
@@ -34,7 +34,7 @@ Worker, FlowProducer) depend only on <a href="../interfaces/v6.IQueueBackend.htm
 <ul class="tsd-hierarchy">
 <li><a href="../interfaces/v6.IQueueBackend.html" class="tsd-signature-type tsd-kind-interface">IQueueBackend</a></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L251">postgres/postgres-queue-backend.ts:251</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L251">postgres/postgres-queue-backend.ts:251</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -166,7 +166,7 @@ pass it; QueueEvents name themselves via <a href="#setname" class="tsd-kind-meth
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-class">PostgresQueueBackend</a></h4><aside class="tsd-sources">
 <p>Overrides EventEmitter.constructor</p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L295">postgres/postgres-queue-backend.ts:295</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L295">postgres/postgres-queue-backend.ts:295</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Properties"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="properties-1">Properties<a href="#properties-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -180,12 +180,12 @@ higher-level instance is shutting down.</p>
 </div><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#closing">closing</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L255">postgres/postgres-queue-backend.ts:255</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L255">postgres/postgres-queue-backend.ts:255</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="connection"><span>connection</span><a href="#connection" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">connection</span><span class="tsd-signature-symbol">:</span> <a href="v6.PostgresConnection.html" class="tsd-signature-type tsd-kind-class">PostgresConnection</a></div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L296">postgres/postgres-queue-backend.ts:296</a></li></ul></aside></section></section></details>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L296">postgres/postgres-queue-backend.ts:296</a></li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Accessors"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="accessors-1">Accessors<a href="#accessors-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -201,7 +201,7 @@ addresses rows by <code>(queue, id)</code> columns instead.</p>
 <h4 class="tsd-returns-title">Returns <a href="../types/v6.KeysMap.html" class="tsd-signature-type tsd-kind-type-alias">KeysMap</a></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#keys">keys</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L446">postgres/postgres-queue-backend.ts:446</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L446">postgres/postgres-queue-backend.ts:446</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="maximumblocktimeout"><span>maximum<wbr/>Block<wbr/>Timeout</span><a href="#maximumblocktimeout" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -223,7 +223,7 @@ ceiling stays at the conservative Redis-like 10s instead.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#maximumblocktimeout">maximumBlockTimeout</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L418">postgres/postgres-queue-backend.ts:418</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L418">postgres/postgres-queue-backend.ts:418</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="minimumblocktimeout"><span>minimum<wbr/>Block<wbr/>Timeout</span><a href="#minimumblocktimeout" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -236,7 +236,7 @@ positive timeout is fine; we mirror the Redis backend's smallest unit.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">number</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#minimumblocktimeout">minimumBlockTimeout</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L400">postgres/postgres-queue-backend.ts:400</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L400">postgres/postgres-queue-backend.ts:400</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="qualifiedname"><span>qualified<wbr/>Name</span><a href="#qualifiedname" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -249,7 +249,7 @@ prefix, so the qualified name is simply the queue name.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#qualifiedname">qualifiedName</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L438">postgres/postgres-queue-backend.ts:438</a></li></ul></aside></div></li></ul></section></section></details>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L438">postgres/postgres-queue-backend.ts:438</a></li></ul></aside></div></li></ul></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -273,7 +273,7 @@ single transaction.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">Error</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#addflow">addFlow</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L673">postgres/postgres-queue-backend.ts:673</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L683">postgres/postgres-queue-backend.ts:683</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addjob"><span>add<wbr/>Job</span><a href="#addjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -293,12 +293,12 @@ single transaction.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#addjob">addJob</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L565">postgres/postgres-queue-backend.ts:565</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L565">postgres/postgres-queue-backend.ts:565</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addjobs"><span>add<wbr/>Jobs</span><a href="#addjobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
 <li class="">
-<div class="tsd-signature tsd-anchor-link" id="addjobs-1"><span class="tsd-kind-call-signature">addJobs</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">entries</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">job</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">jobId</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">parentKeyOpts</span><span class="tsd-signature-symbol">?:</span> <a href="../types/v6.ParentKeyOpts.html" class="tsd-signature-type tsd-kind-type-alias">ParentKeyOpts</a> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span><a href="#addjobs-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-signature tsd-anchor-link" id="addjobs-1"><span class="tsd-kind-call-signature">addJobs</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">entries</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">job</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">jobId</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">parentKeyOpts</span><span class="tsd-signature-symbol">?:</span> <a href="../types/v6.ParentKeyOpts.html" class="tsd-signature-type tsd-kind-type-alias">ParentKeyOpts</a> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">onJobAdded</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">index</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">id</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span><a href="#addjobs-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Adds many jobs to the queue in a single, efficient operation.</p>
 <p>How the insert is batched (a Redis pipeline, a single multi-row SQL
@@ -309,12 +309,19 @@ returned in order.</p>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
 <ul class="tsd-parameter-list">
-<li><span><span class="tsd-kind-parameter">entries</span>: <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">job</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">jobId</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">parentKeyOpts</span><span class="tsd-signature-symbol">?:</span> <a href="../types/v6.ParentKeyOpts.html" class="tsd-signature-type tsd-kind-type-alias">ParentKeyOpts</a> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
+<li><span><span class="tsd-kind-parameter">entries</span>: <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">job</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">jobId</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">parentKeyOpts</span><span class="tsd-signature-symbol">?:</span> <a href="../types/v6.ParentKeyOpts.html" class="tsd-signature-type tsd-kind-type-alias">ParentKeyOpts</a> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span></span></li>
+<li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">onJobAdded</span>: <span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">index</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">,</span> <span class="tsd-kind-parameter">id</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span></span>
+<div class="tsd-comment tsd-typography"><p>Optional callback invoked once for every job that was
+actually stored, with its index in <code>entries</code> and its id. Non-atomic
+backends invoke it for the stored entries even if the call eventually
+rejects. Backends that do not call it will not report <code>bullmq.jobs.added</code>
+metrics for bulk additions.</p>
+</div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The generated ids, in the same order as <code>entries</code>.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#addjobs">addJobs</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L606">postgres/postgres-queue-backend.ts:606</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L606">postgres/postgres-queue-backend.ts:606</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addjobscheduler"><span>add<wbr/>Job<wbr/>Scheduler</span><a href="#addjobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -345,7 +352,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#addjobscheduler">addJobScheduler</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L714">postgres/postgres-queue-backend.ts:714</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L724">postgres/postgres-queue-backend.ts:724</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addlog"><span>add<wbr/>Log</span><a href="#addlog" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -364,7 +371,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#addlog">addLog</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1246">postgres/postgres-queue-backend.ts:1246</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1256">postgres/postgres-queue-backend.ts:1256</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="changedelay"><span>change<wbr/>Delay</span><a href="#changedelay" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -381,7 +388,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#changedelay">changeDelay</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1279">postgres/postgres-queue-backend.ts:1279</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1289">postgres/postgres-queue-backend.ts:1289</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="changepriority"><span>change<wbr/>Priority</span><a href="#changepriority" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -399,7 +406,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#changepriority">changePriority</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1297">postgres/postgres-queue-backend.ts:1297</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1307">postgres/postgres-queue-backend.ts:1307</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="cleanjobsbystate"><span>clean<wbr/>Jobs<wbr/>By<wbr/>State</span><a href="#cleanjobsbystate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -418,7 +425,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#cleanjobsbystate">cleanJobsByState</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1132">postgres/postgres-queue-backend.ts:1132</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1142">postgres/postgres-queue-backend.ts:1142</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="clearlogs"><span>clear<wbr/>Logs</span><a href="#clearlogs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -435,7 +442,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#clearlogs">clearLogs</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1275">postgres/postgres-queue-backend.ts:1275</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1285">postgres/postgres-queue-backend.ts:1285</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="clientname"><span>client<wbr/>Name</span><a href="#clientname" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -453,7 +460,7 @@ LISTEN client.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#clientname">clientName</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L477">postgres/postgres-queue-backend.ts:477</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L477">postgres/postgres-queue-backend.ts:477</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="close"><span>close</span><a href="#close" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -473,7 +480,7 @@ waiting for in-flight (e.g. blocking) commands to finish.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#close">close</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L362">postgres/postgres-queue-backend.ts:362</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L362">postgres/postgres-queue-backend.ts:362</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="deletededuplicationkey"><span>delete<wbr/>Deduplication<wbr/>Key</span><a href="#deletededuplicationkey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -490,7 +497,7 @@ waiting for in-flight (e.g. blocking) commands to finish.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#deletededuplicationkey">deleteDeduplicationKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1373">postgres/postgres-queue-backend.ts:1373</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1383">postgres/postgres-queue-backend.ts:1383</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="disconnect"><span>disconnect</span><a href="#disconnect" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -502,7 +509,7 @@ waiting for in-flight (e.g. blocking) commands to finish.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#disconnect">disconnect</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L373">postgres/postgres-queue-backend.ts:373</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L373">postgres/postgres-queue-backend.ts:373</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="disconnectblocking"><span>disconnect<wbr/>Blocking</span><a href="#disconnectblocking" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -519,7 +526,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#disconnectblocking">disconnectBlocking</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2289">postgres/postgres-queue-backend.ts:2289</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2299">postgres/postgres-queue-backend.ts:2299</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="drain"><span>drain</span><a href="#drain" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -535,7 +542,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#drain">drain</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1128">postgres/postgres-queue-backend.ts:1128</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1138">postgres/postgres-queue-backend.ts:1138</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="extendlock"><span>extend<wbr/>Lock</span><a href="#extendlock" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -553,7 +560,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#extendlock">extendLock</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1178">postgres/postgres-queue-backend.ts:1178</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1188">postgres/postgres-queue-backend.ts:1188</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="extendlocks"><span>extend<wbr/>Locks</span><a href="#extendlocks" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -572,7 +579,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#extendlocks">extendLocks</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1193">postgres/postgres-queue-backend.ts:1193</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1203">postgres/postgres-queue-backend.ts:1203</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="forqueue"><span>for<wbr/>Queue</span><a href="#forqueue" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -602,7 +609,7 @@ is used.</p>
 <h4 class="tsd-returns-title">Returns <a href="../interfaces/v6.IQueueBackend.html" class="tsd-signature-type tsd-kind-interface">IQueueBackend</a></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#forqueue">forQueue</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L422">postgres/postgres-queue-backend.ts:422</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L422">postgres/postgres-queue-backend.ts:422</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getclientlist"><span>get<wbr/>Client<wbr/>List</span><a href="#getclientlist" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -617,7 +624,7 @@ may return an empty array.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getclientlist">getClientList</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1892">postgres/postgres-queue-backend.ts:1892</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1902">postgres/postgres-queue-backend.ts:1902</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getcounts"><span>get<wbr/>Counts</span><a href="#getcounts" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -635,7 +642,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getcounts">getCounts</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1626">postgres/postgres-queue-backend.ts:1626</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1636">postgres/postgres-queue-backend.ts:1636</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getcountsperpriority"><span>get<wbr/>Counts<wbr/>Per<wbr/>Priority</span><a href="#getcountsperpriority" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -649,7 +656,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getcountsperpriority">getCountsPerPriority</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1666">postgres/postgres-queue-backend.ts:1666</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1676">postgres/postgres-queue-backend.ts:1676</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdeduplicationjobid"><span>get<wbr/>Deduplication<wbr/>Job<wbr/>Id</span><a href="#getdeduplicationjobid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -665,7 +672,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getdeduplicationjobid">getDeduplicationJobId</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1580">postgres/postgres-queue-backend.ts:1580</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1590">postgres/postgres-queue-backend.ts:1590</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdependencies"><span>get<wbr/>Dependencies</span><a href="#getdependencies" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -682,7 +689,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><br/>    <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">failed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">ignored</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextFailedCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextIgnoredCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextProcessedCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextUnprocessedCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">processed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">unprocessed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getdependencies">getDependencies</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1711">postgres/postgres-queue-backend.ts:1711</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1721">postgres/postgres-queue-backend.ts:1721</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdependencycounts"><span>get<wbr/>Dependency<wbr/>Counts</span><a href="#getdependencycounts" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -697,7 +704,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getdependencycounts">getDependencyCounts</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1694">postgres/postgres-queue-backend.ts:1694</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1704">postgres/postgres-queue-backend.ts:1704</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getignoredchildrenfailures"><span>get<wbr/>Ignored<wbr/>Children<wbr/>Failures</span><a href="#getignoredchildrenfailures" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -713,7 +720,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getignoredchildrenfailures">getIgnoredChildrenFailures</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1839">postgres/postgres-queue-backend.ts:1839</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1849">postgres/postgres-queue-backend.ts:1849</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobdata"><span>get<wbr/>Job<wbr/>Data</span><a href="#getjobdata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -729,7 +736,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getjobdata">getJobData</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1572">postgres/postgres-queue-backend.ts:1572</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1582">postgres/postgres-queue-backend.ts:1582</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjoblogs"><span>get<wbr/>Job<wbr/>Logs</span><a href="#getjoblogs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -748,7 +755,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">count</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">logs</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getjoblogs">getJobLogs</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1588">postgres/postgres-queue-backend.ts:1588</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1598">postgres/postgres-queue-backend.ts:1598</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobscheduler"><span>get<wbr/>Job<wbr/>Scheduler</span><a href="#getjobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -762,7 +769,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getjobscheduler">getJobScheduler</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1415">postgres/postgres-queue-backend.ts:1415</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1425">postgres/postgres-queue-backend.ts:1425</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobschedulerdata"><span>get<wbr/>Job<wbr/>Scheduler<wbr/>Data</span><a href="#getjobschedulerdata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -778,7 +785,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getjobschedulerdata">getJobSchedulerData</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1439">postgres/postgres-queue-backend.ts:1439</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1449">postgres/postgres-queue-backend.ts:1449</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobschedulerscount"><span>get<wbr/>Job<wbr/>Schedulers<wbr/>Count</span><a href="#getjobschedulerscount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -790,7 +797,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getjobschedulerscount">getJobSchedulersCount</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1467">postgres/postgres-queue-backend.ts:1467</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1477">postgres/postgres-queue-backend.ts:1477</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobschedulersrange"><span>get<wbr/>Job<wbr/>Schedulers<wbr/>Range</span><a href="#getjobschedulersrange" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -809,7 +816,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getjobschedulersrange">getJobSchedulersRange</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1450">postgres/postgres-queue-backend.ts:1450</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1460">postgres/postgres-queue-backend.ts:1460</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getmetrics"><span>get<wbr/>Metrics</span><a href="#getmetrics" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -825,7 +832,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getmetrics">getMetrics</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1875">postgres/postgres-queue-backend.ts:1875</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1885">postgres/postgres-queue-backend.ts:1885</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getprocessedchildrenvalues"><span>get<wbr/>Processed<wbr/>Children<wbr/>Values</span><a href="#getprocessedchildrenvalues" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -841,7 +848,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getprocessedchildrenvalues">getProcessedChildrenValues</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1825">postgres/postgres-queue-backend.ts:1825</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1835">postgres/postgres-queue-backend.ts:1835</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getqueuemeta"><span>get<wbr/>Queue<wbr/>Meta</span><a href="#getqueuemeta" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -853,7 +860,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getqueuemeta">getQueueMeta</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1996">postgres/postgres-queue-backend.ts:1996</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2006">postgres/postgres-queue-backend.ts:2006</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getqueuemetafield"><span>get<wbr/>Queue<wbr/>Meta<wbr/>Field</span><a href="#getqueuemetafield" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -869,7 +876,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getqueuemetafield">getQueueMetaField</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1976">postgres/postgres-queue-backend.ts:1976</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1986">postgres/postgres-queue-backend.ts:1986</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getqueuemetafields"><span>get<wbr/>Queue<wbr/>Meta<wbr/>Fields</span><a href="#getqueuemetafields" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -885,7 +892,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getqueuemetafields">getQueueMetaFields</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1984">postgres/postgres-queue-backend.ts:1984</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1994">postgres/postgres-queue-backend.ts:1994</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getranges"><span>get<wbr/>Ranges</span><a href="#getranges" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -902,7 +909,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getranges">getRanges</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1674">postgres/postgres-queue-backend.ts:1674</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1684">postgres/postgres-queue-backend.ts:1684</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getratelimitttl"><span>get<wbr/>Rate<wbr/>Limit<wbr/>Ttl</span><a href="#getratelimitttl" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -918,7 +925,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getratelimitttl">getRateLimitTtl</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1615">postgres/postgres-queue-backend.ts:1615</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1625">postgres/postgres-queue-backend.ts:1625</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getstate"><span>get<wbr/>State</span><a href="#getstate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -934,7 +941,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">&quot;unknown&quot;</span> <span class="tsd-signature-symbol">|</span> <a href="../types/v6.JobState.html" class="tsd-signature-type tsd-kind-type-alias">JobState</a><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#getstate">getState</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1479">postgres/postgres-queue-backend.ts:1479</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1489">postgres/postgres-queue-backend.ts:1489</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="hasqueuemetafield"><span>has<wbr/>Queue<wbr/>Meta<wbr/>Field</span><a href="#hasqueuemetafield" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -950,7 +957,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#hasqueuemetafield">hasQueueMetaField</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2019">postgres/postgres-queue-backend.ts:2019</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2029">postgres/postgres-queue-backend.ts:2029</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isfinished"><span>is<wbr/>Finished</span><a href="#isfinished" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -967,7 +974,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#isfinished">isFinished</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1494">postgres/postgres-queue-backend.ts:1494</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1504">postgres/postgres-queue-backend.ts:1504</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isjobinstate"><span>is<wbr/>Job<wbr/>In<wbr/>State</span><a href="#isjobinstate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -984,7 +991,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#isjobinstate">isJobInState</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1528">postgres/postgres-queue-backend.ts:1528</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1538">postgres/postgres-queue-backend.ts:1538</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isjobscheduler"><span>is<wbr/>Job<wbr/>Scheduler</span><a href="#isjobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1000,7 +1007,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#isjobscheduler">isJobScheduler</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1431">postgres/postgres-queue-backend.ts:1431</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1441">postgres/postgres-queue-backend.ts:1441</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="ismaxed"><span>is<wbr/>Maxed</span><a href="#ismaxed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1012,7 +1019,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#ismaxed">isMaxed</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1521">postgres/postgres-queue-backend.ts:1521</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1531">postgres/postgres-queue-backend.ts:1531</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movejobfromactivetowait"><span>move<wbr/>Job<wbr/>From<wbr/>Active<wbr/>To<wbr/>Wait</span><a href="#movejobfromactivetowait" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1029,7 +1036,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movejobfromactivetowait">moveJobFromActiveToWait</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1002">postgres/postgres-queue-backend.ts:1002</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1012">postgres/postgres-queue-backend.ts:1012</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movestalledjobstowait"><span>move<wbr/>Stalled<wbr/>Jobs<wbr/>To<wbr/>Wait</span><a href="#movestalledjobstowait" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1042,7 +1049,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movestalledjobstowait">moveStalledJobsToWait</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1081">postgres/postgres-queue-backend.ts:1081</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1091">postgres/postgres-queue-backend.ts:1091</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetoactive"><span>move<wbr/>To<wbr/>Active</span><a href="#movetoactive" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1060,7 +1067,7 @@ returning its data (or the delay/rate-limit signals when none is ready).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movetoactive">moveToActive</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L756">postgres/postgres-queue-backend.ts:756</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L766">postgres/postgres-queue-backend.ts:766</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetocompleted"><span>move<wbr/>To<wbr/>Completed</span><a href="#movetocompleted" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1089,7 +1096,7 @@ next job to process.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movetocompleted">moveToCompleted</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L807">postgres/postgres-queue-backend.ts:807</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L817">postgres/postgres-queue-backend.ts:817</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetodelayed"><span>move<wbr/>To<wbr/>Delayed</span><a href="#movetodelayed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1109,7 +1116,7 @@ next job to process.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movetodelayed">moveToDelayed</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L942">postgres/postgres-queue-backend.ts:942</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L952">postgres/postgres-queue-backend.ts:952</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetofailed"><span>move<wbr/>To<wbr/>Failed</span><a href="#movetofailed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1139,7 +1146,7 @@ job to process.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movetofailed">moveToFailed</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L874">postgres/postgres-queue-backend.ts:874</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L884">postgres/postgres-queue-backend.ts:884</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetowaitingchildren"><span>move<wbr/>To<wbr/>Waiting<wbr/>Children</span><a href="#movetowaitingchildren" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1158,7 +1165,7 @@ job to process.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#movetowaitingchildren">moveToWaitingChildren</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L974">postgres/postgres-queue-backend.ts:974</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L984">postgres/postgres-queue-backend.ts:984</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="obliterate"><span>obliterate</span><a href="#obliterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1175,7 +1182,7 @@ job to process.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#obliterate">obliterate</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1146">postgres/postgres-queue-backend.ts:1146</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1156">postgres/postgres-queue-backend.ts:1156</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="paginate"><span>paginate</span><a href="#paginate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1192,7 +1199,7 @@ job to process.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><br/>    <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">cursor</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">items</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">err</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">id</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">v</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">any</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">jobs</span><span class="tsd-signature-symbol">?:</span> <a href="../interfaces/v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">total</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#paginate">paginate</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1904">postgres/postgres-queue-backend.ts:1904</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1914">postgres/postgres-queue-backend.ts:1914</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="parsenodekey"><span>parse<wbr/>Node<wbr/>Key</span><a href="#parsenodekey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1210,7 +1217,7 @@ There is no keyspace prefix, so <code>prefix</code> is always empty. Inverse of
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">id</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">prefix</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">queueName</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">}</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#parsenodekey">parseNodeKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L463">postgres/postgres-queue-backend.ts:463</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L463">postgres/postgres-queue-backend.ts:463</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="pause"><span>pause</span><a href="#pause" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1226,7 +1233,7 @@ There is no keyspace prefix, so <code>prefix</code> is always empty. Inverse of
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#pause">pause</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1124">postgres/postgres-queue-backend.ts:1124</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1134">postgres/postgres-queue-backend.ts:1134</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="promote"><span>promote</span><a href="#promote" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1242,7 +1249,7 @@ There is no keyspace prefix, so <code>prefix</code> is always empty. Inverse of
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#promote">promote</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1065">postgres/postgres-queue-backend.ts:1065</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1075">postgres/postgres-queue-backend.ts:1075</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="promotejobs"><span>promote<wbr/>Jobs</span><a href="#promotejobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1259,7 +1266,7 @@ There is no keyspace prefix, so <code>prefix</code> is always empty. Inverse of
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#promotejobs">promoteJobs</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1116">postgres/postgres-queue-backend.ts:1116</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1126">postgres/postgres-queue-backend.ts:1126</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="publishevent"><span>publish<wbr/>Event</span><a href="#publishevent" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1277,7 +1284,7 @@ There is no keyspace prefix, so <code>prefix</code> is always empty. Inverse of
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#publishevent">publishEvent</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2055">postgres/postgres-queue-backend.ts:2055</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2065">postgres/postgres-queue-backend.ts:2065</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="readevents"><span>read<wbr/>Events</span><a href="#readevents" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1296,7 +1303,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <a href="../types/v6.EntryRaw.html" class="tsd-signature-type tsd-kind-type-alias">EntryRaw</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#readevents">readEvents</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2068">postgres/postgres-queue-backend.ts:2068</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2078">postgres/postgres-queue-backend.ts:2078</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="reconnectblocking"><span>reconnect<wbr/>Blocking</span><a href="#reconnectblocking" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1308,7 +1315,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#reconnectblocking">reconnectBlocking</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2294">postgres/postgres-queue-backend.ts:2294</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2304">postgres/postgres-queue-backend.ts:2304</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="remove"><span>remove</span><a href="#remove" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1326,7 +1333,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#remove">remove</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1314">postgres/postgres-queue-backend.ts:1314</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1324">postgres/postgres-queue-backend.ts:1324</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removechilddependency"><span>remove<wbr/>Child<wbr/>Dependency</span><a href="#removechilddependency" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1344,7 +1351,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removechilddependency">removeChildDependency</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1339">postgres/postgres-queue-backend.ts:1339</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1349">postgres/postgres-queue-backend.ts:1349</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removededuplicationkey"><span>remove<wbr/>Deduplication<wbr/>Key</span><a href="#removededuplicationkey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1362,7 +1369,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removededuplicationkey">removeDeduplicationKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1362">postgres/postgres-queue-backend.ts:1362</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1372">postgres/postgres-queue-backend.ts:1372</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removedeprecatedprioritykey"><span>remove<wbr/>Deprecated<wbr/>Priority<wbr/>Key</span><a href="#removedeprecatedprioritykey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1375,7 +1382,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removedeprecatedprioritykey">removeDeprecatedPriorityKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2043">postgres/postgres-queue-backend.ts:2043</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2053">postgres/postgres-queue-backend.ts:2053</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removejobscheduler"><span>remove<wbr/>Job<wbr/>Scheduler</span><a href="#removejobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1389,7 +1396,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removejobscheduler">removeJobScheduler</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1407">postgres/postgres-queue-backend.ts:1407</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1417">postgres/postgres-queue-backend.ts:1417</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removeorphanedjobs"><span>remove<wbr/>Orphaned<wbr/>Jobs</span><a href="#removeorphanedjobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1409,7 +1416,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removeorphanedjobs">removeOrphanedJobs</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1170">postgres/postgres-queue-backend.ts:1170</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1180">postgres/postgres-queue-backend.ts:1180</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removequeuemetafields"><span>remove<wbr/>Queue<wbr/>Meta<wbr/>Fields</span><a href="#removequeuemetafields" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1425,7 +1432,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removequeuemetafields">removeQueueMetaFields</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2008">postgres/postgres-queue-backend.ts:2008</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2018">postgres/postgres-queue-backend.ts:2018</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removeratelimitkey"><span>remove<wbr/>Rate<wbr/>Limit<wbr/>Key</span><a href="#removeratelimitkey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1438,7 +1445,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removeratelimitkey">removeRateLimitKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2036">postgres/postgres-queue-backend.ts:2036</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2046">postgres/postgres-queue-backend.ts:2046</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removeunprocessedchildren"><span>remove<wbr/>Unprocessed<wbr/>Children</span><a href="#removeunprocessedchildren" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1454,7 +1461,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#removeunprocessedchildren">removeUnprocessedChildren</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1335">postgres/postgres-queue-backend.ts:1335</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1345">postgres/postgres-queue-backend.ts:1345</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="retryfinishedjob"><span>retry<wbr/>Finished<wbr/>Job</span><a href="#retryfinishedjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1478,7 +1485,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#retryfinishedjob">retryFinishedJob</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1041">postgres/postgres-queue-backend.ts:1041</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1051">postgres/postgres-queue-backend.ts:1051</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="retryfinishedjobs"><span>retry<wbr/>Finished<wbr/>Jobs</span><a href="#retryfinishedjobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1497,7 +1504,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#retryfinishedjobs">retryFinishedJobs</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1102">postgres/postgres-queue-backend.ts:1102</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1112">postgres/postgres-queue-backend.ts:1112</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="retryjob"><span>retry<wbr/>Job</span><a href="#retryjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1516,7 +1523,7 @@ orphans cannot exist and there is nothing to remove. Always returns 0.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#retryjob">retryJob</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1020">postgres/postgres-queue-backend.ts:1020</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1030">postgres/postgres-queue-backend.ts:1030</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="setname"><span>set<wbr/>Name</span><a href="#setname" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1533,7 +1540,7 @@ observability). No-op for backends that have no such concept.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#setname">setName</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L384">postgres/postgres-queue-backend.ts:384</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L384">postgres/postgres-queue-backend.ts:384</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="setqueuemeta"><span>set<wbr/>Queue<wbr/>Meta</span><a href="#setqueuemeta" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1549,7 +1556,7 @@ observability). No-op for backends that have no such concept.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#setqueuemeta">setQueueMeta</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1962">postgres/postgres-queue-backend.ts:1962</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1972">postgres/postgres-queue-backend.ts:1972</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="setratelimit"><span>set<wbr/>Rate<wbr/>Limit</span><a href="#setratelimit" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1565,7 +1572,7 @@ observability). No-op for backends that have no such concept.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#setratelimit">setRateLimit</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2027">postgres/postgres-queue-backend.ts:2027</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2037">postgres/postgres-queue-backend.ts:2037</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="tokey"><span>to<wbr/>Key</span><a href="#tokey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1582,7 +1589,7 @@ used e.g. for flow dependency identifiers. No prefix is involved.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#tokey">toKey</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L454">postgres/postgres-queue-backend.ts:454</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L454">postgres/postgres-queue-backend.ts:454</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="trimevents"><span>trim<wbr/>Events</span><a href="#trimevents" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1599,7 +1606,7 @@ used e.g. for flow dependency identifiers. No prefix is involved.</p>
 <aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#trimevents">trimEvents</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2047">postgres/postgres-queue-backend.ts:2047</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2057">postgres/postgres-queue-backend.ts:2057</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="updatedata"><span>update<wbr/>Data</span><a href="#updatedata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1622,7 +1629,7 @@ used e.g. for flow dependency identifiers. No prefix is involved.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#updatedata">updateData</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1213">postgres/postgres-queue-backend.ts:1213</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1223">postgres/postgres-queue-backend.ts:1223</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="updatejobschedulernextmillis"><span>update<wbr/>Job<wbr/>Scheduler<wbr/>Next<wbr/>Millis</span><a href="#updatejobschedulernextmillis" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1640,7 +1647,7 @@ used e.g. for flow dependency identifiers. No prefix is involved.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#updatejobschedulernextmillis">updateJobSchedulerNextMillis</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1385">postgres/postgres-queue-backend.ts:1385</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1395">postgres/postgres-queue-backend.ts:1395</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="updateprogress"><span>update<wbr/>Progress</span><a href="#updateprogress" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1657,7 +1664,7 @@ used e.g. for flow dependency identifiers. No prefix is involved.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#updateprogress">updateProgress</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L1231">postgres/postgres-queue-backend.ts:1231</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L1241">postgres/postgres-queue-backend.ts:1241</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="waitforjob"><span>wait<wbr/>For<wbr/>Job</span><a href="#waitforjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1678,7 +1685,7 @@ implements this with <code>BZPOPMIN</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">member</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">score</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#waitforjob">waitForJob</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L2192">postgres/postgres-queue-backend.ts:2192</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L2202">postgres/postgres-queue-backend.ts:2202</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="waituntilready"><span>wait<wbr/>Until<wbr/>Ready</span><a href="#waituntilready" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1691,7 +1698,7 @@ operations.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <p>Implementation of <a href="../interfaces/v6.IQueueBackend.html">IQueueBackend</a>.<a href="../interfaces/v6.IQueueBackend.html#waituntilready">waitUntilReady</a></p>
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/750d7b442276a58bdbd188e990a4095210d14be4/src/postgres/postgres-queue-backend.ts#L336">postgres/postgres-queue-backend.ts:336</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/54909514a343ac7f3be84fc1fde4b09e235c6f62/src/postgres/postgres-queue-backend.ts#L336">postgres/postgres-queue-backend.ts:336</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
