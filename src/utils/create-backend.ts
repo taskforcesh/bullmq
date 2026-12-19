@@ -83,6 +83,7 @@ export interface RedisBackendFactoryOptions<B extends RedisQueueBackend> {
   Connection?: RedisConnectionClass;
   /**
    * The backend class to instantiate. Defaults to {@link RedisQueueBackend}.
+   * Required to get a factory typed as a custom backend `B`.
    */
   Backend?: RedisQueueBackendClass<B>;
 }
@@ -102,6 +103,14 @@ export interface RedisBackendFactoryOptions<B extends RedisQueueBackend> {
  * const queue = new Queue('paint', { connection }, createMyBackend);
  * ```
  */
+export function createRedisBackendFactory(
+  options?: Omit<RedisBackendFactoryOptions<RedisQueueBackend>, 'Backend'>,
+): BackendFactory<RedisQueueBackend>;
+export function createRedisBackendFactory<B extends RedisQueueBackend>(
+  options: RedisBackendFactoryOptions<B> & {
+    Backend: RedisQueueBackendClass<B>;
+  },
+): BackendFactory<B>;
 export function createRedisBackendFactory<
   B extends RedisQueueBackend = RedisQueueBackend,
 >({

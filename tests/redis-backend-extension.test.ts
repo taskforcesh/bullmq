@@ -35,6 +35,14 @@ const createCustomBackend = createRedisBackendFactory({
 });
 
 describe('Redis backend extension points', () => {
+  it('requires a Backend class to type a factory as a custom backend', () => {
+    // @ts-expect-error a custom backend type needs its constructor
+    createRedisBackendFactory<CustomBackend>();
+    // @ts-expect-error a custom backend type needs its constructor
+    createRedisBackendFactory<CustomBackend>({ Connection: CustomConnection });
+    expect(createRedisBackendFactory()).toBeTypeOf('function');
+  });
+
   let queueName: string;
   let connection: ReturnType<typeof createTestConnection>;
 
