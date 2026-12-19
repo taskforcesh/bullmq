@@ -1,3 +1,9 @@
+## [2.5.3](https://github.com/taskforcesh/bullmq/compare/vex2.5.2...vex2.5.3) (2026-12-19)
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
 ## [2.5.2](https://github.com/taskforcesh/bullmq/compare/vex2.5.1...vex2.5.2) (2026-12-16)
 
 ### Bug Fixes
