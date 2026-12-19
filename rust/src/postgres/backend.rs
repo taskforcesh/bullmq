@@ -237,6 +237,27 @@ fn state_name(state: JobState) -> &'static str {
     state.as_str()
 }
 
+/// A metrics statement that no longer borrows the backend.
+struct MetricsStatement {
+    pool: PgPool,
+    queue: String,
+    kind: String,
+    max_data_points: i32,
+    finished_on: i64,
+}
+
+impl MetricsStatement {
+    async fn run(self) {
+        let _ = sqlx::query(cmd::COLLECT_METRICS)
+            .bind(self.queue)
+            .bind(self.kind)
+            .bind(self.max_data_points)
+            .bind(self.finished_on)
+            .execute(&self.pool)
+            .await;
+    }
+}
+
 /// The PostgreSQL implementation of [`Backend`].
 ///
 /// It stores queues in PostgreSQL tables and drives every state transition
@@ -657,7 +678,7 @@ impl PostgresBackend {
             .fetch_all(pool)
             .await
             .map_err(|e| for_job(map_sqlx(e), job_id, "active"))?;
-        self.collect_metrics(kind, finished_on, opts).await;
+        self.collect_metrics_in_background(kind, finished_on, opts);
         // The job has finished: a failure to read the hints of an empty fetch
         // must not be reported as a failed finish, which the worker would retry
         // and find the job no longer active. Report no hints instead.
@@ -673,16 +694,35 @@ impl PostgresBackend {
     /// backend it is a separate, best-effort statement: the job has already
     /// moved, so a failure here must not be reported as a failed finish.
     async fn collect_metrics(&self, kind: &str, finished_on: i64, opts: &FinishOptions) {
-        let Some(metrics) = opts.metrics.as_ref().filter(|m| m.max_data_points > 0) else {
-            return;
-        };
-        let _ = sqlx::query(cmd::COLLECT_METRICS)
-            .bind(&self.name)
-            .bind(kind)
-            .bind(clamp_u64_i32(metrics.max_data_points as u64))
-            .bind(finished_on)
-            .execute(&self.pool)
-            .await;
+        if let Some(statement) = self.metrics_statement(kind, finished_on, opts) {
+            statement.run().await;
+        }
+    }
+
+    /// Like [`collect_metrics`](Self::collect_metrics), but off the caller's
+    /// path. Used when the finishing statement also claimed the next job: that
+    /// job's lock is already running, so the worker must not wait on a metrics
+    /// query (which can queue behind a busy pool) before it renews the lock.
+    fn collect_metrics_in_background(&self, kind: &str, finished_on: i64, opts: &FinishOptions) {
+        if let Some(statement) = self.metrics_statement(kind, finished_on, opts) {
+            tokio::spawn(statement.run());
+        }
+    }
+
+    fn metrics_statement(
+        &self,
+        kind: &str,
+        finished_on: i64,
+        opts: &FinishOptions,
+    ) -> Option<MetricsStatement> {
+        let metrics = opts.metrics.as_ref().filter(|m| m.max_data_points > 0)?;
+        Some(MetricsStatement {
+            pool: self.pool.clone(),
+            queue: self.name.clone(),
+            kind: kind.to_string(),
+            max_data_points: clamp_u64_i32(metrics.max_data_points as u64),
+            finished_on,
+        })
     }
 
     /// Runs a command that returns a status code, negative on error.

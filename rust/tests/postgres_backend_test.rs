@@ -2937,6 +2937,8 @@ async fn concurrent_workers_never_share_a_job() {
     for t in tasks {
         all.extend(t.await.unwrap());
     }
+    // Every claim must be unique: count them before removing duplicates.
+    assert_eq!(all.len(), 40);
     all.sort();
     all.dedup();
     assert_eq!(all.len(), 40);
