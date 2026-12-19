@@ -40,6 +40,7 @@ const duplicateClient = (
 const createBlockingConnection = (
   name: string,
   opts: QueueBaseOptions,
+  Connection: RedisConnectionClass,
 ): RedisConnection => {
   const base64Name = Buffer.from(name).toString('base64');
   const workerName = (opts as { name?: string }).name;
@@ -47,7 +48,7 @@ const createBlockingConnection = (
     workerName ? `:w:${workerName}` : ''
   }`;
 
-  return new RedisConnection(
+  return new Connection(
     isRedisInstance(opts.connection)
       ? duplicateClient(opts.connection, connectionName)
       : { ...opts.connection, connectionName },
@@ -60,6 +61,84 @@ const createBlockingConnection = (
 };
 
 /**
+ * A {@link RedisConnection} class, or a subclass with the same constructor
+ * (e.g. one that loads extra Lua commands).
+ */
+export type RedisConnectionClass = new (
+  ...args: ConstructorParameters<typeof RedisConnection>
+) => RedisConnection;
+
+/**
+ * A {@link RedisQueueBackend} class, or a subclass with the same constructor.
+ */
+export type RedisQueueBackendClass<B extends RedisQueueBackend> = new (
+  ...args: ConstructorParameters<typeof RedisQueueBackend>
+) => B;
+
+export interface RedisBackendFactoryOptions<B extends RedisQueueBackend> {
+  /**
+   * The connection class used for both the main and the blocking connection.
+   * Defaults to {@link RedisConnection}.
+   */
+  Connection?: RedisConnectionClass;
+  /**
+   * The backend class to instantiate. Defaults to {@link RedisQueueBackend}.
+   */
+  Backend?: RedisQueueBackendClass<B>;
+}
+
+/**
+ * Builds a Redis {@link BackendFactory} that instantiates the given connection
+ * and backend classes. This lets extensions reuse the Redis connection handling
+ * (shared/duplicated clients, blocking connections and their names) while
+ * providing their own scripts and backend behaviour.
+ *
+ * @example
+ * ```typescript
+ * const createMyBackend = createRedisBackendFactory({
+ *   Connection: MyRedisConnection,
+ *   Backend: MyRedisQueueBackend,
+ * });
+ * const queue = new Queue('paint', { connection }, createMyBackend);
+ * ```
+ */
+export function createRedisBackendFactory<
+  B extends RedisQueueBackend = RedisQueueBackend,
+>({
+  Connection = RedisConnection,
+  Backend = RedisQueueBackend as unknown as RedisQueueBackendClass<B>,
+}: RedisBackendFactoryOptions<B> = {}): BackendFactory<B> {
+  return (
+    name,
+    opts,
+    { blocking = false, withBlockingConnection = false } = {},
+  ) => {
+    // A blocking consumer must not block the caller's shared Redis client.
+    const mainConnectionOpts =
+      blocking && isRedisInstance(opts.connection)
+        ? duplicateClient(opts.connection)
+        : opts.connection;
+
+    const connection = new Connection(mainConnectionOpts, {
+      shared: !blocking && isRedisInstance(opts.connection),
+      blocking,
+      skipVersionCheck: opts.skipVersionCheck,
+      skipWaitingForReady: opts.skipWaitingForReady,
+    });
+
+    const blockingConnection = withBlockingConnection
+      ? createBlockingConnection(name, opts, Connection)
+      : undefined;
+
+    const queueKeys = new QueueKeys((opts as KeyPrefixOptions).prefix);
+    const keys = queueKeys.getKeys(name);
+    const toKey = (type: string) => queueKeys.toKey(name, type);
+
+    return new Backend(connection, name, keys, toKey, opts, blockingConnection);
+  };
+}
+
+/**
  * The default ({@link RedisConnection}-based) implementation of
  * {@link BackendFactory}. The backend owns connections it creates, including
  * duplicates, but leaves caller-owned clients open. The
@@ -69,41 +148,8 @@ const createBlockingConnection = (
  * Other datastores can provide their own {@link BackendFactory} and inject it
  * into the queue classes.
  */
-export const createRedisBackend: BackendFactory<RedisQueueBackend> = (
-  name,
-  opts,
-  { blocking = false, withBlockingConnection = false } = {},
-) => {
-  // A blocking consumer must not block the caller's shared Redis client.
-  const mainConnectionOpts =
-    blocking && isRedisInstance(opts.connection)
-      ? duplicateClient(opts.connection)
-      : opts.connection;
-
-  const connection = new RedisConnection(mainConnectionOpts, {
-    shared: !blocking && isRedisInstance(opts.connection),
-    blocking,
-    skipVersionCheck: opts.skipVersionCheck,
-    skipWaitingForReady: opts.skipWaitingForReady,
-  });
-
-  const blockingConnection = withBlockingConnection
-    ? createBlockingConnection(name, opts)
-    : undefined;
-
-  const queueKeys = new QueueKeys((opts as KeyPrefixOptions).prefix);
-  const keys = queueKeys.getKeys(name);
-  const toKey = (type: string) => queueKeys.toKey(name, type);
-
-  return new RedisQueueBackend(
-    connection,
-    name,
-    keys,
-    toKey,
-    opts,
-    blockingConnection,
-  );
-};
+export const createRedisBackend: BackendFactory<RedisQueueBackend> =
+  createRedisBackendFactory();
 
 /**
  * The process-wide default {@link BackendFactory} used by the high-level
