@@ -1365,6 +1365,41 @@ impl Backend for PostgresBackend {
                 }
                 return Ok(false);
             }
+        } else {
+            // No child named: like Redis, only a parent that has pending
+            // children moves; otherwise report `false` before any lock or
+            // state check, so a stale token or a non-active job is not an error.
+            sqlx::query(
+                "SELECT pg_advisory_xact_lock(hashtext('bullmq:parent:' || $1::text || ':' || $2::text))",
+            )
+            .bind(&self.name)
+            .bind(job_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            let row: Option<(i32, bool)> = sqlx::query_as(
+                "SELECT pending_deps, EXISTS (SELECT 1 FROM job_dependency \
+                 WHERE parent_queue = $1 AND parent_id = $2 AND status = 'failed') \
+                 FROM job WHERE queue = $1 AND id = $2",
+            )
+            .bind(&self.name)
+            .bind(job_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            let Some((pending, failed)) = row else {
+                return Err(job_code_error(error_code::JOB_NOT_EXIST, job_id, "active"));
+            };
+            if failed {
+                return Err(job_code_error(
+                    error_code::JOB_HAS_FAILED_CHILDREN,
+                    job_id,
+                    "active",
+                ));
+            }
+            if pending <= 0 {
+                return Ok(false);
+            }
         }
         let row = sqlx::query(cmd::MOVE_TO_WAITING_CHILDREN)
             .bind(&self.name)

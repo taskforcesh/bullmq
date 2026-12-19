@@ -2281,6 +2281,11 @@ async fn a_parent_moves_itself_to_waiting_children() {
         .move_to_waiting_children(&parent.id, "t", None)
         .await
         .unwrap());
+    // With nothing pending Redis answers false before any lock check.
+    assert!(!b
+        .move_to_waiting_children(&parent.id, "bad", None)
+        .await
+        .unwrap());
 
     b.add_job(&job_opts("kid", json!({}), |o| {
         o.parent = Some(ParentOptions {
