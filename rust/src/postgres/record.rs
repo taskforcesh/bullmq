@@ -150,6 +150,16 @@ fn json_col(row: &PgRow, name: &str) -> Result<Option<Value>, Error> {
     row.try_get::<Option<Value>, _>(name).map_err(map_sqlx)
 }
 
+/// The progress stored in the `progress` column. An unset column (SQL NULL) is
+/// the default progress; a stored JSON `null` is a progress value of its own.
+fn progress_from_json(stored: Option<Value>) -> JobProgress {
+    match stored {
+        None => JobProgress::default(),
+        Some(value) => serde_json::from_value::<JobProgress>(value.clone())
+            .unwrap_or(JobProgress::Object(value)),
+    }
+}
+
 /// Builds a [`JobRecord`] from a `job` row (`SELECT * FROM job` or
 /// `SETOF job`). Columns are matched by name, so columns added by later
 /// migrations are ignored.
@@ -160,11 +170,7 @@ pub(crate) fn job_from_row(row: &PgRow) -> Result<JobRecord, Error> {
         Ok(u32::try_from(int(name)?.unwrap_or(0).max(0)).unwrap_or(u32::MAX))
     };
 
-    let progress = match json_col(row, "progress")? {
-        None | Some(Value::Null) => JobProgress::default(),
-        Some(value) => serde_json::from_value::<JobProgress>(value.clone())
-            .unwrap_or(JobProgress::Object(value)),
-    };
+    let progress = progress_from_json(json_col(row, "progress")?);
     let parent = text_col(row, "parent_id")?.map(|id| ParentKeys {
         queue_key: text_col(row, "parent_queue")
             .ok()
@@ -370,6 +376,19 @@ mod tests {
     use super::*;
     use crate::options::{DeduplicationOptions, ParentOptions};
     use crate::types::{BackoffStrategy, RemoveOnFinish};
+
+    #[test]
+    fn progress_keeps_a_stored_json_null() {
+        assert!(matches!(progress_from_json(None), JobProgress::Number(n) if n == 0.0));
+        assert!(matches!(
+            progress_from_json(Some(Value::Null)),
+            JobProgress::Object(Value::Null)
+        ));
+        assert!(matches!(
+            progress_from_json(Some(serde_json::json!(42))),
+            JobProgress::Number(n) if n == 42.0
+        ));
+    }
 
     #[test]
     fn scheduler_opts_keeps_an_explicit_zero_offset() {

@@ -425,6 +425,10 @@ impl Worker {
             )
             .await?;
 
+        // Fail here, not in the background loops, when the backend cannot be
+        // used (an unreachable server, or a schema that was never migrated).
+        backend.wait_until_ready().await?;
+
         // Register the blocking connection's name so that `Queue::get_workers`
         // can discover this worker. Best-effort: some managed providers reject
         // naming connections.
@@ -1280,6 +1284,13 @@ impl Worker {
         job_opts: &JobOptions,
         job_data: &serde_json::Value,
     ) {
+        // The reason of the attempt that just failed stays on the job while it
+        // waits for another one.
+        let failure = FailureInfo {
+            reason: error.to_string(),
+            stacktrace: Vec::new(),
+        };
+        let lifo = job_opts.lifo.unwrap_or(false);
         let retry_result = if let Some(ref backoff) = job_opts.backoff {
             let delay = Self::calculate_backoff(
                 backoff,
@@ -1297,12 +1308,12 @@ impl Worker {
                 Self::move_to_permanent_failure(ctx, job_id, token, error, job_opts, false).await;
                 return;
             } else if delay > 0 {
-                Self::move_to_delayed_for_retry(ctx, job_id, token, delay as u64).await
+                Self::move_to_delayed_for_retry(ctx, job_id, token, delay as u64, failure).await
             } else {
-                Self::retry_job_immediately(ctx, job_id, token).await
+                Self::retry_job_immediately(ctx, job_id, token, lifo, &failure).await
             }
         } else {
-            Self::retry_job_immediately(ctx, job_id, token).await
+            Self::retry_job_immediately(ctx, job_id, token, lifo, &failure).await
         };
 
         if let Err(retry_err) = retry_result {
@@ -1464,8 +1475,12 @@ impl Worker {
         ctx: &LoopContext,
         job_id: &str,
         token: &str,
+        lifo: bool,
+        failure: &FailureInfo,
     ) -> Result<(), Error> {
-        ctx.backend.retry_job(job_id, token, false, None).await
+        ctx.backend
+            .retry_job(job_id, token, lifo, Some(failure))
+            .await
     }
 
     /// Move a failed job to delayed queue for retry with backoff.
@@ -1474,10 +1489,11 @@ impl Worker {
         job_id: &str,
         token: &str,
         delay: u64,
+        failure: FailureInfo,
     ) -> Result<(), Error> {
         let opts = MoveToDelayedOptions {
             skip_attempt: false,
-            failure: None,
+            failure: Some(failure),
             fetch_next: false,
             lock_duration: ctx.opts.lock_duration,
             worker_name: ctx.opts.name.clone(),
