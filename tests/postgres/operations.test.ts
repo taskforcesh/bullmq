@@ -1566,4 +1566,31 @@ describe('PostgreSQL backend operations', () => {
       }
     });
   });
+
+  it('rejects addJobs atomically when any job references a missing parent', async () => {
+    const backend = newBackend();
+    try {
+      await backend.waitUntilReady();
+
+      await expect(
+        backend.addJobs([
+          { job: makeJob({ name: 'valid-sibling' }), jobId: 'ok-1' },
+          {
+            job: makeJob({
+              name: 'orphan-child',
+              parent: { id: 'missing-parent', queueKey: 'parent-queue' },
+            }),
+            jobId: 'orphan-2',
+            parentKeyOpts: { parentKey: 'parent-queue:missing-parent' },
+          },
+        ]),
+      ).rejects.toThrow(/Missing key for parent job/);
+
+      // The whole batch must roll back so neither sibling nor child is persisted.
+      expect(await backend.getJobData('ok-1')).toBeUndefined();
+      expect(await backend.getJobData('orphan-2')).toBeUndefined();
+    } finally {
+      await backend.close();
+    }
+  });
 });
