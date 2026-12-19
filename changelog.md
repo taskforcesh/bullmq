@@ -1,3 +1,13 @@
+# [6.8.0](https://github.com/taskforcesh/bullmq/compare/v6.7.16...v6.8.0) (2026-12-19)
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
+### Features
+
+* **backend:** allow extending the Redis backend and connection ([#5358](https://github.com/taskforcesh/bullmq/issues/5358)) ([b48fae9](https://github.com/taskforcesh/bullmq/commit/b48fae90bab4a1dede9ee0ba8dd1bce97dc4b4e2))
+
 ## [6.7.16](https://github.com/taskforcesh/bullmq/compare/v6.7.15...v6.7.16) (2026-12-18)
 
 ### Bug Fixes
