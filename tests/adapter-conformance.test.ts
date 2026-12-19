@@ -719,6 +719,65 @@ describe('Adapter Conformance', () => {
       const v = await client.get(key('tx-lua'));
       expect(v).toBe('hello');
     });
+
+    it('should recover from NOSCRIPT for runCommand in transaction after SCRIPT FLUSH', async () => {
+      client.defineCommand('txNoScriptTest', {
+        numberOfKeys: 1,
+        lua: `redis.call('SET', KEYS[1], ARGV[1]); return ARGV[1]`,
+      });
+
+      // Warm up so the adapter believes the script is cached
+      await client.runCommand('txNoScriptTest', [key('tx-ns-warmup'), 'w']);
+
+      // Wipe Redis script cache
+      await (client as any).raw?.sendCommand?.(['SCRIPT', 'FLUSH']);
+
+      const tx = client.multi();
+      tx.runCommand('txNoScriptTest', [key('tx-ns-1'), 'one']);
+      tx.runCommand('txNoScriptTest', [key('tx-ns-2'), 'two']);
+      const results = await tx.exec();
+
+      expect(results).toEqual([
+        [null, 'one'],
+        [null, 'two'],
+      ]);
+      expect(await client.get(key('tx-ns-1'))).toBe('one');
+      expect(await client.get(key('tx-ns-2'))).toBe('two');
+    });
+
+    it('should retry only missing scripts on partial NOSCRIPT without re-running succeeded commands', async () => {
+      client.defineCommand('txIncrScript', {
+        numberOfKeys: 1,
+        lua: `return redis.call('INCR', KEYS[1])`,
+      });
+      client.defineCommand('txSetScript', {
+        numberOfKeys: 1,
+        lua: `redis.call('SET', KEYS[1], ARGV[1]); return 'set-ok'`,
+      });
+
+      const counterKey = key('tx-partial-counter');
+      const valueKey = key('tx-partial-val');
+      await client.del(counterKey, valueKey);
+
+      // Warm up both scripts, then flush and re-cache ONLY txIncrScript
+      await client.runCommand('txIncrScript', [key('tx-partial-warmup')]);
+      await client.runCommand('txSetScript', [key('tx-partial-warmup2'), 'x']);
+      await (client as any).raw?.sendCommand?.(['SCRIPT', 'FLUSH']);
+      await client.runCommand('txIncrScript', [key('tx-partial-warmup')]);
+
+      const tx = client.multi();
+      tx.runCommand('txIncrScript', [counterKey]);
+      tx.runCommand('txSetScript', [valueKey, 'recovered']);
+      const results = await tx.exec();
+
+      expect(results).toEqual([
+        [null, 1],
+        [null, 'set-ok'],
+      ]);
+      // txIncrScript must have executed only once, not been replayed during retry
+      expect(await client.get(counterKey)).toBe('1');
+      expect(await client.get(valueKey)).toBe('recovered');
+    });
   });
 
   // =========================================================================
