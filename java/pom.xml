@@ -26,7 +26,7 @@
         <msgpack.version>0.6.12</msgpack.version>
         <micrometer.version>1.10.0</micrometer.version>
         <opentelemetry.version>1.36.0</opentelemetry.version>
-        <testcontainers.version>1.19.8</testcontainers.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
         <junit.version>5.10.2</junit.version>
         <assertj.version>3.24.2</assertj.version>
         <mockito.version>5.11.0</mockito.version>

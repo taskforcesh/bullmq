@@ -28,9 +28,46 @@ class LuaScriptRegistryTest {
 
   @Test
   void loadsBundledIncludes() {
+    assertThat(registry.getIncludeNames()).hasSize(72);
     assertThat(registry.getIncludeNames())
-        .contains("storeJob", "addJobInTargetList", "deduplicateJob");
+        .contains(
+            "storeJob",
+            "addJobInTargetList",
+            "deduplicateJob",
+            "moveJobFromPrioritizedToActive",
+            "prepareJobForProcessing");
     assertThat(registry.getInclude("storeJob")).isNotBlank();
+  }
+
+  @Test
+  void keyCountMatchesTheHighestKeyReferenceInEachScript() {
+    var keyRef = java.util.regex.Pattern.compile("KEYS\\[(\\d+)\\]");
+
+    for (var name : registry.getScriptNames()) {
+      var script = registry.require(name);
+      var maxRef = 0;
+      var matcher = keyRef.matcher(script.content);
+      while (matcher.find()) {
+        maxRef = Math.max(maxRef, Integer.parseInt(matcher.group(1)));
+      }
+      assertThat(maxRef).as("highest KEYS[n] in %s", name).isEqualTo(script.keyCount);
+    }
+  }
+
+  @Test
+  void everyScriptHasADistinctSha1() {
+    var shas = registry.getScriptNames().stream().map(registry::getSha1).toList();
+
+    assertThat(shas).doesNotContainNull().doesNotHaveDuplicates();
+  }
+
+  @Test
+  void requireRejectsUnknownScript() {
+    assertThat(registry.get("missingScript")).isNull();
+    assertThat(registry.getKeyCount("missingScript")).isEqualTo(-1);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> registry.require("missingScript"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("missingScript");
   }
 
   @Test

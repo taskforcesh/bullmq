@@ -84,52 +84,44 @@ public final class LettuceScriptExecutor {
 
   /** Executes a script with string keys/args returning the full raw result. */
   public Object evalShaRawFullString(String scriptName, List<String> keys, List<String> args) {
-    return evalShaRawFull(
-        scriptName,
-        keys.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList(),
-        args.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList());
+    return evalShaRawFull(scriptName, toBytes(keys), toBytes(args));
   }
 
   /** Executes a script with string keys/args returning raw result. */
   public Object evalShaRawString(String scriptName, List<String> keys, List<String> args) {
-    return evalShaRaw(
-        scriptName,
-        keys.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList(),
-        args.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList());
+    return evalShaRaw(scriptName, toBytes(keys), toBytes(args));
   }
 
-  /** Executes a script with string keys/args returning List<String>. */
+  /** Executes a script with string keys/args and decodes a scalar reply to a UTF-8 string. */
+  public String evalShaString(String scriptName, List<String> keys, List<String> args) {
+    var script = registry.require(scriptName);
+    return toStringSafe(evalShaRawInternal(script, toBytes(keys), toBytes(args)));
+  }
+
+  /** Executes a script with string keys/args returning List&lt;String&gt;. */
   public List<String> evalShaStringList(String scriptName, List<String> keys, List<String> args) {
     var script = registry.require(scriptName);
-    var result =
-        evalShaRawInternal(
-            script,
-            keys.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList(),
-            args.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList());
+    var result = evalShaFullInternal(script, toBytes(keys), toBytes(args));
     return convertToStringList(result);
   }
 
-  /** Executes a script with string keys/args returning List<Long>. */
+  /** Executes a script with string keys/args returning List&lt;Long&gt;. */
   public List<Long> evalShaLongList(String scriptName, List<String> keys, List<String> args) {
     var script = registry.require(scriptName);
-    var result =
-        evalShaRawInternal(
-            script,
-            keys.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList(),
-            args.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList());
+    var result = evalShaFullInternal(script, toBytes(keys), toBytes(args));
     return convertToLongList(result);
   }
 
-  /** Executes a script with string keys/args returning Map<String, String>. */
+  /** Executes a script with string keys/args returning Map&lt;String, String&gt;. */
   public Map<String, String> evalShaStringMap(
       String scriptName, List<String> keys, List<String> args) {
     var script = registry.require(scriptName);
-    var result =
-        evalShaRawInternal(
-            script,
-            keys.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList(),
-            args.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList());
+    var result = evalShaFullInternal(script, toBytes(keys), toBytes(args));
     return convertToStringMap(result);
+  }
+
+  private static List<byte[]> toBytes(List<String> values) {
+    return values.stream().map(s -> s.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toList();
   }
 
   // Internal execution methods with NOSCRIPT fallback

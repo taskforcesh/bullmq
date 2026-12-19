@@ -1,89 +1,73 @@
 package io.github.taskforcesh.bullmq.serialization;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.msgpack.core.MessagePack;
-import org.msgpack.core.MessagePacker;
 import org.msgpack.core.MessageUnpacker;
 import org.msgpack.value.Value;
 
+/**
+ * Wire-format compatibility tests: bytes produced by {@link MessagePackSerializer} must be valid
+ * MessagePack readable by the reference msgpack-core implementation.
+ */
 class MsgPackCoreTest {
 
+  private final MessagePackSerializer serializer = new MessagePackSerializer();
+
   @Test
-  void testMsgPackCore() throws IOException {
-    List<Object> argsArray = new ArrayList<>();
-    argsArray.add("bull");
-    argsArray.add("test-id");
-    argsArray.add("test-job");
-    argsArray.add(System.currentTimeMillis());
-    argsArray.add("");
-    argsArray.add("");
-    argsArray.add(null);
-    argsArray.add("");
-    argsArray.add("");
-    argsArray.add(false);
+  void arrayPayloadDecodesWithRawMsgpackCore() throws IOException {
+    List<Object> args = new ArrayList<>();
+    args.add("bull");
+    args.add("test-id");
+    args.add("test-job");
+    args.add(1_700_000_000_000L);
+    args.add("");
+    args.add(null);
+    args.add(false);
 
-    // Serialize using msgpack-core
-    ByteArrayOutputStream baos = new ByteArrayOutputStream();
-    MessagePacker packer = MessagePack.newDefaultPacker(baos);
+    byte[] bytes = serializer.serialize(args);
 
-    packer.packArrayHeader(argsArray.size());
-    for (Object obj : argsArray) {
-      if (obj instanceof String) {
-        packer.packString((String) obj);
-      } else if (obj instanceof Long) {
-        packer.packLong((Long) obj);
-      } else if (obj instanceof Boolean) {
-        packer.packBoolean((Boolean) obj);
-      } else if (obj == null) {
-        packer.packNil();
-      } else {
-        packer.packString(obj.toString());
-      }
+    try (MessageUnpacker unpacker = MessagePack.newDefaultUnpacker(bytes)) {
+      assertThat(unpacker.unpackArrayHeader()).isEqualTo(7);
+      assertThat(unpacker.unpackString()).isEqualTo("bull");
+      assertThat(unpacker.unpackString()).isEqualTo("test-id");
+      assertThat(unpacker.unpackString()).isEqualTo("test-job");
+      assertThat(unpacker.unpackLong()).isEqualTo(1_700_000_000_000L);
+      assertThat(unpacker.unpackString()).isEmpty();
+      Value nil = unpacker.unpackValue();
+      assertThat(nil.isNilValue()).isTrue();
+      assertThat(unpacker.unpackBoolean()).isFalse();
+      assertThat(unpacker.hasNext()).isFalse();
     }
-    packer.close();
+  }
 
-    byte[] result = baos.toByteArray();
-    System.out.println("MsgPack Core Length: " + result.length);
-    System.out.print("First 30 bytes: ");
-    for (int i = 0; i < Math.min(30, result.length); i++) {
-      System.out.printf("%02x ", result[i] & 0xff);
+  @Test
+  void mapPayloadDecodesWithRawMsgpackCore() throws IOException {
+    Map<String, Object> payload = new LinkedHashMap<>();
+    payload.put("name", "job");
+    payload.put("attempts", 3L);
+    payload.put("kl", 7);
+
+    byte[] bytes = serializer.serialize(payload);
+
+    try (MessageUnpacker unpacker = MessagePack.newDefaultUnpacker(bytes)) {
+      assertThat(unpacker.unpackMapHeader()).isEqualTo(3);
+      assertThat(unpacker.unpackString()).isEqualTo("name");
+      assertThat(unpacker.unpackString()).isEqualTo("job");
+      assertThat(unpacker.unpackString()).isEqualTo("attempts");
+      Value attempts = unpacker.unpackValue();
+      assertThat(attempts.isIntegerValue()).isTrue();
+      assertThat(attempts.asIntegerValue().toLong()).isEqualTo(3L);
+      assertThat(unpacker.unpackString()).isEqualTo("kl");
+      assertThat(unpacker.unpackLong()).isEqualTo(7L);
+      assertThat(unpacker.hasNext()).isFalse();
     }
-    System.out.println();
-
-    // Deserialize
-    MessageUnpacker unpacker = MessagePack.newDefaultUnpacker(result);
-    int arraySize = unpacker.unpackArrayHeader();
-    System.out.println("Array size: " + arraySize);
-
-    List<Object> deserialized = new ArrayList<>();
-    for (int i = 0; i < arraySize; i++) {
-      Value value = unpacker.unpackValue();
-      if (value.isStringValue()) {
-        deserialized.add(value.asStringValue().asString());
-      } else if (value.isIntegerValue()) {
-        deserialized.add(value.asIntegerValue().toLong());
-      } else if (value.isBooleanValue()) {
-        deserialized.add(value.asBooleanValue().getBoolean());
-      } else if (value.isNilValue()) {
-        deserialized.add(null);
-      } else {
-        deserialized.add(value.toString());
-      }
-    }
-    unpacker.close();
-
-    System.out.println("Deserialized: " + deserialized);
-    assertEquals(10, deserialized.size());
-    assertEquals("bull", deserialized.get(0));
-    assertEquals("test-id", deserialized.get(1));
-    assertEquals("test-job", deserialized.get(2));
-    assertEquals(false, deserialized.get(9));
   }
 }

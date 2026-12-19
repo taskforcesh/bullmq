@@ -105,4 +105,57 @@ class OptsCodecTest {
 
     assertThat(map).containsKeys("attempts", "delay", "kl").doesNotContainKey("keepLogs");
   }
+
+  @Test
+  void mapsEveryReferenceShortNameInBothDirections() {
+    Map<String, Object> longToShort =
+        Map.of(
+            "deduplication", "de",
+            "failParentOnFailure", "fpof",
+            "continueParentOnFailure", "cpof",
+            "ignoreDependencyOnFailure", "idof",
+            "keepLogs", "kl",
+            "removeDependencyOnFailure", "rdof");
+
+    var encoded = codec.encodeOptsKeys(longToShort);
+    assertThat(encoded).containsOnlyKeys("de", "fpof", "cpof", "idof", "kl", "rdof");
+    assertThat(codec.decodeOptsKeys(encoded))
+        .containsOnlyKeys(
+            "deduplication",
+            "failParentOnFailure",
+            "continueParentOnFailure",
+            "ignoreDependencyOnFailure",
+            "keepLogs",
+            "removeDependencyOnFailure");
+  }
+
+  @Test
+  void decodesAndReencodesReferenceEncodedShortNamePayload() {
+    // Hand-crafted MessagePack map produced by the reference runtimes:
+    // {"attempts": 3, "delay": 1000, "fpof": true}
+    byte[] referenceBytes =
+        java.util.HexFormat.of().parseHex("83a8617474656d70747303a564656c6179cd03e8a466706f66c3");
+
+    var decoded = codec.decodeJobOpts(referenceBytes);
+
+    assertThat(decoded.attempts).isEqualTo(3);
+    assertThat(decoded.delay).isEqualTo(1000L);
+    assertThat(decoded.failParentOnFailure).isTrue();
+    assertThat(codec.encodeJobOpts(decoded)).isEqualTo(referenceBytes);
+  }
+
+  @Test
+  void acceptsLongOptionNamesWhenDecoding() {
+    var longNames = new java.util.LinkedHashMap<String, Object>();
+    longNames.put("attempts", 2);
+    longNames.put("delay", 0);
+    longNames.put("keepLogs", 5);
+    longNames.put("removeOnFail", false);
+
+    var decoded = codec.decodeJobOpts(codec.encode(longNames));
+
+    assertThat(decoded.attempts).isEqualTo(2);
+    assertThat(decoded.keepLogs).isEqualTo(5);
+    assertThat(decoded.removeOnFail).isEqualTo(false);
+  }
 }

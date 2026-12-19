@@ -51,7 +51,7 @@ public final class MessagePackSerializer {
       Value value = unpacker.unpackValue();
       unpacker.close();
       return (T) convertValue(value);
-    } catch (IOException e) {
+    } catch (IOException | org.msgpack.core.MessagePackException e) {
       throw new SerializationException("Failed to deserialize from MessagePack", e);
     }
   }
