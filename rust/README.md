@@ -129,6 +129,9 @@ src/
 ├── lib.rs              # Public API re-exports
 ├── error.rs            # Error types and BullMQ protocol codes
 ├── types.rs            # Shared types (JobState, JobProgress, Metrics, etc.)
+├── backend.rs          # `Backend` trait: the datastore-agnostic operations
+├── redis_backend/      # Redis implementation of `Backend` (Lua scripts, keys, msgpack)
+├── postgres/           # PostgreSQL implementation of `Backend` (cargo feature `postgres`)
 ├── keys.rs             # Redis key generation
 ├── options.rs          # Configuration options (Queue/Worker/Job/Connection)
 ├── redis_connection.rs # Redis connection management (URL or typed options, TLS, Cluster)
@@ -142,6 +145,73 @@ src/commands/           # Generated Lua scripts embedded with include_str!
 tests/                  # Integration test suites (queue, worker, job, flow,
                         # metrics, connection, rate limit, schedulers, …)
 ```
+
+## Backends
+
+`Queue`, `Worker`, `QueueEvents`, `FlowProducer` and `Job` never talk to the
+datastore directly: they use a `Backend` (`Arc<dyn Backend>`). Redis is the
+default, so existing code keeps working unchanged. To select a backend
+explicitly, or to plug in another one, set `backend` on the options of each
+component with a `BackendFactory`:
+
+```rust
+use bullmq::options::RedisConnectionOptions;
+use bullmq::{Queue, QueueOptions, RedisBackend, Worker, WorkerOptions};
+
+let factory = RedisBackend::factory(RedisConnectionOptions::default(), "bull");
+let queue = Queue::with_options("emails", QueueOptions::default().backend(factory.clone())).await?;
+let worker = Worker::with_options(
+    "emails",
+    |job: bullmq::Job, _token| async move { Ok(serde_json::Value::Null) },
+    WorkerOptions::default().backend(factory),
+)
+.await?;
+```
+
+When a factory is given, the component's `connection` and `prefix` options are
+ignored. `Queue::with_backend`, `QueueEvents::with_backend`,
+`FlowProducer::with_backend` build a component on an existing backend.
+Redis-only accessors (`Queue::connection`, `Queue::keys`, …) keep working for
+Redis-backed components and have `try_*` variants that return `None` for other
+backends.
+
+### PostgreSQL backend (optional)
+
+PostgreSQL is supported as a drop-in backend, behind the `postgres` cargo
+feature (built on [`sqlx`](https://crates.io/crates/sqlx); Redis-only users do
+not compile it). It shares the SQL migrations and commands of the Node.js, Go,
+Python, .NET and Elixir ports, so queues are interoperable across languages.
+
+```toml
+bullmq-official = { version = "1", features = ["postgres"] }
+```
+
+```rust
+use bullmq::postgres::{PostgresBackend, PostgresOptions};
+use bullmq::{Queue, QueueOptions, Worker, WorkerOptions};
+
+let factory = PostgresBackend::factory(
+    PostgresOptions::new("postgres://user:pass@localhost/mydb").schema("bullmq"),
+);
+let queue = Queue::with_options("emails", QueueOptions::default().backend(factory.clone())).await?;
+let worker = Worker::with_options(
+    "emails",
+    |job: bullmq::Job, _token| async move { Ok(serde_json::Value::Null) },
+    WorkerOptions::default().backend(factory),
+)
+.await?;
+```
+
+Migrations run automatically on first connect (under an advisory lock); use
+`PostgresOptions::skip_migrations` together with `bullmq::postgres::migrate` to
+run them as a deployment step, or `PostgresOptions::with_pool` to supply your
+own `sqlx::PgPool` (its `search_path` must be the schema). Queues are
+namespaced by schema instead of a key prefix. Idle workers wake up through
+`LISTEN/NOTIFY`.
+
+When building from source, run `yarn copy:sql:rust` in the repository root to
+copy the shared SQL files into `rust/src/postgres/`. Tests need a PostgreSQL
+server: `POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5432/bullmq_test cargo test --features postgres`.
 
 ## Design Principles
 
