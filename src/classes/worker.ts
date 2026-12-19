@@ -1180,9 +1180,20 @@ export class Worker<
     );
   }
 
-  private getUnrecoverableErrorMessage(
+  /**
+   * Returns why a fetched job must fail without being processed, or undefined
+   * when it can be processed: a deferred failure (for example, a child failed
+   * with failParentOnFailure), or more started attempts than
+   * `maxStartedAttempts`.
+   *
+   * Subclasses that process jobs in other ways, for example in batches, must
+   * check it for each job and fail the job with an UnrecoverableError.
+   *
+   * @param job - the job that has been fetched.
+   */
+  protected getUnrecoverableErrorMessage(
     job: Job<DataType, ResultType, NameType, ProgressType>,
-  ) {
+  ): string | undefined {
     if (job.deferredFailure) {
       return job.deferredFailure;
     }
