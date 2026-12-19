@@ -904,9 +904,9 @@ describe('Telemetry', () => {
           .find(call => call.args[0] === 'job failed');
         expect(failedEventCall).toBeDefined();
         expect(failedEventCall?.thisValue).toBe(span);
-        expect(recordExceptionSpy.firstCall.calledBefore(failedEventCall!)).toBe(
-          true,
-        );
+        expect(
+          recordExceptionSpy.firstCall.calledBefore(failedEventCall!),
+        ).toBe(true);
         expect(
           failedEventCall?.args[1]?.[TelemetryAttributes.JobFailedReason],
         ).toBe(error.message);
@@ -1245,6 +1245,300 @@ describe('Telemetry', () => {
       await metricsQueue.close();
     });
 
+    describe('jobs added', () => {
+      it('records one measurement per add with queue and job name', async () => {
+        await metricsQueue.add('testJob', { foo: 'bar' });
+        await metricsQueue.add('otherJob', { foo: 'bar' });
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(counter.values).toEqual([
+          {
+            value: 1,
+            attributes: {
+              [TelemetryAttributes.QueueName]: queueName,
+              [TelemetryAttributes.JobName]: 'testJob',
+            },
+          },
+          {
+            value: 1,
+            attributes: {
+              [TelemetryAttributes.QueueName]: queueName,
+              [TelemetryAttributes.JobName]: 'otherJob',
+            },
+          },
+        ]);
+      });
+
+      it('records one measurement for each job in addBulk', async () => {
+        await metricsQueue.addBulk([
+          { name: 'a', data: {} },
+          { name: 'b', data: {} },
+          { name: 'a', data: {} },
+        ]);
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(counter.values.map(v => v.value)).toEqual([1, 1, 1]);
+        expect(
+          counter.values.map(v => v.attributes?.[TelemetryAttributes.JobName]),
+        ).toEqual(['a', 'b', 'a']);
+      });
+
+      it('merges static extra attributes without overriding reserved ones', async () => {
+        const queue = new Queue(queueName, {
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+          jobsAddedMetricAttributes: {
+            'app.tenant': 'acme',
+            [TelemetryAttributes.JobName]: 'overridden',
+          },
+        });
+
+        await queue.add('testJob', {});
+        await queue.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(counter.values[0].attributes).toEqual({
+          'app.tenant': 'acme',
+          [TelemetryAttributes.QueueName]: queueName,
+          [TelemetryAttributes.JobName]: 'testJob',
+        });
+      });
+
+      it('evaluates a function of extra attributes for each job', async () => {
+        const queue = new Queue(queueName, {
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+          jobsAddedMetricAttributes: ({ opts }) => ({
+            'app.priority': opts?.priority ?? 0,
+          }),
+        });
+
+        await queue.add('testJob', {}, { priority: 3 });
+        await queue.addBulk([{ name: 'bulkJob', data: {} }]);
+        await queue.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(counter.values[0].attributes).toMatchObject({
+          'app.priority': 3,
+        });
+        expect(counter.values[1].attributes).toMatchObject({
+          'app.priority': 0,
+        });
+      });
+
+      it('does not record when the job could not be added', async () => {
+        await expect(
+          metricsQueue.add('testJob', {}, { jobId: '1' }),
+        ).rejects.toThrow();
+        await expect(
+          metricsQueue.addBulk([
+            { name: 'a', data: {} },
+            { name: 'b', data: {}, opts: { jobId: '1' } },
+          ]),
+        ).rejects.toThrow();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        expect(meter.counters.get(MetricNames.JobsAdded)).toBeUndefined();
+      });
+
+      it('only records the jobs stored by a partially failing addBulk', async () => {
+        await metricsQueue.addBulk([
+          { name: 'stored', data: {} },
+          {
+            name: 'orphan',
+            data: {},
+            opts: {
+              parent: { id: 'missing', queue: `${prefix}:${queueName}` },
+            },
+          },
+        ]);
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(
+          counter.values.map(v => v.attributes?.[TelemetryAttributes.JobName]),
+        ).toEqual(['stored']);
+      });
+
+      it('passes the job data to the extra attributes function', async () => {
+        const queue = new Queue(queueName, {
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+          jobsAddedMetricAttributes: ({ data }) => ({
+            'app.tenant': data.tenant,
+          }),
+        });
+
+        await queue.add('testJob', { tenant: 'acme' });
+        await queue.addBulk([{ name: 'bulkJob', data: { tenant: 'globex' } }]);
+        await queue.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(counter.values.map(v => v.attributes?.['app.tenant'])).toEqual([
+          'acme',
+          'globex',
+        ]);
+      });
+
+      it('passes the job data to the extra attributes function in flows', async () => {
+        const flowProducer = new FlowProducer({
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+          jobsAddedMetricAttributes: ({ data }) => ({
+            'app.tenant': data.tenant,
+          }),
+        });
+
+        await flowProducer.add({
+          name: 'parentJob',
+          queueName,
+          data: { tenant: 'acme' },
+          children: [
+            { name: 'childJob', queueName, data: { tenant: 'globex' } },
+          ],
+        });
+        await flowProducer.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(
+          counter.values.map(v => v.attributes?.['app.tenant']).sort(),
+        ).toEqual(['acme', 'globex']);
+      });
+
+      it('does not fail the add when extra attributes throw', async () => {
+        const queue = new Queue(queueName, {
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+          jobsAddedMetricAttributes: () => {
+            throw new Error('boom');
+          },
+        });
+        queue.on('error', () => {});
+
+        const job = await queue.add('testJob', {});
+        expect(job.id).toBeDefined();
+        await queue.close();
+      });
+
+      it('records every job of a flow under its own queue name', async () => {
+        const childQueueName = `${queueName}-child`;
+        const flowProducer = new FlowProducer({
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+          jobsAddedMetricAttributes: { 'app.tenant': 'acme' },
+        });
+
+        await flowProducer.add({
+          name: 'parentJob',
+          queueName,
+          data: {},
+          children: [
+            { name: 'childJob', queueName: childQueueName, data: {} },
+            { name: 'childJob', queueName: childQueueName, data: {} },
+          ],
+        });
+        await flowProducer.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        const recorded = counter.values.map(v => ({
+          value: v.value,
+          queue: v.attributes?.[TelemetryAttributes.QueueName],
+          job: v.attributes?.[TelemetryAttributes.JobName],
+          tenant: v.attributes?.['app.tenant'],
+        }));
+        expect(recorded).toHaveLength(3);
+        expect(recorded).toEqual(
+          expect.arrayContaining([
+            { value: 1, queue: queueName, job: 'parentJob', tenant: 'acme' },
+            {
+              value: 1,
+              queue: childQueueName,
+              job: 'childJob',
+              tenant: 'acme',
+            },
+          ]),
+        );
+
+        const queue = new Queue(childQueueName, { connection, prefix });
+        await queue.obliterate({ force: true });
+        await queue.close();
+      });
+
+      it('records every flow in FlowProducer.addBulk', async () => {
+        const flowProducer = new FlowProducer({
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+        });
+
+        await flowProducer.addBulk([
+          {
+            name: 'a',
+            queueName,
+            data: {},
+            children: [{ name: 'a-child', queueName, data: {} }],
+          },
+          { name: 'b', queueName, data: {} },
+        ]);
+        await flowProducer.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(
+          counter.values
+            .map(v => v.attributes?.[TelemetryAttributes.JobName])
+            .sort(),
+        ).toEqual(['a', 'a-child', 'b']);
+      });
+
+      it('does not record flow jobs when the flow could not be stored', async () => {
+        const flowProducer = new FlowProducer({
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+        });
+
+        await expect(
+          flowProducer.add({
+            name: 'orphan',
+            queueName,
+            data: {},
+            opts: {
+              parent: { id: 'missing', queue: `${prefix}:${queueName}` },
+            },
+          }),
+        ).rejects.toThrow();
+        await flowProducer.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        expect(meter.counters.get(MetricNames.JobsAdded)).toBeUndefined();
+      });
+
+      it('does not record when no meter is configured', async () => {
+        const queue = new Queue(queueName, {
+          connection,
+          prefix,
+          telemetry: new MockTelemetry('mockTracer'),
+        });
+
+        await queue.add('testJob', {});
+        await queue.addBulk([{ name: 'bulkJob', data: {} }]);
+        await queue.close();
+      });
+    });
     it('should record metrics when job is completed', async () => {
       const worker = new Worker(
         queueName,

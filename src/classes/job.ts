@@ -290,6 +290,7 @@ export class Job<
    *
    * @param queue - the queue where to add the jobs.
    * @param jobs - an array of jobs to be added to the queue.
+   * @param onJobAdded - optional callback invoked for every job that was stored.
    * @returns The created Job instances
    */
   static async createBulk<T = any, R = any, N extends string = string>(
@@ -299,6 +300,7 @@ export class Job<
       data: T;
       opts?: BulkJobOptions;
     }[],
+    onJobAdded?: (job: Job<T, R, N>) => void,
   ): Promise<Job<T, R, N>[]> {
     const jobInstances = jobs.map(
       job =>
@@ -322,7 +324,10 @@ export class Job<
       };
     });
 
-    const ids = await scripts.addJobs(entries);
+    const ids = await scripts.addJobs(entries, (index, id) => {
+      jobInstances[index].id = id;
+      onJobAdded?.(jobInstances[index]);
+    });
 
     jobInstances.forEach((job, index) => {
       job.id = ids[index];
