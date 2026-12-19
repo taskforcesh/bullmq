@@ -14,6 +14,10 @@ The main reason to be able to specify a custom id is in cases when you want to a
 Jobs that are removed from the queue (either manually, or when using settings such as `removeOnComplete`/`removeOnFailed`) will **not** be considered as duplicates, meaning that you can add the same job id many times over as long as the previous job has already been removed from the queue.
 {% endhint %}
 
+{% hint style="warning" %}
+Jobs that are still kept do count as duplicates, and that includes failed jobs. With the default `removeOnFail: false`, a job that failed keeps its id, so adding a job with the same id again is ignored and the work does not run again. To run it again, call `retry()` on the existing job (see [Retrying failing jobs](retrying-job.md)), or remove it before adding it.
+{% endhint %}
+
 In order to specify a custom job id, use the `jobId` option when adding jobs to the queue:
 
 {% tabs %}
