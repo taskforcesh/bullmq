@@ -718,30 +718,67 @@ export class RedisConnection extends EventEmitter {
   async disconnect(wait = true): Promise<void> {
     const client = await this.client;
     if (client.status !== 'end') {
-      let _resolve, _reject;
+      let _resolve: () => void, _reject, _onClose;
 
       if (!wait) {
         return client.disconnect();
       }
 
+      const isCluster = isRedisCluster(client);
+      const listeners = isCluster ? 3 : 2;
+
       const disconnecting = new Promise<void>((resolve, reject) => {
-        increaseMaxListeners(client, 2);
+        increaseMaxListeners(client, listeners);
 
         client.once('end', resolve);
         client.once('error', reject);
         _resolve = resolve;
         _reject = reject;
+        if (isCluster) {
+          // A Cluster parked in 'close' has no node left to close, so no
+          // 'end' would come (#5241).
+          _onClose = () => {
+            void RedisConnection.isParkedCluster(client).then(
+              parked => parked && resolve(),
+            );
+          };
+          client.on('close', _onClose);
+        }
       });
 
+      const parkedAtEntry = isCluster && client.status === 'close';
+      let settled = false;
+
       client.disconnect();
+
+      if (parkedAtEntry) {
+        // Its pool has already drained. A queued close handler may still end
+        // it (emitting 'end' first); otherwise ioredis leaves it in
+        // 'disconnecting' for good, so end it here and emit 'end' for every
+        // caller waiting on it, which lets reconnect() connect it again.
+        setImmediate(() => {
+          if (settled) {
+            return;
+          }
+          if (client.status === 'disconnecting') {
+            client['status'] = 'end';
+            client.emit('end');
+          }
+          _resolve();
+        });
+      }
 
       try {
         await disconnecting;
       } finally {
-        decreaseMaxListeners(client, 2);
+        settled = true;
+        decreaseMaxListeners(client, listeners);
 
         client.removeListener('end', _resolve);
         client.removeListener('error', _reject);
+        if (isCluster) {
+          client.removeListener('close', _onClose);
+        }
       }
     }
   }
@@ -760,6 +797,17 @@ export class RedisConnection extends EventEmitter {
         return client.connect();
       }
 
+      if (isRedisCluster(client)) {
+        if (client.status === 'close') {
+          if (await RedisConnection.isParkedCluster(client)) {
+            return client.connect();
+          }
+        } else {
+          await RedisConnection.waitForClusterStatusChange(client);
+        }
+        continue;
+      }
+
       try {
         await RedisConnection.waitUntilReady(client);
       } catch (error) {
@@ -772,6 +820,35 @@ export class RedisConnection extends EventEmitter {
         }
       }
     }
+  }
+
+  // ioredis Cluster sets status 'close' before emitting 'close' on the next
+  // tick, where a handler left by connect() may move it to 'reconnecting' or
+  // 'end'. A Cluster still in 'close' after that is parked: nothing will
+  // reconnect it or emit 'ready' or 'end' (#5241).
+  private static async isParkedCluster(client: RedisClient): Promise<boolean> {
+    if (!isRedisCluster(client) || client.status !== 'close') {
+      return false;
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    return client.status === 'close';
+  }
+
+  // Resolves on the next status event of a Cluster, including 'close', which
+  // waitUntilReady() does not wake up on.
+  private static waitForClusterStatusChange(
+    client: RedisClient,
+  ): Promise<void> {
+    const events = ['ready', 'connect', 'close', 'end'];
+    return new Promise<void>(resolve => {
+      const done = () => {
+        events.forEach(event => client.removeListener(event, done));
+        decreaseMaxListeners(client, events.length);
+        resolve();
+      };
+      increaseMaxListeners(client, events.length);
+      events.forEach(event => client.once(event, done));
+    });
   }
 
   async close(force = false): Promise<void> {
