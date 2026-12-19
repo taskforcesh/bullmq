@@ -160,9 +160,16 @@ fn keep_args(keep: Option<&RemoveOnFinish>) -> (bool, Option<i64>, Option<i32>) 
     }
 }
 
-/// The stack trace parameter: a JSON array.
-fn stacktrace_arg(trace: &[String]) -> Value {
-    Value::Array(trace.iter().cloned().map(Value::String).collect())
+/// The stack trace parameter: a JSON array, or NULL when there are no frames
+/// so the shared SQL keeps the trace stored by earlier attempts.
+fn stacktrace_arg(trace: &[String]) -> Option<Value> {
+    if trace.is_empty() {
+        None
+    } else {
+        Some(Value::Array(
+            trace.iter().cloned().map(Value::String).collect(),
+        ))
+    }
 }
 
 /// The failed reason and stack trace parameters, NULL when there is no
@@ -170,7 +177,7 @@ fn stacktrace_arg(trace: &[String]) -> Value {
 fn failure_args(failure: Option<&FailureInfo>) -> (Option<String>, Option<Value>) {
     match failure {
         None => (None, None),
-        Some(f) => (Some(f.reason.clone()), Some(stacktrace_arg(&f.stacktrace))),
+        Some(f) => (Some(f.reason.clone()), stacktrace_arg(&f.stacktrace)),
     }
 }
 
@@ -1162,7 +1169,7 @@ impl Backend for PostgresBackend {
     ) -> Result<FinishResult, Error> {
         let outcome = Outcome::Failed {
             reason: failure.reason.clone(),
-            trace: Some(stacktrace_arg(&failure.stacktrace)),
+            trace: stacktrace_arg(&failure.stacktrace),
         };
         self.move_to_finished(job_id, outcome, opts).await
     }
@@ -2718,6 +2725,13 @@ mod tests {
     use super::*;
     use crate::types::KeepJobs;
     use serde_json::json;
+
+    /// An empty trace is NULL so the shared SQL keeps the stored history.
+    #[test]
+    fn an_empty_stacktrace_is_null() {
+        assert_eq!(stacktrace_arg(&[]), None);
+        assert_eq!(stacktrace_arg(&["at x".to_string()]), Some(json!(["at x"])));
+    }
 
     /// A dropped backend that made derived ones keeps the pool open until the
     /// derived ones are dropped too, and an explicit close ends it at once.
