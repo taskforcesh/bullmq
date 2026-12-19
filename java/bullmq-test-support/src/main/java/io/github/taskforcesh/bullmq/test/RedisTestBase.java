@@ -9,7 +9,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Base class for integration tests using Testcontainers Redis. Extends this class to get a shared
  * Redis container for the test class.
  */
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 public abstract class RedisTestBase {
 
   @Container

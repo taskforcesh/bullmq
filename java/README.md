@@ -591,7 +591,7 @@ management:
 class MyQueueTest {
     
     @Container
-    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    static RedisTestContainer redis = new RedisTestContainer("redis:7.2-alpine");
     
     @Autowired
     IQueueBackend backend;
@@ -614,7 +614,7 @@ class MyQueueTest {
 class WorkerIntegrationTest {
     
     @Container
-    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    static RedisTestContainer redis = new RedisTestContainer("redis:7.2-alpine");
     
     @Autowired
     IQueueBackend backend;
@@ -646,7 +646,7 @@ class WorkerIntegrationTest {
 class QueueEventsTest {
     
     @Container
-    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    static RedisTestContainer redis = new RedisTestContainer("redis:7.2-alpine");
     
     @Autowired
     IQueueBackend backend;
@@ -686,7 +686,7 @@ class QueueEventsTest {
 class MetricsTest {
     
     @Container
-    static RedisContainer redis = new RedisContainer("redis:7-alpine");
+    static RedisTestContainer redis = new RedisTestContainer("redis:7.2-alpine");
     
     @Autowired
     MeterRegistry meterRegistry;
