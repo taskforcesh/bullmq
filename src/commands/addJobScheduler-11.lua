@@ -50,7 +50,6 @@ local jobOpts = cmsgpack.unpack(ARGV[6])
 -- Includes
 --- @include "includes/addJobFromScheduler"
 --- @include "includes/getOrSetMaxEvents"
---- @include "includes/isQueuePaused"
 --- @include "includes/removeJob"
 --- @include "includes/storeJobScheduler"
 --- @include "includes/getJobSchedulerEveryNextMillis"
@@ -103,12 +102,9 @@ local function removeJobFromScheduler(prefixKey, delayedKey, prioritizedKey, wai
         rcall("ZREM", prioritizedKey, jobId)
         return true
     else
-        local pausedOrWaitKey = waitKey
-        if isQueuePaused(metaKey) then
-            pausedOrWaitKey = pausedKey
-        end
-
-        if rcall("LREM", pausedOrWaitKey, 1, jobId) > 0 then
+        -- Jobs of a paused queue stay in wait. The paused list only holds jobs
+        -- from before v6, so it is checked too.
+        if rcall("LREM", waitKey, 1, jobId) > 0 or rcall("LREM", pausedKey, 1, jobId) > 0 then
             removeJob(jobId, true, prefixKey, true --[[remove debounce key]] )
             return true
         end
