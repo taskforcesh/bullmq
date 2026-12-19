@@ -737,6 +737,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       jobId: string;
       parentKeyOpts?: ParentKeyOpts;
     }[],
+    onJobAdded?: (index: number, id: string) => void,
   ): Promise<string[]> {
     const client = await this.queue.client;
     const pipeline = client.pipeline();
@@ -752,14 +753,27 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       );
     }
 
-    const results = (await pipeline.exec()) as [null | Error, string][];
+    const results = (await pipeline.exec()) as [
+      null | Error,
+      string | number,
+    ][];
 
+    // A pipeline is not atomic, so report every stored job before failing.
     const ids: string[] = [];
-    for (const [err, id] of results) {
+    let firstError: Error | undefined;
+    results.forEach(([err, id], index) => {
       if (err) {
-        throw err;
+        firstError ??= err;
+        return;
       }
-      ids.push(id);
+      ids.push(id as string);
+      if (typeof id !== 'number') {
+        onJobAdded?.(index, id);
+      }
+    });
+
+    if (firstError) {
+      throw firstError;
     }
     return ids;
   }
