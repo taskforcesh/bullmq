@@ -67,11 +67,11 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "ajv": "8.20.0",
-    "brace-expansion": "5.0.12",
+    "brace-expansion": "5.1.5",
     "fast-uri": "3.1.9",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.13",
     "picomatch": "4.0.7",
-    "tar": "8.0.2",
-    "**/npm/glob": "14.0.7"
+    "tar": "8.1.9",
+    "**/npm/glob": "14.0.9"
   }
 }
