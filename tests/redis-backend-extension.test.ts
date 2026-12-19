@@ -9,7 +9,10 @@ import {
   Worker,
 } from '../src';
 import { randomUUID } from '../src/utils';
-import { createRedisBackendFactory } from '../src/utils/create-backend';
+import {
+  createRedisBackendFactory,
+  RedisBackendFactoryOptions,
+} from '../src/utils/create-backend';
 import { cleanupQueue } from './utils/cleanup-queue';
 import { createTestConnection } from './utils/connection-factory';
 
@@ -46,6 +49,13 @@ describe('Redis backend extension points', () => {
     const factory: BackendFactory<CustomBackend> =
       createRedisBackendFactory(options);
     expect(factory).toBeTypeOf('function');
+    // An explicitly typed options object is accepted as well.
+    const typed: RedisBackendFactoryOptions<CustomBackend> = {
+      Backend: CustomBackend,
+    };
+    const typedFactory: BackendFactory<CustomBackend> =
+      createRedisBackendFactory(typed);
+    expect(typedFactory).toBeTypeOf('function');
     expect(createRedisBackendFactory()).toBeTypeOf('function');
   });
 

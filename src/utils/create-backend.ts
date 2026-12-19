@@ -82,10 +82,24 @@ export interface RedisBackendFactoryOptions<B extends RedisQueueBackend> {
    */
   Connection?: RedisConnectionClass;
   /**
-   * The backend class to instantiate. Defaults to {@link RedisQueueBackend}.
-   * Required to get a factory typed as a custom backend `B`.
+   * The backend class to instantiate. Required, so that the factory is typed
+   * as the custom backend `B`. To only customize the connection, omit it and
+   * use {@link RedisConnectionFactoryOptions}.
    */
-  Backend?: RedisQueueBackendClass<B>;
+  Backend: RedisQueueBackendClass<B>;
+}
+
+/**
+ * Options for a factory that only customizes the connection and keeps the
+ * default {@link RedisQueueBackend}.
+ */
+export interface RedisConnectionFactoryOptions {
+  /**
+   * The connection class used for both the main and the blocking connection.
+   * Defaults to {@link RedisConnection}.
+   */
+  Connection?: RedisConnectionClass;
+  Backend?: never;
 }
 
 /**
@@ -104,21 +118,17 @@ export interface RedisBackendFactoryOptions<B extends RedisQueueBackend> {
  * ```
  */
 export function createRedisBackendFactory(
-  options?: Omit<RedisBackendFactoryOptions<RedisQueueBackend>, 'Backend'> & {
-    Backend?: never;
-  },
+  options?: RedisConnectionFactoryOptions,
 ): BackendFactory<RedisQueueBackend>;
 export function createRedisBackendFactory<B extends RedisQueueBackend>(
-  options: RedisBackendFactoryOptions<B> & {
-    Backend: RedisQueueBackendClass<B>;
-  },
+  options: RedisBackendFactoryOptions<B>,
 ): BackendFactory<B>;
 export function createRedisBackendFactory<
   B extends RedisQueueBackend = RedisQueueBackend,
 >({
   Connection = RedisConnection,
   Backend = RedisQueueBackend as unknown as RedisQueueBackendClass<B>,
-}: RedisBackendFactoryOptions<B> = {}): BackendFactory<B> {
+}: Partial<RedisBackendFactoryOptions<B>> = {}): BackendFactory<B> {
   return (
     name,
     opts,
