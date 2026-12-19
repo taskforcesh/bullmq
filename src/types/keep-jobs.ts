@@ -35,7 +35,8 @@ export type KeepJobs =
       count?: number;
 
       /**
-       * Maximum quantity of jobs to be removed.
+       * Maximum number of expired jobs to remove during age-based cleanup.
+       * Defaults to 1000. Count-based cleanup is separate.
        */
       limit?: number;
     };
