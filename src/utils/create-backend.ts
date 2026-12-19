@@ -104,7 +104,9 @@ export interface RedisBackendFactoryOptions<B extends RedisQueueBackend> {
  * ```
  */
 export function createRedisBackendFactory(
-  options?: Omit<RedisBackendFactoryOptions<RedisQueueBackend>, 'Backend'>,
+  options?: Omit<RedisBackendFactoryOptions<RedisQueueBackend>, 'Backend'> & {
+    Backend?: never;
+  },
 ): BackendFactory<RedisQueueBackend>;
 export function createRedisBackendFactory<B extends RedisQueueBackend>(
   options: RedisBackendFactoryOptions<B> & {

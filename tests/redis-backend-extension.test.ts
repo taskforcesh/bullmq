@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  BackendFactory,
   FlowProducer,
   JobJson,
   Queue,
@@ -40,6 +41,11 @@ describe('Redis backend extension points', () => {
     createRedisBackendFactory<CustomBackend>();
     // @ts-expect-error a custom backend type needs its constructor
     createRedisBackendFactory<CustomBackend>({ Connection: CustomConnection });
+    // A stored options object (no excess-property check) keeps the custom type.
+    const options = { Connection: CustomConnection, Backend: CustomBackend };
+    const factory: BackendFactory<CustomBackend> =
+      createRedisBackendFactory(options);
+    expect(factory).toBeTypeOf('function');
     expect(createRedisBackendFactory()).toBeTypeOf('function');
   });
 
