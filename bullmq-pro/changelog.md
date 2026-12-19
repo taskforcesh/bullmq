@@ -1,3 +1,15 @@
+## [7.52.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.52.0...v7.52.1) (2026-12-19)
+
+### Bug Fixes
+
+* **batches:** do not fetch the next batch when the worker is closing ([#606](https://github.com/taskforcesh/bullmq-pro/issues/606)) ([3f0c0af](https://github.com/taskforcesh/bullmq-pro/commit/3f0c0af6dcb700055e327e93c43b59d89086b859))
+
+# [7.52.0](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.4...v7.52.0) (2026-12-09)
+
+### Features
+
+* **batches:** take groups that wait for minSize out of the rotation ([#598](https://github.com/taskforcesh/bullmq-pro/issues/598)) ([52d978e](https://github.com/taskforcesh/bullmq-pro/commit/52d978e574fd53a99564517ef264247bf6cbc743))
+
 ## [7.51.4](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.3...v7.51.4) (2026-12-09)
 
 ### Bug Fixes
