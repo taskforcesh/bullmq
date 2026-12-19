@@ -448,6 +448,12 @@ impl QueueEvents {
         opts: QueueEventsOptions,
     ) -> Result<Self, Error> {
         validate_queue_name(name)?;
+        if backend.queue_name() != name {
+            return Err(Error::InvalidConfig(format!(
+                "queue name {name:?} does not match the backend's queue {:?}",
+                backend.queue_name()
+            )));
+        }
         Self::build(name, backend, opts).await
     }
 

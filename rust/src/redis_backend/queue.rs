@@ -266,20 +266,18 @@ impl RedisBackend {
             _ => return Err(Error::InvalidConfig(format!("invalid state: {set}"))),
         };
 
-        let max_per_call: u64 = if limit == 0 {
-            10_000
-        } else {
-            limit.min(10_000)
-        };
         let max_total = if limit == 0 { u64::MAX } else { limit };
         let mut all_deleted: Vec<String> = Vec::new();
 
         let keys = vec![set_key, k.events(), k.repeat()];
         let prefix = k.key_prefix();
         let ts_str = timestamp.to_string();
-        let limit_str = max_per_call.to_string();
 
         loop {
+            // Never ask for more than what is left of the limit.
+            let remaining = max_total.saturating_sub(all_deleted.len() as u64);
+            let max_per_call: u64 = remaining.min(10_000);
+            let limit_str = max_per_call.to_string();
             let args: Vec<&[u8]> = vec![
                 prefix.as_bytes(),
                 ts_str.as_bytes(),

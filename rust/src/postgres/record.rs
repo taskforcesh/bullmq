@@ -319,7 +319,9 @@ pub(crate) fn scheduler_opts(s: &NewJobScheduler) -> Value {
         ("startDate", s.start_date),
         ("endDate", s.end_date),
     ] {
-        if let Some(v) = value.filter(|v| *v != 0) {
+        // An explicit zero offset is kept: it re-aligns a scheduler whose
+        // interval changed instead of inheriting the previous offset.
+        if let Some(v) = value.filter(|v| *v != 0 || key == "offset") {
             map.insert(key.to_string(), json!(v));
         }
     }
@@ -368,6 +370,30 @@ mod tests {
     use super::*;
     use crate::options::{DeduplicationOptions, ParentOptions};
     use crate::types::{BackoffStrategy, RemoveOnFinish};
+
+    #[test]
+    fn scheduler_opts_keeps_an_explicit_zero_offset() {
+        let scheduler = NewJobScheduler {
+            id: "s".into(),
+            next_millis: 0,
+            name: "n".into(),
+            pattern: None,
+            every: Some(1000),
+            tz: None,
+            limit: Some(0),
+            offset: Some(0),
+            start_date: Some(0),
+            end_date: None,
+            template_data: None,
+            template_opts: None,
+            job_opts: JobOptions::default(),
+            producer_id: None,
+        };
+        let opts = scheduler_opts(&scheduler);
+        assert_eq!(opts.get("offset"), Some(&json!(0)));
+        assert_eq!(opts.get("limit"), None);
+        assert_eq!(opts.get("startDate"), None);
+    }
 
     #[test]
     fn encode_uses_the_long_deduplication_name() {

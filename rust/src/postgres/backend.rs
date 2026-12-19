@@ -1238,8 +1238,9 @@ impl Backend for PostgresBackend {
             .await
             .map_err(map_sqlx)?;
             let child_pending: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM job WHERE queue = $1 AND id = $2 \
-                 AND parent_queue = $3 AND parent_id = $4 AND finished_at_ms IS NULL)",
+                "SELECT EXISTS (SELECT 1 FROM job_dependency WHERE child_queue = $1 \
+                 AND child_id = $2 AND parent_queue = $3 AND parent_id = $4 \
+                 AND status = 'pending')",
             )
             .bind(queue)
             .bind(id)

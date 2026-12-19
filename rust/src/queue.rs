@@ -176,6 +176,12 @@ impl Queue {
         opts: QueueOptions,
     ) -> Result<Self, Error> {
         validate_queue_name(name)?;
+        if backend.queue_name() != name {
+            return Err(Error::InvalidConfig(format!(
+                "queue name {name:?} does not match the backend's queue {:?}",
+                backend.queue_name()
+            )));
+        }
         Self::from_backend(name, backend, opts.default_job_options).await
     }
 
