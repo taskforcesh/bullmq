@@ -104,9 +104,13 @@ local function removeJobFromScheduler(prefixKey, delayedKey, prioritizedKey, wai
     else
         -- Jobs of a paused queue stay in wait. The paused list only holds jobs
         -- from before v6, so it is checked too.
-        -- A job with the custom id "paused" stores its hash at pausedKey, so only
-        -- touch that key when it is a list (LREM would fail with WRONGTYPE).
-        local removedFromList = rcall("LREM", waitKey, 1, jobId) > 0
+        -- A job with the custom id "wait" or "paused" stores its hash at waitKey
+        -- or pausedKey, so only touch a key when it is a list (LREM would fail
+        -- with WRONGTYPE).
+        local removedFromList = false
+        if rcall("TYPE", waitKey)["ok"] == "list" then
+            removedFromList = rcall("LREM", waitKey, 1, jobId) > 0
+        end
         if not removedFromList and rcall("TYPE", pausedKey)["ok"] == "list" then
             removedFromList = rcall("LREM", pausedKey, 1, jobId) > 0
         end

@@ -136,6 +136,26 @@ describe('Job Scheduler (redis-only)', () => {
       expect(await queue.getJob('paused')).toBeDefined();
       expect(await queue.getDelayedCount()).toBe(2);
     });
+
+    it('does not fail when a job with the custom id "wait" exists', async () => {
+      const client = await getRedisClient(queue);
+      const base = `${prefix}:${queue.name}`;
+
+      // The hash of this job lives at the same key as the wait list.
+      await queue.add('custom', {}, { jobId: 'wait', delay: ONE_MINUTE });
+      await queue.pause();
+
+      const first = await queue.upsertJobScheduler('legacy', {
+        pattern: '*/2 * * * * *',
+      });
+      // The previous iteration is no longer in any list (e.g. it is active).
+      await client.zrem(`${base}:delayed`, first!.id!);
+
+      await queue.upsertJobScheduler('legacy', { pattern: '*/5 * * * * *' });
+
+      expect(await queue.getJob('wait')).toBeDefined();
+      expect(await queue.getDelayedCount()).toBe(2);
+    });
   });
 
   describe('when listing schedulers without hash data', () => {
