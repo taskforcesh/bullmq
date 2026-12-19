@@ -1,3 +1,10 @@
+# [6.9.0](https://github.com/taskforcesh/bullmq/compare/v6.8.0...v6.9.0) (2026-12-19)
+
+
+### Features
+
+* **metrics:** mesure job addition rate ([#5339](https://github.com/taskforcesh/bullmq/issues/5339)) ([5490951](https://github.com/taskforcesh/bullmq/commit/54909514a343ac7f3be84fc1fde4b09e235c6f62))
+
 ## [6.7.16](https://github.com/taskforcesh/bullmq/compare/v6.7.15...v6.7.16) (2026-12-18)
 
 
