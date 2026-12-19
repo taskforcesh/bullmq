@@ -47,6 +47,34 @@ describe('PostgreSQL backend operations', () => {
     await pool.end();
   });
 
+  it('reports only stored bulk jobs with their original indexes', async () => {
+    const backend = newBackend();
+    const onJobAdded = vi.fn();
+    try {
+      await backend.waitUntilReady();
+      const ids = await backend.addJobs(
+        [
+          {
+            job: makeJob({
+              parent: { id: 'missing', queueKey: 'missing-queue' },
+            }),
+            jobId: 'orphan',
+          },
+          { job: makeJob(), jobId: 'stored' },
+        ],
+        onJobAdded,
+      );
+
+      expect(ids).toEqual(['-5', 'stored']);
+      expect(onJobAdded).toHaveBeenCalledTimes(1);
+      expect(onJobAdded).toHaveBeenCalledWith(1, 'stored');
+      expect(await backend.getJobData('stored')).toBeDefined();
+      expect(await backend.getJobData('orphan')).toBeUndefined();
+    } finally {
+      await backend.close();
+    }
+  });
+
   it.each([
     { fail: false, fetch: false },
     { fail: true, fetch: false },
