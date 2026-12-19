@@ -32,25 +32,31 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use redis::streams::{StreamReadOptions, StreamReadReply};
-use redis::AsyncCommands;
 use tokio::sync::{mpsc, Mutex};
 use tokio::task::JoinHandle;
-use tracing::{debug, warn};
+use tracing::debug;
 
+use crate::backend::{BackendFactory, BackendOptions, SharedBackend};
 use crate::error::Error;
 use crate::keys::{validate_prefix, validate_queue_name, QueueKeys};
 use crate::options::{QueueOptions, RedisConnectionOptions};
+use crate::redis_backend::{RedisBackend, RedisBackendFactory};
 use crate::redis_connection::RedisConnection;
 
 /// Options for creating a [`QueueEvents`] listener.
 #[derive(Clone)]
 pub struct QueueEventsOptions {
-    /// Redis connection configuration.
+    /// Redis connection configuration. Ignored when [`backend`](Self::backend)
+    /// is set.
     pub connection: RedisConnectionOptions,
-    /// Key prefix for all queue keys.
+    /// Key prefix for all queue keys. Ignored when [`backend`](Self::backend) is
+    /// set.
     pub prefix: String,
-    /// Maximum time in milliseconds to block on each `XREAD` before looping.
+    /// Builds the [`Backend`](crate::Backend) the events are read from. When
+    /// `None` (the default), a Redis backend is built from
+    /// [`connection`](Self::connection) and [`prefix`](Self::prefix).
+    pub backend: Option<Arc<dyn BackendFactory>>,
+    /// Maximum time in milliseconds to block on each read before looping.
     ///
     /// Smaller values make [`QueueEvents::close`] more responsive at the cost of
     /// extra round trips; defaults to `5000`.
@@ -58,10 +64,10 @@ pub struct QueueEventsOptions {
     /// `0` blocks indefinitely (Redis `BLOCK 0`) and disables the stuck-connection
     /// watchdog, so a half-open socket will not be detected.
     pub blocking_timeout: u64,
-    /// The stream id to start reading from.
+    /// The event id to start reading from.
     ///
     /// When `None`, only events produced after the listener starts are
-    /// delivered (Redis `$`). Provide `Some("0")` to read the full history.
+    /// delivered. Provide `Some("0")` to read the full history.
     pub last_event_id: Option<String>,
     /// Whether to start consuming events automatically on creation.
     pub autorun: bool,
@@ -72,10 +78,20 @@ impl Default for QueueEventsOptions {
         Self {
             connection: RedisConnectionOptions::default(),
             prefix: "bull".to_string(),
+            backend: None,
             blocking_timeout: 5000,
             last_event_id: None,
             autorun: true,
         }
+    }
+}
+
+impl QueueEventsOptions {
+    /// Use a custom [`BackendFactory`] instead of building a Redis backend from
+    /// [`connection`](Self::connection) and [`prefix`](Self::prefix).
+    pub fn backend(mut self, factory: Arc<dyn BackendFactory>) -> Self {
+        self.backend = Some(factory);
+        self
     }
 }
 
@@ -350,24 +366,12 @@ fn parse_event(mut fields: HashMap<String, String>) -> QueueEvent {
     }
 }
 
-/// Convert a stream entry's raw field map into a string map.
-fn map_to_strings(map: &HashMap<String, redis::Value>) -> HashMap<String, String> {
-    map.iter()
-        .filter_map(|(k, v)| {
-            redis::from_redis_value_ref::<String>(v)
-                .ok()
-                .map(|s| (k.clone(), s))
-        })
-        .collect()
-}
-
 /// A cross-process, stream-based queue event listener.
 ///
 /// See the [module documentation](crate::queue_events) for details.
 pub struct QueueEvents {
     name: String,
-    keys: QueueKeys,
-    conn: RedisConnection,
+    backend: SharedBackend,
     opts: QueueEventsOptions,
     closing: Arc<AtomicBool>,
     running: Arc<AtomicBool>,
@@ -385,18 +389,42 @@ impl QueueEvents {
         Self::with_options(name, QueueEventsOptions::default()).await
     }
 
+    /// The backend options of a listener: a dedicated blocking connection.
+    fn backend_options(opts: &QueueEventsOptions) -> BackendOptions {
+        BackendOptions {
+            with_blocking_connection: true,
+            client_name_suffix: ":qe".to_string(),
+            block_timeout_ms: opts.blocking_timeout,
+        }
+    }
+
     /// Create a new `QueueEvents` listener with explicit options.
+    ///
+    /// The backend is built by [`QueueEventsOptions::backend`] when set,
+    /// otherwise it is a Redis backend built from
+    /// [`QueueEventsOptions::connection`] and [`QueueEventsOptions::prefix`].
     pub async fn with_options(name: &str, opts: QueueEventsOptions) -> Result<Self, Error> {
         validate_queue_name(name)?;
-        validate_prefix(&opts.prefix)?;
-        let conn = RedisConnection::new_managed_only(&opts.connection).await?;
-        Self::build(name, conn, opts).await
+        let factory: Arc<dyn BackendFactory> = match opts.backend {
+            Some(ref factory) => factory.clone(),
+            None => {
+                validate_prefix(&opts.prefix)?;
+                Arc::new(RedisBackendFactory::new(
+                    opts.connection.clone(),
+                    &opts.prefix,
+                ))
+            }
+        };
+        let backend = factory.create(name, Self::backend_options(&opts)).await?;
+        Self::build(name, backend, opts).await
     }
 
     /// Create a `QueueEvents` listener that reuses an existing connection.
     ///
     /// Note: the listener still opens a *dedicated* connection internally for the
-    /// blocking `XREAD`; `conn` is only used for its client/configuration.
+    /// blocking read; `conn` is only used for its client/configuration. The
+    /// listener is always backed by Redis: [`QueueEventsOptions::connection`] and
+    /// [`QueueEventsOptions::backend`] are ignored.
     pub async fn with_connection(
         name: &str,
         conn: RedisConnection,
@@ -404,7 +432,32 @@ impl QueueEvents {
     ) -> Result<Self, Error> {
         validate_queue_name(name)?;
         validate_prefix(&opts.prefix)?;
-        Self::build(name, conn, opts).await
+        let backend =
+            RedisBackend::with_connection(name, conn, &opts.prefix, Self::backend_options(&opts))
+                .await?;
+        Self::build(name, Arc::new(backend), opts).await
+    }
+
+    /// Create a `QueueEvents` listener on an existing
+    /// [`Backend`](crate::Backend), which should have been built with a
+    /// dedicated blocking connection
+    /// ([`BackendOptions::with_blocking_connection`]).
+    ///
+    /// The listener takes the backend over: [`QueueEvents::close`] closes it,
+    /// which also stops other components that share the same backend.
+    pub async fn with_backend(
+        name: &str,
+        backend: SharedBackend,
+        opts: QueueEventsOptions,
+    ) -> Result<Self, Error> {
+        validate_queue_name(name)?;
+        if backend.queue_name() != name {
+            return Err(Error::InvalidConfig(format!(
+                "queue name {name:?} does not match the backend's queue {:?}",
+                backend.queue_name()
+            )));
+        }
+        Self::build(name, backend, opts).await
     }
 
     /// Convenience constructor that derives options from [`QueueOptions`].
@@ -414,6 +467,7 @@ impl QueueEvents {
             QueueEventsOptions {
                 connection: opts.connection.clone(),
                 prefix: opts.prefix.clone(),
+                backend: opts.backend.clone(),
                 ..Default::default()
             },
         )
@@ -422,16 +476,14 @@ impl QueueEvents {
 
     async fn build(
         name: &str,
-        conn: RedisConnection,
+        backend: SharedBackend,
         opts: QueueEventsOptions,
     ) -> Result<Self, Error> {
-        let keys = QueueKeys::new(name, Some(&opts.prefix));
         let (event_tx, event_rx) = mpsc::unbounded_channel();
 
         let events = Self {
             name: name.to_string(),
-            keys,
-            conn,
+            backend,
             opts,
             closing: Arc::new(AtomicBool::new(false)),
             running: Arc::new(AtomicBool::new(false)),
@@ -452,9 +504,29 @@ impl QueueEvents {
         &self.name
     }
 
+    /// The [`Backend`](crate::Backend) the events are read from.
+    pub fn backend(&self) -> &SharedBackend {
+        &self.backend
+    }
+
+    /// The queue keys helper, for a Redis-backed listener; `None` for any other
+    /// backend.
+    pub fn try_keys(&self) -> Option<&QueueKeys> {
+        self.backend
+            .as_any()
+            .downcast_ref::<RedisBackend>()
+            .map(RedisBackend::keys)
+    }
+
     /// The queue keys helper.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the listener is not backed by Redis; use
+    /// [`try_keys`](Self::try_keys) to check.
     pub fn keys(&self) -> &QueueKeys {
-        &self.keys
+        self.try_keys()
+            .expect("keys() is only available on a Redis-backed QueueEvents")
     }
 
     /// Whether the consuming loop is currently running.
@@ -473,10 +545,6 @@ impl QueueEvents {
             ));
         }
 
-        let conn = self.conn.clone();
-        let key = self.keys.events();
-        let opts = self.opts.clone();
-        let closing = self.closing.clone();
         let tx = match self.event_tx.lock().await.as_ref().cloned() {
             Some(tx) => tx,
             None => {
@@ -487,8 +555,24 @@ impl QueueEvents {
             }
         };
 
+        // Without an explicit start, only the events produced from now on are
+        // delivered.
+        let start_id = match self.opts.last_event_id.clone() {
+            Some(id) => id,
+            None => match self.backend.last_event_id().await {
+                Ok(id) => id,
+                Err(e) => {
+                    self.running.store(false, Ordering::SeqCst);
+                    return Err(e);
+                }
+            },
+        };
+
+        let backend = self.backend.clone();
+        let opts = self.opts.clone();
+        let closing = self.closing.clone();
         let handle = tokio::spawn(async move {
-            Self::consume(conn, key, opts, closing, tx).await;
+            Self::consume(backend, start_id, opts, closing, tx).await;
         });
 
         *self.task.lock().await = Some(handle);
@@ -496,94 +580,28 @@ impl QueueEvents {
     }
 
     async fn consume(
-        conn: RedisConnection,
-        key: String,
+        backend: SharedBackend,
+        mut id: String,
         opts: QueueEventsOptions,
         closing: Arc<AtomicBool>,
         tx: mpsc::UnboundedSender<QueueEventEntry>,
     ) {
-        let mut redis_conn = match conn.dedicated_any_connection().await {
-            Ok(c) => c,
-            Err(e) => {
-                let _ = tx.send(QueueEventEntry {
-                    id: String::new(),
-                    event: QueueEvent::Error {
-                        message: e.to_string(),
-                    },
-                });
-                return;
-            }
-        };
-
-        let mut id = opts
-            .last_event_id
-            .clone()
-            .unwrap_or_else(|| "$".to_string());
-        let read_opts = StreamReadOptions::default().block(opts.blocking_timeout as usize);
-        // The dedicated connection runs without a response timeout so `XREAD
-        // BLOCK` can block for its full duration. Guard it with a watchdog so a
-        // half-open socket (a network blip that never delivers a FIN/RST) can't
-        // wedge the listener forever.
-        //
-        // `BLOCK 0` means "block forever", so no bounded deadline can be
-        // enforced; skip the watchdog in that case (same as the Node.js
-        // `readEvents`, which falls back to a plain blocking read).
-        let watchdog = (opts.blocking_timeout > 0).then(|| {
-            Duration::from_millis(opts.blocking_timeout).saturating_add(Duration::from_secs(1))
-        });
-
         while !closing.load(Ordering::Relaxed) {
-            let keys = [&key];
-            let ids = [&id];
-            let read = redis_conn.xread_options(&keys, &ids, &read_opts);
-            let reply: Result<Option<StreamReadReply>, _> = match watchdog {
-                None => read.await,
-                Some(watchdog) => match tokio::time::timeout(watchdog, read).await {
-                    Ok(reply) => reply,
-                    Err(_) => {
-                        // Stuck connection: `ConnectionManager` only reconnects on
-                        // errors it observes, and a half-open socket never surfaces
-                        // one. Rebuild it explicitly.
-                        warn!(queue = %key, "queue events read exceeded its watchdog, reconnecting");
-                        match conn.dedicated_any_connection().await {
-                            Ok(c) => redis_conn = c,
-                            Err(e) => {
-                                let _ = tx.send(QueueEventEntry {
-                                    id: String::new(),
-                                    event: QueueEvent::Error {
-                                        message: e.to_string(),
-                                    },
-                                });
-                                tokio::time::sleep(Duration::from_millis(100)).await;
-                            }
-                        }
-                        continue;
-                    }
-                },
-            };
-
-            match reply {
-                Ok(Some(reply)) => {
-                    for stream_key in reply.keys {
-                        for entry in stream_key.ids {
-                            id = entry.id.clone();
-                            let fields = map_to_strings(&entry.map);
-                            let event = parse_event(fields);
-                            if tx
-                                .send(QueueEventEntry {
-                                    id: entry.id,
-                                    event,
-                                })
-                                .is_err()
-                            {
-                                // Receiver dropped; stop consuming.
-                                return;
-                            }
+            match backend.read_events(&id, opts.blocking_timeout).await {
+                Ok(events) => {
+                    for event in events {
+                        id = event.id.clone();
+                        let entry = QueueEventEntry {
+                            id: event.id,
+                            event: parse_event(event.fields),
+                        };
+                        if tx.send(entry).is_err() {
+                            // Receiver dropped; stop consuming.
+                            return;
                         }
                     }
-                }
-                Ok(None) => {
-                    // Block timeout elapsed with no new events; loop again.
+                    // An empty page means the block timeout elapsed with no new
+                    // events; loop again.
                 }
                 Err(e) => {
                     if closing.load(Ordering::Relaxed) {
@@ -600,7 +618,7 @@ impl QueueEvents {
             }
         }
 
-        debug!(queue = %key, "queue events loop stopped");
+        debug!(queue = %backend.queue_name(), "queue events loop stopped");
     }
 
     /// Wait for and return the next event, or `None` once the listener is closed
@@ -616,7 +634,8 @@ impl QueueEvents {
         rx.try_recv().ok()
     }
 
-    /// Stop consuming events and release the dedicated connection.
+    /// Stop consuming events and release the dedicated connection. A backend
+    /// supplied with [`QueueEvents::with_backend`] is closed too.
     pub async fn close(&self) {
         self.closing.store(true, Ordering::SeqCst);
         if let Some(handle) = self.task.lock().await.take() {
@@ -624,6 +643,7 @@ impl QueueEvents {
         }
         self.event_tx.lock().await.take();
         self.running.store(false, Ordering::SeqCst);
+        let _ = self.backend.close().await;
     }
 }
 

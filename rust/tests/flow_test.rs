@@ -23,6 +23,7 @@ async fn test_flow_producer(prefix: &str) -> FlowProducer {
     let opts = FlowProducerOptions {
         connection: test_connection(),
         prefix: Some(prefix.to_string()),
+        ..Default::default()
     };
     FlowProducer::with_options(opts).await.unwrap()
 }
@@ -2560,6 +2561,7 @@ async fn should_use_custom_prefix_to_add_jobs() {
     let flow_opts = FlowProducerOptions {
         connection: test_connection(),
         prefix: Some(custom_prefix.to_string()),
+        ..Default::default()
     };
     let flow = FlowProducer::with_options(flow_opts).await.unwrap();
     let tree = flow

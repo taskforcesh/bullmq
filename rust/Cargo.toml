@@ -15,6 +15,7 @@ categories = ["asynchronous", "database"]
 include = [
   "src/**/*.rs",
   "src/commands/*.lua",
+  "src/postgres/**/*.sql",
   "README.md",
   "Cargo.toml",
 ]
@@ -25,6 +26,10 @@ include = [
 # tests/examples) can `use bullmq::...`.
 [lib]
 name = "bullmq"
+
+[features]
+# PostgreSQL backend (sqlx). Redis is always available.
+postgres = ["dep:sqlx"]
 
 [dependencies]
 redis = { version = "=1.8.4", features = ["tokio-comp", "connection-manager", "cluster-async", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
@@ -43,6 +48,7 @@ tokio-stream = "=0.1.19"
 futures = "=0.3.34"
 croner = "=5.0.2"
 chrono-tz = "=0.10.4"
+sqlx = { version = "=0.8.6", optional = true, default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "json"] }
 
 [dev-dependencies]
 tokio = { version = "=1.54.2", features = ["full", "test-util"] }
