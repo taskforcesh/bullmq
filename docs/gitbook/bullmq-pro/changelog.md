@@ -1,3 +1,10 @@
+## [7.51.4](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.3...v7.51.4) (2026-12-09)
+
+
+### Bug Fixes
+
+* **batches:** do not block other groups while a group waits for minSize with groupAffinity ([#596](https://github.com/taskforcesh/bullmq-pro/issues/596)) ([dd53e52](https://github.com/taskforcesh/bullmq-pro/commit/dd53e52d46f94ca38daa257a66bad6204590aa13))
+
 ## [7.51.3](https://github.com/taskforcesh/bullmq-pro/compare/v7.51.2...v7.51.3) (2026-12-09)
 
 
