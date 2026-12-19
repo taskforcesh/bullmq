@@ -1,3 +1,10 @@
+## [6.7.16](https://github.com/taskforcesh/bullmq/compare/v6.7.15...v6.7.16) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** remediate Vanta vulnerabilities ([#5346](https://github.com/taskforcesh/bullmq/issues/5346)) ([ee008a7](https://github.com/taskforcesh/bullmq/commit/ee008a781fbed509c7ae3392f196eff5acde1b1a)), closes [#5345](https://github.com/taskforcesh/bullmq/issues/5345)
+
 ## [6.7.15](https://github.com/taskforcesh/bullmq/compare/v6.7.14...v6.7.15) (2026-12-16)
 
 
