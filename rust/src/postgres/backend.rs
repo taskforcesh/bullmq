@@ -883,13 +883,15 @@ impl PostgresBackend {
     /// missing parent) and goes on with the others, so the transaction is what
     /// keeps a failed batch from leaving the other jobs committed.
     ///
-    /// `skip_deduplicated_descendants` is only for flow insertion: it lets a
-    /// child of a deduplicated parent of the same batch be skipped. A bulk add
-    /// of independent jobs must reject a missing parent instead.
+    /// `descendants` is only for flow insertion: entry `i` may be skipped when
+    /// its parent, an earlier entry of the batch, was deduplicated, if
+    /// `descendants[i]` says the parent is in its own tree. A root that names
+    /// an existing parent, and a bulk add of independent jobs, must reject a
+    /// missing parent instead.
     async fn run_add_flow(
         &self,
         payload: Value,
-        skip_deduplicated_descendants: bool,
+        descendants: Option<&[bool]>,
     ) -> Result<Vec<String>, (Option<usize>, Error)> {
         let pool = self.ready().await.map_err(|e| (None, e))?;
         let mut tx = pool.begin().await.map_err(|e| (None, map_sqlx(e)))?;
@@ -934,10 +936,8 @@ impl PostgresBackend {
             let internal_parent = entry
                 .and_then(|e| Some((field(e, "parentQueue")?, field(e, "parentId")?)))
                 .is_some_and(|parent| batch_position.get(&parent).is_some_and(|&p| p < index));
-            if skip_deduplicated_descendants
-                && code == error_code::PARENT_JOB_NOT_EXIST
-                && internal_parent
-            {
+            let in_tree = descendants.is_some_and(|d| d.get(index).copied().unwrap_or(false));
+            if in_tree && code == error_code::PARENT_JOB_NOT_EXIST && internal_parent {
                 if let Some(own) = entry.and_then(|e| field(e, "id")) {
                     *id = own;
                 }
@@ -1146,7 +1146,7 @@ impl Backend for PostgresBackend {
         let payload = serde_json::to_value(&entries)?;
 
         if !independent {
-            return self.run_add_flow(payload, false).await.map_err(|(_, e)| e);
+            return self.run_add_flow(payload, None).await.map_err(|(_, e)| e);
         }
         let pool = self.ready().await?;
         let ids: Vec<String> = sqlx::query_scalar(cmd::ADD_JOBS_BULK)
@@ -2345,7 +2345,8 @@ impl Backend for PostgresBackend {
             batch.push(item);
         }
         let payload = serde_json::to_value(&batch)?;
-        match self.run_add_flow(payload, true).await {
+        let descendants: Vec<bool> = entries.iter().map(|e| e.parent_in_flow).collect();
+        match self.run_add_flow(payload, Some(&descendants)).await {
             Ok(ids) if ids.len() == entries.len() => Ok(ids),
             Ok(ids) => Err(backend_error(format!(
                 "add_flow returned {} ids for {} jobs",

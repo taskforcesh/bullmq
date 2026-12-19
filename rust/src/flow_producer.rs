@@ -601,6 +601,7 @@ impl FlowProducer {
                 },
             },
             waiting_children: children.is_some(),
+            parent_in_flow: parent.is_some(),
         });
 
         let Some(children) = children else {

@@ -269,6 +269,7 @@ async fn flows_are_inserted_with_their_dependencies() {
             job_id: "parent".to_string(),
             job: new_job("parent", JobOptions::default()),
             waiting_children: true,
+            parent_in_flow: false,
         },
         FlowEntry {
             queue_name: name.clone(),
@@ -285,6 +286,7 @@ async fn flows_are_inserted_with_their_dependencies() {
                 },
             ),
             waiting_children: false,
+            parent_in_flow: true,
         },
     ];
     let ids = backend.add_flow(&entries).await.unwrap();

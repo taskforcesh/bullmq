@@ -1980,6 +1980,7 @@ fn entry(queue: &str, id: &str, job: NewJob, waiting_children: bool) -> FlowEntr
     FlowEntry {
         queue_name: queue.to_string(),
         job_id: id.to_string(),
+        parent_in_flow: job.opts.parent.is_some(),
         job,
         waiting_children,
     }
@@ -2091,6 +2092,37 @@ async fn a_flow_with_a_missing_parent_adds_nothing() {
     assert!(matches!(err, Error::Script { code: -5, .. }), "{err:?}");
     assert!(b.get_job("ok").await.unwrap().is_none());
     assert!(b.add_flow(&[]).await.unwrap().is_empty());
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn a_root_naming_a_deduplicated_job_as_parent_is_rejected() {
+    let h = Harness::new().await;
+    let b = h.queue().await;
+    let q = b.queue_name().to_string();
+    let dedup = |name: &str| {
+        job_opts(name, json!({}), |o| {
+            o.deduplication = Some(DeduplicationOptions {
+                id: "once".to_string(),
+                ttl: None,
+                ..Default::default()
+            });
+        })
+    };
+    let existing = b.add_job(&dedup("first")).await.unwrap();
+
+    // Root `p` deduplicates to `existing`, so it is not stored. Root `b` is
+    // another tree whose parent names `p`: it is not a descendant of `p`, so
+    // the missing parent is an error and the batch adds nothing.
+    let mut root_b = entry(&q, "b", child_of(&q, "p", |_| {}), false);
+    root_b.parent_in_flow = false;
+    let err = b
+        .add_flow(&[entry(&q, "p", dedup("p"), false), root_b])
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Script { code: -5, .. }), "{err:?}");
+    assert!(b.get_job("b").await.unwrap().is_none());
+    assert!(b.get_job(&existing).await.unwrap().is_some());
     h.finish().await;
 }
 

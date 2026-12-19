@@ -292,6 +292,7 @@ mod tests {
                 opts,
             },
             waiting_children,
+            parent_in_flow: false,
         }
     }
 

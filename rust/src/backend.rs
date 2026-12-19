@@ -89,6 +89,11 @@ pub struct FlowEntry {
     /// Adds the job in the waiting-children state: it is a parent and its
     /// children follow it in the entries.
     pub waiting_children: bool,
+    /// The job's parent is the entry that precedes it in its own tree, which
+    /// the `FlowProducer` sets for every child. It is `false` for a root, whose
+    /// parent, if it names one, is an existing job: a backend must not treat
+    /// that parent as a deduplicated ancestor of the flow.
+    pub parent_in_flow: bool,
 }
 
 /// The stored representation of a job returned by a [`Backend`].
