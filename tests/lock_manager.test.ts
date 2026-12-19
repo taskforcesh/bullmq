@@ -164,6 +164,32 @@ describe('LockManager', () => {
       expect(lockManager.getActiveJobCount()).toBe(0);
     });
 
+    it('should not untrack a newer run of the same job when tokens differ', () => {
+      const mockWorkerContext: LockManagerWorkerContext = {
+        extendJobLocks: async () => [],
+        emit: () => true,
+        trace: async (_, __, ___, callback) => callback(),
+        name: 'test-queue',
+      };
+
+      const lockManager = new LockManager(mockWorkerContext, {
+        lockRenewTime: 5000,
+        lockDuration: 30000,
+        workerId: 'worker-1',
+      });
+
+      lockManager.trackJob('job-1', 'token-1', Date.now());
+      lockManager.trackJob('job-1', 'token-2', Date.now());
+      expect(lockManager.getActiveJobCount()).toBe(1);
+
+      lockManager.untrackJob('job-1', 'token-1');
+      expect(lockManager.getActiveJobCount()).toBe(1);
+      expect(lockManager.getTrackedJobIds()).toEqual(['job-1']);
+
+      lockManager.untrackJob('job-1', 'token-2');
+      expect(lockManager.getActiveJobCount()).toBe(0);
+    });
+
     it('should not track jobs after being closed', async () => {
       const mockWorkerContext: LockManagerWorkerContext = {
         extendJobLocks: async () => [],
@@ -419,6 +445,68 @@ describe('LockManager', () => {
       await queue.close();
       await cleanupQueue(queueName);
     }, 15000);
+
+    it('should keep renewing the lock of a re-run when the earlier run of the same job finishes', async () => {
+      const lockDuration = 1000;
+      let runs = 0;
+      let run2Tracked = false;
+      let resolveRun2Started!: () => void;
+      const run2Started = new Promise<void>(resolve => {
+        resolveRun2Started = resolve;
+      });
+
+      const worker = new Worker(
+        queueName,
+        async (job, token) => {
+          const run = ++runs;
+          if (run === 1) {
+            // Simulate a lost lock while the processor keeps running
+            await connection.del(`${queue.toKey(job.id!)}:lock`);
+            await run2Started;
+            await delay(200);
+            return 'run 1';
+          }
+          if (run === 2) {
+            resolveRun2Started();
+            // Let run 1 finish, then outlive more than one lock duration
+            await delay(300);
+            run2Tracked = (worker as any).lockManager
+              .getTrackedJobIds()
+              .includes(job.id);
+            await delay(lockDuration * 2.5);
+            return 'run 2';
+          }
+          return `run ${run}`;
+        },
+        {
+          connection,
+          prefix,
+          concurrency: 2,
+          lockDuration,
+          stalledInterval: 250,
+          maxStalledCount: 10,
+        },
+      );
+      worker.on('error', () => {});
+      await worker.waitUntilReady();
+
+      const completed = new Promise<any>(resolve => {
+        worker.on('completed', (job, result) => resolve({ job, result }));
+      });
+
+      await queue.add('test', {});
+
+      try {
+        const { job, result } = await completed;
+
+        expect(run2Tracked).toBe(true);
+        expect(runs).toBe(2);
+        expect(result).toBe('run 2');
+        expect(job.attemptsStarted).toBe(2);
+      } finally {
+        await worker.close();
+      }
+    }, 30000);
 
     it('should track jobs during processing', async () => {
       let lockManagerInstance: any;

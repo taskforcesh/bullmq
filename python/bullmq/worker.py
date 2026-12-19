@@ -195,7 +195,9 @@ class Worker(EventEmitter):
                     token = f'{self.id}:{token_postfix}'
 
                     # Use retryIfFailed to wrap getNextJob call, similar to TypeScript worker
-                    async def get_next_job_wrapped():
+                    # Bind the token now: the task runs after this loop may have
+                    # moved on to the next slot's token.
+                    async def get_next_job_wrapped(token=token):
                         return await self.getNextJob(token)
 
                     waiting_job = asyncio.ensure_future(
@@ -561,7 +563,7 @@ class Worker(EventEmitter):
                 self.emit("error", err, job)
         finally:
             self.jobs.discard((job, token))
-            self.lockManager.untrack_job(job.id)
+            self.lockManager.untrack_job(job.id, token)
 
         # Outside the try so an error here never moves the finished job to failed.
         if next_job_data:

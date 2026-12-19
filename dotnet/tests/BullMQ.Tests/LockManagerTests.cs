@@ -53,6 +53,29 @@ public sealed class LockManagerTests
             await manager.CloseAsync();
         }
     }
+
+    [Fact]
+    public async Task UntrackJob_FromEarlierRunWithDifferentToken_KeepsNewerRunTracked()
+    {
+        var backend = DispatchProxy.Create<IQueueBackend, LockManagerTestBackendProxy>();
+        var manager = new LockManager(backend, 0, 1000, _ => { }, _ => { }, _ => { });
+
+        try
+        {
+            var firstGeneration = manager.TrackJob("job", "token-1", 1);
+            var secondGeneration = manager.TrackJob("job", "token-2", 1);
+
+            manager.UntrackJob("job", "token-1", firstGeneration);
+            Assert.Equal(1, manager.ActiveJobCount);
+
+            manager.UntrackJob("job", "token-2", secondGeneration);
+            Assert.Equal(0, manager.ActiveJobCount);
+        }
+        finally
+        {
+            await manager.CloseAsync();
+        }
+    }
 }
 
 public class LockManagerTestBackendProxy : DispatchProxy
