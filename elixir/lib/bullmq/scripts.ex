@@ -1838,14 +1838,20 @@ defmodule BullMQ.Scripts do
   @spec is_maxed(atom(), queue_context()) :: script_result()
   def is_maxed(conn, ctx) do
     keys = [
-      Keys.limiter(ctx),
-      Keys.meta(ctx)
+      Keys.meta(ctx),
+      Keys.active(ctx)
     ]
 
     args = []
 
     execute(conn, :is_maxed, keys, args)
   end
+
+  @doc """
+  Same as `is_maxed/2`, following Elixir `maxed?` naming conventions.
+  """
+  @spec maxed?(atom(), queue_context()) :: script_result()
+  def maxed?(conn, ctx), do: is_maxed(conn, ctx)
 
   @doc """
   Gets the rate limit TTL.
@@ -1968,7 +1974,6 @@ defmodule BullMQ.Scripts do
     end
   end
 
-  defp parse_int(nil), do: 0
   defp parse_int(val) when is_integer(val), do: val
 
   defp parse_int(val) when is_binary(val) do
@@ -2139,8 +2144,6 @@ defmodule BullMQ.Scripts do
       ""
     end
   end
-
-  defp build_parent_key(_), do: ""
 
   # Get job options (opts field)
   defp get_job_opts(job) when is_struct(job), do: Map.get(job, :opts) || %{}

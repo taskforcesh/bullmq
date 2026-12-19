@@ -83,8 +83,6 @@ defmodule BullMQ.FlowProducer do
 
   alias BullMQ.{Backend, Job, Keys}
 
-  require Logger
-
   @type flow_node :: %{
           required(:name) => String.t(),
           required(:queue_name) => String.t(),
