@@ -1275,8 +1275,31 @@ async fn move_job_from_active_to_wait_releases_the_job() {
         .unwrap_err();
     assert!(matches!(err, Error::JobLockNotExist(_)), "{err:?}");
 
-    // With a rate limit, it reports the remaining window.
+    // An expired lease counts as missing, whoever asks, as on Redis.
     fetch(&b, "tok").await.unwrap();
+    sqlx::query(&format!(
+        "UPDATE \"{}\".job SET locked_until_ms = 1 WHERE id = $1",
+        h.schema
+    ))
+    .bind(&id)
+    .execute(&h.admin)
+    .await
+    .unwrap();
+    let err = b
+        .move_job_from_active_to_wait(&id, "bad")
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::JobLockNotExist(_)), "{err:?}");
+    sqlx::query(&format!(
+        "UPDATE \"{}\".job SET locked_until_ms = 32503680000000 WHERE id = $1",
+        h.schema
+    ))
+    .bind(&id)
+    .execute(&h.admin)
+    .await
+    .unwrap();
+
+    // With a rate limit, it reports the remaining window.
     b.set_rate_limit(4_000).await.unwrap();
     let ttl = b.move_job_from_active_to_wait(&id, "tok").await.unwrap();
     assert!(ttl > 0 && ttl <= 4_000, "{ttl}");

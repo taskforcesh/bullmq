@@ -710,6 +710,8 @@ impl PostgresBackend {
             return Ok(result);
         };
 
+        // Hold a connection before sampling the clock the new lease is based on.
+        let mut conn = pool.acquire().await.map_err(map_sqlx)?;
         let now = now_ms();
         let rows = query
             .bind(fetch.lock_ms)
@@ -717,9 +719,10 @@ impl PostgresBackend {
             .bind(fetch.worker_name.as_deref())
             .bind(fetch.limiter_max)
             .bind(fetch.limiter_duration)
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await
             .map_err(|e| for_job(map_sqlx(e), job_id, "active"))?;
+        drop(conn);
         self.collect_metrics_in_background(kind, finished_on, opts);
         // The job has finished: a failure to read the hints of an empty fetch
         // must not be reported as a failed finish, which the worker would retry
@@ -790,8 +793,9 @@ impl PostgresBackend {
         Ok(code)
     }
 
-    /// The lock token held on a job, `None` when it is not locked. `found` is
-    /// `false` when the job does not exist.
+    /// The lock token held on a job, `None` when it is not locked or the lock
+    /// has expired, as the shared commands treat an expired lease as missing.
+    /// `found` is `false` when the job does not exist.
     async fn lock_of(&self, job_id: &str) -> Result<(Option<String>, bool), Error> {
         let pool = self.ready().await?;
         let row = sqlx::query(cmd::GET_JOB_DATA)
@@ -802,7 +806,10 @@ impl PostgresBackend {
             .map_err(map_sqlx)?;
         match row {
             None => Ok((None, false)),
-            Some(row) => Ok((lock_token_of(&row)?, true)),
+            Some(row) => {
+                let live = int_col(&row, "locked_until_ms")?.is_some_and(|until| until > now_ms());
+                Ok((lock_token_of(&row)?.filter(|_| live), true))
+            }
         }
     }
 
@@ -1163,9 +1170,11 @@ impl Backend for PostgresBackend {
             opts.worker_name.as_deref(),
             opts.limiter.as_ref(),
         );
-        // Sample the clock after readiness: connecting or migrating can outlast
-        // the lock, which would hand the worker an already-expired lock.
+        // Sample the clock after readiness and after a pooled connection is
+        // held: connecting, migrating or waiting for a free connection can
+        // outlast the lock, which would hand the worker an already-expired lock.
         let pool = self.ready().await?;
+        let mut conn = pool.acquire().await.map_err(map_sqlx)?;
         let now = now_ms();
         let rows = sqlx::query(cmd::MOVE_TO_ACTIVE)
             .bind(&self.name)
@@ -1175,9 +1184,10 @@ impl Backend for PostgresBackend {
             .bind(args.worker_name.as_deref())
             .bind(args.limiter_max)
             .bind(args.limiter_duration)
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await
             .map_err(map_sqlx)?;
+        drop(conn);
         self.fetch_result(&rows, args.limiter_max, now).await
     }
 

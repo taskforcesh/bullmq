@@ -960,7 +960,10 @@ impl Worker {
         // finishing script. Mirrors the Node.js `fetchNextCallback`: only chain
         // when we are not shutting down/paused and still within the concurrency
         // budget (this loop already owns one slot).
-        let fetch_next = Self::should_fetch_next(ctx);
+        // A scheduler job advances its scheduler after finishing, which can wait
+        // on a lock; claiming the next job first would leave its lock unrenewed
+        // for that long, so the next job is fetched afterwards instead.
+        let fetch_next = Self::should_fetch_next(ctx) && repeat_job_key.is_none();
 
         let next_job = match result {
             Ok(return_value) => {
