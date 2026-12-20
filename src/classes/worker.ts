@@ -212,7 +212,12 @@ export class Worker<
   private blockUntil = 0;
   private _concurrency: number;
   private childPool: ChildPool;
-  private drained = false;
+  /**
+   * Whether the last fetch found no jobs. A subclass that fetches jobs but
+   * processes none of them (for example, because they were all failed) must
+   * set it to false, so that the worker fetches again without blocking.
+   */
+  protected drained = false;
   private limitUntil = 0;
   protected lockManager: LockManager;
   private processorAcceptsSignal = false;
@@ -1613,7 +1618,13 @@ export class Worker<
     reconnect && (await this.backend.reconnectBlocking());
   }
 
-  private async retryIfFailed<T>(
+  /**
+   * Runs `fn`, retrying it on connection errors every `opts.delayInMs`
+   * milliseconds until it succeeds, the worker closes, or `opts.maxRetries` is
+   * reached. Other errors are emitted (unless the worker is paused or closing)
+   * and thrown, or only emitted when `opts.onlyEmitError` is set.
+   */
+  protected async retryIfFailed<T>(
     fn: () => Promise<T>,
     opts: {
       delayInMs: number;
