@@ -34,6 +34,12 @@ public final class RepeatOptions {
   @JsonProperty("endDate")
   private final Long endDate;
 
+  @JsonProperty("immediately")
+  private final Boolean immediately;
+
+  @JsonProperty("offset")
+  private final Long offset;
+
   private RepeatOptions(Builder builder) {
     this.every = builder.every;
     this.cron = builder.cron;
@@ -41,16 +47,27 @@ public final class RepeatOptions {
     this.limit = builder.limit;
     this.startDate = builder.startDate;
     this.endDate = builder.endDate;
+    this.immediately = builder.immediately;
+    this.offset = builder.offset;
   }
 
   private RepeatOptions(
-      Long every, String cron, String tz, Integer limit, Long startDate, Long endDate) {
+      Long every,
+      String cron,
+      String tz,
+      Integer limit,
+      Long startDate,
+      Long endDate,
+      Boolean immediately,
+      Long offset) {
     this.every = every;
     this.cron = cron;
     this.tz = tz;
     this.limit = limit;
     this.startDate = startDate;
     this.endDate = endDate;
+    this.immediately = immediately;
+    this.offset = offset;
   }
 
   /**
@@ -64,8 +81,10 @@ public final class RepeatOptions {
       @JsonProperty("tz") String tz,
       @JsonProperty("limit") Integer limit,
       @JsonProperty("startDate") Long startDate,
-      @JsonProperty("endDate") Long endDate) {
-    return new RepeatOptions(every, cron, tz, limit, startDate, endDate);
+      @JsonProperty("endDate") Long endDate,
+      @JsonProperty("immediately") Boolean immediately,
+      @JsonProperty("offset") Long offset) {
+    return new RepeatOptions(every, cron, tz, limit, startDate, endDate, immediately, offset);
   }
 
   public Long getEvery() {
@@ -90,6 +109,14 @@ public final class RepeatOptions {
 
   public Long getEndDate() {
     return endDate;
+  }
+
+  public Boolean getImmediately() {
+    return immediately;
+  }
+
+  public Long getOffset() {
+    return offset;
   }
 
   /** Converts to JSON string for storage in Redis. */
@@ -132,6 +159,8 @@ public final class RepeatOptions {
     private Integer limit;
     private Long startDate;
     private Long endDate;
+    private Boolean immediately;
+    private Long offset;
 
     private Builder() {}
 
@@ -165,6 +194,16 @@ public final class RepeatOptions {
       return this;
     }
 
+    public Builder immediately(Boolean immediately) {
+      this.immediately = immediately;
+      return this;
+    }
+
+    public Builder offset(Long offsetMs) {
+      this.offset = offsetMs;
+      return this;
+    }
+
     public RepeatOptions build() {
       return new RepeatOptions(this);
     }
@@ -192,6 +231,10 @@ public final class RepeatOptions {
         + startDate
         + ", endDate="
         + endDate
+        + ", immediately="
+        + immediately
+        + ", offset="
+        + offset
         + '}';
   }
 }

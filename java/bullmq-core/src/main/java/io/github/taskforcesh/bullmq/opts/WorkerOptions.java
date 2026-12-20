@@ -51,6 +51,10 @@ public final class WorkerOptions {
   @JsonProperty("telemetry")
   public final TelemetryOptions telemetry;
 
+  /** Strategy used for jobs whose backoff type is not a built-in strategy. */
+  @com.fasterxml.jackson.annotation.JsonIgnore
+  public final io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy;
+
   public WorkerOptions(
       String name,
       ConnectionOptions connection,
@@ -66,6 +70,40 @@ public final class WorkerOptions {
       long lockRenewalInterval,
       WorkerMetricsOptions metrics,
       TelemetryOptions telemetry) {
+    this(
+        name,
+        connection,
+        concurrency,
+        limiter,
+        lockDuration,
+        stalledInterval,
+        maxStalledCount,
+        guardInterval,
+        drainDelay,
+        skipStalledCheck,
+        autorun,
+        lockRenewalInterval,
+        metrics,
+        telemetry,
+        null);
+  }
+
+  public WorkerOptions(
+      String name,
+      ConnectionOptions connection,
+      int concurrency,
+      RateLimiterOptions limiter,
+      long lockDuration,
+      long stalledInterval,
+      int maxStalledCount,
+      long guardInterval,
+      long drainDelay,
+      boolean skipStalledCheck,
+      boolean autorun,
+      long lockRenewalInterval,
+      WorkerMetricsOptions metrics,
+      TelemetryOptions telemetry,
+      io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy) {
     this.name = name;
     this.connection = connection;
     this.concurrency = concurrency;
@@ -80,6 +118,7 @@ public final class WorkerOptions {
     this.lockRenewalInterval = lockRenewalInterval;
     this.metrics = metrics;
     this.telemetry = telemetry;
+    this.backoffStrategy = backoffStrategy;
   }
 
   public static Builder builder() {
@@ -101,6 +140,7 @@ public final class WorkerOptions {
     private long lockRenewalInterval = 10000;
     private WorkerMetricsOptions metrics;
     private TelemetryOptions telemetry;
+    private io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy;
 
     public Builder name(String name) {
       this.name = name;
@@ -172,6 +212,11 @@ public final class WorkerOptions {
       return this;
     }
 
+    public Builder backoffStrategy(io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy) {
+      this.backoffStrategy = backoffStrategy;
+      return this;
+    }
+
     public WorkerOptions build() {
       return new WorkerOptions(
           name,
@@ -187,7 +232,8 @@ public final class WorkerOptions {
           autorun,
           lockRenewalInterval,
           metrics,
-          telemetry);
+          telemetry,
+          backoffStrategy);
     }
   }
 

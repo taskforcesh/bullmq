@@ -65,6 +65,16 @@ public final class JobData {
   @JsonProperty("attemptsStarted")
   public final int attemptsStarted;
 
+  /** Raw parent descriptor stored on child jobs ({@code {id, queueKey, ...flags}}). */
+  @JsonProperty("parent")
+  public final String parent;
+
+  @JsonProperty("parentKey")
+  public final String parentKey;
+
+  @JsonProperty("deduplicationId")
+  public final String deduplicationId;
+
   public JobData(
       String id,
       String name,
@@ -84,6 +94,52 @@ public final class JobData {
       String repeatJobKey,
       String deferredFailure,
       int attemptsStarted) {
+    this(
+        id,
+        name,
+        data,
+        opts,
+        timestamp,
+        priority,
+        delay,
+        attemptsMade,
+        attempts,
+        progress,
+        returnValue,
+        failedReason,
+        stackTrace,
+        processedOn,
+        finishedOn,
+        repeatJobKey,
+        deferredFailure,
+        attemptsStarted,
+        null,
+        null,
+        null);
+  }
+
+  public JobData(
+      String id,
+      String name,
+      String data,
+      String opts,
+      long timestamp,
+      int priority,
+      long delay,
+      int attemptsMade,
+      int attempts,
+      Object progress,
+      String returnValue,
+      String failedReason,
+      String stackTrace,
+      long processedOn,
+      long finishedOn,
+      String repeatJobKey,
+      String deferredFailure,
+      int attemptsStarted,
+      String parent,
+      String parentKey,
+      String deduplicationId) {
     this.id = id;
     this.name = name;
     this.data = data;
@@ -102,6 +158,9 @@ public final class JobData {
     this.repeatJobKey = repeatJobKey;
     this.deferredFailure = deferredFailure;
     this.attemptsStarted = attemptsStarted;
+    this.parent = parent;
+    this.parentKey = parentKey;
+    this.deduplicationId = deduplicationId;
   }
 
   // Builder for easier construction
@@ -128,6 +187,9 @@ public final class JobData {
     private String repeatJobKey;
     private String deferredFailure;
     private int attemptsStarted;
+    private String parent;
+    private String parentKey;
+    private String deduplicationId;
 
     public Builder id(String id) {
       this.id = id;
@@ -219,6 +281,21 @@ public final class JobData {
       return this;
     }
 
+    public Builder parent(String parent) {
+      this.parent = parent;
+      return this;
+    }
+
+    public Builder parentKey(String parentKey) {
+      this.parentKey = parentKey;
+      return this;
+    }
+
+    public Builder deduplicationId(String deduplicationId) {
+      this.deduplicationId = deduplicationId;
+      return this;
+    }
+
     public JobData build() {
       return new JobData(
           id,
@@ -238,7 +315,10 @@ public final class JobData {
           finishedOn,
           repeatJobKey,
           deferredFailure,
-          attemptsStarted);
+          attemptsStarted,
+          parent,
+          parentKey,
+          deduplicationId);
     }
   }
 

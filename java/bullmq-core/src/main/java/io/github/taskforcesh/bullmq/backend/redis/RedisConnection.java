@@ -17,6 +17,7 @@ import io.lettuce.core.api.sync.RedisKeyCommands;
 import io.lettuce.core.api.sync.RedisListCommands;
 import io.lettuce.core.api.sync.RedisScriptingCommands;
 import io.lettuce.core.api.sync.RedisServerCommands;
+import io.lettuce.core.api.sync.RedisSetCommands;
 import io.lettuce.core.api.sync.RedisSortedSetCommands;
 import io.lettuce.core.api.sync.RedisStreamCommands;
 import io.lettuce.core.api.sync.RedisStringCommands;
@@ -192,6 +193,11 @@ public final class RedisConnection implements AutoCloseable {
   }
 
   public RedisSortedSetCommands<byte[], byte[]> zsets() {
+    requireConnected();
+    return isCluster ? clusterSyncCommands : syncCommands;
+  }
+
+  public RedisSetCommands<byte[], byte[]> sets() {
     requireConnected();
     return isCluster ? clusterSyncCommands : syncCommands;
   }

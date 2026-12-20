@@ -2,6 +2,7 @@ package io.github.taskforcesh.bullmq;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import io.github.taskforcesh.bullmq.backend.AddJobOptions;
@@ -30,6 +31,7 @@ import io.github.taskforcesh.bullmq.model.NextJobData;
 import io.github.taskforcesh.bullmq.model.QueueKeys;
 import io.github.taskforcesh.bullmq.model.SchedulerData;
 import io.github.taskforcesh.bullmq.model.SchedulerResult;
+import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.opts.QueueEventsOptions;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
@@ -136,6 +138,100 @@ public final class Queue {
   }
 
   /**
+   * Adds a job using the high-level {@link JobsOptions} model.
+   *
+   * @param name Job name
+   * @param data Job data (JSON string)
+   * @param opts Job options (may be null)
+   * @return CompletionStage with the created Job
+   */
+  public CompletionStage<Job> add(String name, String data, JobsOptions opts) {
+    JobsOptions effective = opts != null ? opts : JobsOptions.builder().build();
+    if ("0".equals(effective.jobId)
+        || (effective.jobId != null && effective.jobId.startsWith("0:"))) {
+      return CompletableFuture.failedFuture(
+          new IllegalArgumentException("JobId cannot be '0' or start with '0:'"));
+    }
+    try {
+      Job.validateOptions(effective, effective.parent != null);
+    } catch (RuntimeException e) {
+      return CompletableFuture.failedFuture(e);
+    }
+    return Job.create(backend, this.name, name, data, effective);
+  }
+
+  /** Adds a job with default options. */
+  public CompletionStage<Job> add(String name, String data) {
+    return add(name, data, JobsOptions.builder().build());
+  }
+
+  /**
+   * Adds several jobs in batch after validating all of them.
+   *
+   * @param optionsList job options list
+   * @return CompletionStage with the allocated job IDs
+   */
+  public CompletionStage<List<String>> addBulk(List<AddJobOptions> optionsList) {
+    try {
+      if (optionsList != null) {
+        for (var options : optionsList) {
+          if ("0".equals(options.jobId())
+              || (options.jobId() != null && options.jobId().startsWith("0:"))) {
+            throw new IllegalArgumentException("JobId cannot be '0' or start with '0:'");
+          }
+          if (options.deduplication() != null && options.parent() != null) {
+            throw new IllegalArgumentException(
+                "Deduplication and parent options cannot be used together");
+          }
+        }
+      }
+    } catch (RuntimeException e) {
+      return CompletableFuture.failedFuture(e);
+    }
+    return backend.addJobs(optionsList);
+  }
+
+  /** A name/data/options tuple accepted by {@link #addBulkJobs(List)}. */
+  public record BulkJob(String name, String data, JobsOptions opts) {}
+
+  /**
+   * Adds several high-level jobs in batch after validating all of them.
+   *
+   * @param jobs jobs to add
+   * @return CompletionStage with the created jobs
+   */
+  public CompletionStage<List<Job>> addBulkJobs(List<BulkJob> jobs) {
+    if (jobs == null || jobs.isEmpty()) {
+      return CompletableFuture.completedFuture(List.of());
+    }
+    try {
+      for (var job : jobs) {
+        JobsOptions opts = job.opts() != null ? job.opts() : JobsOptions.builder().build();
+        if ("0".equals(opts.jobId) || (opts.jobId != null && opts.jobId.startsWith("0:"))) {
+          throw new IllegalArgumentException("JobId cannot be '0' or start with '0:'");
+        }
+        Job.validateOptions(opts, opts.parent != null);
+      }
+    } catch (RuntimeException e) {
+      return CompletableFuture.failedFuture(e);
+    }
+    CompletableFuture<List<Job>> chain =
+        CompletableFuture.completedFuture(new java.util.ArrayList<Job>());
+    for (var job : jobs) {
+      chain =
+          chain.thenCompose(
+              list ->
+                  add(job.name(), job.data(), job.opts())
+                      .thenApply(
+                          created -> {
+                            list.add(created);
+                            return list;
+                          }));
+    }
+    return chain;
+  }
+
+  /**
    * Gets a job by ID.
    *
    * @param jobId Job ID
@@ -152,7 +248,9 @@ public final class Queue {
    * @return CompletionStage with Job
    */
   public CompletionStage<Job> getJobAsJob(String jobId) {
-    return backend.getJob(jobId).thenApply(data -> new Job(backend, jobId, name, data));
+    return backend
+        .getJob(jobId)
+        .thenApply(data -> data == null ? null : new Job(backend, jobId, name, data));
   }
 
   /**
@@ -268,6 +366,102 @@ public final class Queue {
    */
   public CompletionStage<Long> drainJobs(DrainJobsOptions options) {
     return backend.drainJobs(options);
+  }
+
+  /** Moves all failed jobs (in pages of 1000) back to wait. */
+  public CompletionStage<Void> retryJobs() {
+    return retryJobs("failed", 1000, System.currentTimeMillis());
+  }
+
+  /** Moves jobs of the given state back to wait. */
+  public CompletionStage<Void> retryJobs(String state) {
+    return retryJobs(state, 1000, System.currentTimeMillis());
+  }
+
+  /** Moves jobs of the given state back to wait in pages of {@code count}. */
+  public CompletionStage<Void> retryJobs(String state, int count) {
+    return retryJobs(state, count, System.currentTimeMillis());
+  }
+
+  /** Moves jobs of the given state up to {@code timestamp} back to wait. */
+  public CompletionStage<Void> retryJobs(String state, int count, long timestamp) {
+    String effectiveState = state == null || state.isEmpty() ? "failed" : state;
+    return moveJobsInPages(effectiveState, count, timestamp);
+  }
+
+  /** Promotes all delayed jobs back to wait in pages of 1000. */
+  public CompletionStage<Void> promoteJobs() {
+    return promoteJobs(1000);
+  }
+
+  /** Promotes delayed jobs back to wait in pages of {@code count}. */
+  public CompletionStage<Void> promoteJobs(int count) {
+    return moveJobsInPages("delayed", count, Long.MAX_VALUE);
+  }
+
+  private CompletionStage<Void> moveJobsInPages(String state, int count, long timestamp) {
+    int effectiveCount = count > 0 ? count : 1000;
+    return backend
+        .moveJobsToWait(state, effectiveCount, timestamp)
+        .thenCompose(
+            cursor ->
+                cursor != 0L
+                    ? moveJobsInPages(state, effectiveCount, timestamp)
+                    : CompletableFuture.completedFuture(null));
+  }
+
+  /**
+   * Removes old jobs from a state set.
+   *
+   * @param grace grace period in ms
+   * @param limit maximum jobs to remove (0 = unlimited)
+   * @param type state type
+   * @return number of removed jobs
+   */
+  public CompletionStage<Long> clean(long grace, int limit, String type) {
+    String state = type == null || type.isEmpty() ? "completed" : type;
+    if ("waiting".equals(state)) {
+      state = "wait";
+    }
+    return backend.cleanJobs(
+        new CleanJobsOptions(
+            name, (int) Math.min(Integer.MAX_VALUE, Math.max(0, grace)), limit, state, 0L));
+  }
+
+  /** Removes waiting and prioritized jobs (not delayed). */
+  public CompletionStage<Void> drain() {
+    return drain(false);
+  }
+
+  /**
+   * Removes waiting (and optionally delayed) jobs.
+   *
+   * @param delayed whether delayed jobs should also be drained
+   */
+  public CompletionStage<Void> drain(boolean delayed) {
+    return backend
+        .drainJobs(new DrainJobsOptions(name, delayed ? 1 : 0))
+        .thenApply(ignored -> null);
+  }
+
+  /** Removes the job and its children. */
+  public CompletionStage<Boolean> remove(String jobId) {
+    return remove(jobId, true);
+  }
+
+  /** Removes the job, optionally including its children. */
+  public CompletionStage<Boolean> remove(String jobId, boolean removeChildren) {
+    return backend.removeJob(jobId, removeChildren);
+  }
+
+  /** Pauses the queue. */
+  public CompletionStage<Boolean> pause() {
+    return pause(true);
+  }
+
+  /** Resumes the queue. */
+  public CompletionStage<Boolean> resume() {
+    return pause(false);
   }
 
   /**
@@ -527,6 +721,27 @@ public final class Queue {
    */
   public CompletionStage<Long> obliterate(ObliterateOptions options) {
     return backend.obliterate(options);
+  }
+
+  /** Pauses and obliterates the queue, looping until Redis reports cursor 0. */
+  public CompletionStage<Void> obliterate() {
+    return obliterate(false, 1000);
+  }
+
+  /** Pauses and obliterates the queue with the given batch size. */
+  public CompletionStage<Void> obliterate(boolean force, int count) {
+    int effectiveCount = count > 0 ? count : 1000;
+    return backend.pauseQueue(true).thenCompose(ignored -> obliterateLoop(force, effectiveCount));
+  }
+
+  private CompletionStage<Void> obliterateLoop(boolean force, int count) {
+    return backend
+        .obliterate(new ObliterateOptions(name, count, force))
+        .thenCompose(
+            cursor ->
+                cursor != 0L
+                    ? obliterateLoop(force, count)
+                    : CompletableFuture.completedFuture(null));
   }
 
   // =========================================================================

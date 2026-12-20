@@ -29,6 +29,8 @@ import io.github.taskforcesh.bullmq.backend.MoveToActiveOptions;
 import io.github.taskforcesh.bullmq.model.JobData;
 import io.github.taskforcesh.bullmq.model.MoveToFinishedResult;
 import io.github.taskforcesh.bullmq.model.NextJobData;
+import io.github.taskforcesh.bullmq.opts.BackoffOptions;
+import io.github.taskforcesh.bullmq.opts.RepeatOptions;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /** Worker for processing jobs from a queue with concurrency, retries, backoff and lock renewal. */
@@ -230,28 +232,52 @@ public final class Worker {
                     : new java.util.LinkedHashMap<>();
             long now = System.currentTimeMillis();
             long prev =
-                repeat.get("prevMillis") instanceof Number n
+                opts.get("prevMillis") instanceof Number n
                     ? n.longValue()
-                    : job.getData().timestamp > 0 ? job.getData().timestamp : now;
-            long next;
+                    : repeat.get("prevMillis") instanceof Number rn
+                        ? rn.longValue()
+                        : job.getData().timestamp > 0 ? job.getData().timestamp : now;
+
+            var repeatBuilder = RepeatOptions.builder();
             Object everyObj = repeat.get("every");
+            if (everyObj instanceof Number n) {
+              repeatBuilder.every(n.longValue());
+            }
             Object patternObj =
                 repeat.containsKey("pattern") ? repeat.get("pattern") : repeat.get("cron");
+            if (patternObj != null) {
+              repeatBuilder.cron(patternObj.toString());
+            }
+            if (repeat.get("tz") != null) {
+              repeatBuilder.tz(repeat.get("tz").toString());
+            }
+            Object startObj = repeat.get("startDate");
+            Long start = RepeatStrategy.toMillis(startObj);
+            if (start != null) {
+              repeatBuilder.startDate(start);
+            }
             Object endObj = repeat.get("endDate");
-            Long end = endObj instanceof Number n ? n.longValue() : null;
-            if (everyObj instanceof Number n && n.longValue() > 0) {
-              long every = n.longValue();
-              next = (prev / every) * every + every;
-              Object startObj = repeat.get("startDate");
-              if (startObj instanceof Number sn && next < sn.longValue()) next = sn.longValue();
-            } else if (patternObj != null) {
-              String tz = repeat.get("tz") != null ? repeat.get("tz").toString() : null;
-              next = JobScheduler.nextCronMillis(patternObj.toString(), tz, prev, end);
-            } else {
+            Long end = RepeatStrategy.toMillis(endObj);
+            if (end != null) {
+              repeatBuilder.endDate(end);
+            }
+            if (repeat.get("immediately") != null) {
+              repeatBuilder.immediately(Boolean.parseBoolean(repeat.get("immediately").toString()));
+            }
+            Object offsetObj = repeat.get("offset");
+            Long offset = RepeatStrategy.toMillis(offsetObj);
+            if (offset != null) {
+              repeatBuilder.offset(offset);
+            }
+            Long next = RepeatStrategy.getNextMillis(prev, repeatBuilder.build());
+            if (next == null) {
               return;
             }
             if (end != null && next > end) {
               return;
+            }
+            if (next < now) {
+              next = now;
             }
             Map<String, Object> delayedOpts = new java.util.LinkedHashMap<>(opts);
             delayedOpts.put("prevMillis", next);
@@ -324,6 +350,7 @@ public final class Worker {
         .processedOn(next.processedOn)
         .finishedOn(next.finishedOn)
         .repeatJobKey(next.repeatJobKey)
+        .deferredFailure(next.deferredFailure)
         .build();
   }
 
@@ -334,7 +361,8 @@ public final class Worker {
       if (job.getData().deferredFailure != null && !job.getData().deferredFailure.isEmpty()) {
         stage =
             CompletableFuture.failedFuture(
-                new IllegalStateException(job.getData().deferredFailure));
+                new io.github.taskforcesh.bullmq.exception.UnrecoverableException(
+                    job.getData().deferredFailure));
       } else {
         stage = processor.apply(job);
         if (stage == null) stage = CompletableFuture.completedFuture(null);
@@ -395,45 +423,55 @@ public final class Worker {
     Map<String, Object> fields = Map.of("failedReason", reason, "stacktrace", stackTrace);
 
     boolean exhausted = job.attemptsMade() + 1 >= job.attempts();
-    if (exhausted || error instanceof UnrecoverableException) {
+    if (exhausted || isUnrecoverable(error)) {
       return job.fail(reason, stackTrace, token, !closing.get(), null, 0, fields);
     }
 
-    long delay = calculateBackoff(job);
-    if (delay < 0) {
-      return job.fail(reason, stackTrace, token, !closing.get(), null, 0, fields);
-    }
-    if (delay == 0 && job.option("backoff") == null) {
-      return backend
-          .moveJobFromActiveToWait(job.getId(), token)
-          .thenApply(code -> new MoveToFinishedResult(false, code, 0, false, false, null, 0));
-    }
-    return job.moveToDelayed(token, delay, false, !closing.get(), reason, stackTrace);
+    BackoffOptions backoff = backoffFrom(job);
+    return Backoffs.calculate(backoff, job.attemptsMade() + 1, error, job, options.backoffStrategy)
+        .thenCompose(
+            delay -> {
+              if (delay != null && delay < 0) {
+                return job.fail(reason, stackTrace, token, !closing.get(), null, 0, fields);
+              }
+              long retryDelay = delay != null ? delay : 0L;
+              if (retryDelay == 0) {
+                boolean lifo = Boolean.TRUE.equals(job.option("lifo"));
+                return backend
+                    .retryActiveJob(job.getId(), lifo, token, reason, stackTrace)
+                    .thenApply(ok -> new MoveToFinishedResult(false, 0, 0, false, false, null, 0));
+              }
+              long now = System.currentTimeMillis();
+              long safeDelay = Math.min(retryDelay, Long.MAX_VALUE - now);
+              return job.moveToDelayed(token, safeDelay, false, !closing.get(), reason, stackTrace);
+            });
   }
 
-  /** Returns -1 when a custom strategy rejects the retry, 0 when there is no backoff. */
-  private long calculateBackoff(Job job) {
-    Object raw = job.option("backoff");
-    if (raw == null) return 0L;
-    if (raw instanceof Number n) return Math.max(0, n.longValue());
-    if (!(raw instanceof Map<?, ?> map)) return 0L;
+  private static boolean isUnrecoverable(Throwable error) {
+    return error instanceof UnrecoverableException
+        || error instanceof io.github.taskforcesh.bullmq.exception.UnrecoverableException;
+  }
 
+  /** Coerces the persisted backoff option into typed options for {@link Backoffs}. */
+  private static BackoffOptions backoffFrom(Job job) {
+    Object raw = job.option("backoff");
+    if (raw == null) {
+      return null;
+    }
+    if (raw instanceof Number n) {
+      return BackoffOptions.fixed(Math.max(0L, n.longValue()));
+    }
+    if (!(raw instanceof Map<?, ?> map)) {
+      return null;
+    }
     Object typeObj = map.get("type");
     String type = typeObj != null ? typeObj.toString() : "fixed";
-    long delay = number(map.get("delay"), 0L);
+    long delay = Math.max(0L, number(map.get("delay"), 0L));
     double jitter = number(map.get("jitter"), 0.0d);
-    int attempt = job.attemptsMade() + 1;
-    long base = type.equals("exponential") ? exponential(delay, attempt) : delay;
-    if (jitter > 0) {
-      double min = base * (1 - jitter);
-      base = (long) Math.floor(min + Math.random() * base * jitter);
+    if (Double.isNaN(jitter) || jitter < 0 || jitter > 1) {
+      jitter = 0;
     }
-    return Math.max(0, base);
-  }
-
-  private static long exponential(long delay, int attempt) {
-    double value = Math.scalb((double) delay, Math.max(0, attempt - 1));
-    return value >= Long.MAX_VALUE ? Long.MAX_VALUE : Math.round(value);
+    return new BackoffOptions(type, delay, jitter);
   }
 
   private static long number(Object value, long fallback) {

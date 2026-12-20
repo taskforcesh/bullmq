@@ -59,6 +59,10 @@ public final class NextJobData {
   @JsonProperty("delayUntil")
   public final long delayUntil;
 
+  /** Deferred failure message stored under {@code defa}, consumed before processing. */
+  @JsonProperty("deferredFailure")
+  public final String deferredFailure;
+
   public NextJobData(
       String id,
       String name,
@@ -76,6 +80,44 @@ public final class NextJobData {
       String prevMillis,
       long rateLimitDelay,
       long delayUntil) {
+    this(
+        id,
+        name,
+        delay,
+        timestamp,
+        data,
+        opts,
+        returnValue,
+        failedReason,
+        processedOn,
+        finishedOn,
+        attemptsMade,
+        attempts,
+        repeatJobKey,
+        prevMillis,
+        rateLimitDelay,
+        delayUntil,
+        null);
+  }
+
+  public NextJobData(
+      String id,
+      String name,
+      long delay,
+      long timestamp,
+      String data,
+      String opts,
+      String returnValue,
+      String failedReason,
+      long processedOn,
+      long finishedOn,
+      int attemptsMade,
+      int attempts,
+      String repeatJobKey,
+      String prevMillis,
+      long rateLimitDelay,
+      long delayUntil,
+      String deferredFailure) {
     this.id = id;
     this.name = name;
     this.delay = delay;
@@ -92,6 +134,7 @@ public final class NextJobData {
     this.prevMillis = prevMillis;
     this.rateLimitDelay = rateLimitDelay;
     this.delayUntil = delayUntil;
+    this.deferredFailure = deferredFailure;
   }
 
   public static Builder builder() {
@@ -115,6 +158,7 @@ public final class NextJobData {
     private String prevMillis;
     private long rateLimitDelay;
     private long delayUntil;
+    private String deferredFailure;
 
     public Builder id(String id) {
       this.id = id;
@@ -196,6 +240,11 @@ public final class NextJobData {
       return this;
     }
 
+    public Builder deferredFailure(String deferredFailure) {
+      this.deferredFailure = deferredFailure;
+      return this;
+    }
+
     public NextJobData build() {
       return new NextJobData(
           id,
@@ -213,7 +262,8 @@ public final class NextJobData {
           repeatJobKey,
           prevMillis,
           rateLimitDelay,
-          delayUntil);
+          delayUntil,
+          deferredFailure);
     }
   }
 

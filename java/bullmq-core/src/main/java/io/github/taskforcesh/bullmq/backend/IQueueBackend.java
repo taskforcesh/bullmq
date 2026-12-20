@@ -1,6 +1,7 @@
 package io.github.taskforcesh.bullmq.backend;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletionStage;
 
 import io.github.taskforcesh.bullmq.model.FlowJobNode;
@@ -26,6 +27,18 @@ public interface IQueueBackend {
   default String getPrefix() {
     return getKeys().getPrefix();
   }
+
+  /**
+   * Returns a backend bound to another queue (and optionally another prefix), sharing the same
+   * underlying connection when the implementation allows it.
+   *
+   * @param queueName target queue name
+   * @param prefix key prefix; implementations fall back to the current prefix when null
+   */
+  IQueueBackend forQueue(String queueName, String prefix);
+
+  /** Splits a child node key ({@code prefix:queue:id}) into its parts. */
+  io.github.taskforcesh.bullmq.model.NodeKeyParts parseNodeKey(String key);
 
   // Connection lifecycle
   void connect();
@@ -83,6 +96,13 @@ public interface IQueueBackend {
   /** Requeues an active job while retaining the lock-aware shared script contract. */
   CompletionStage<Long> moveJobFromActiveToWait(String jobId, String token);
 
+  /**
+   * Retries a locked active job by moving it back to wait, incrementing its attempt counter and
+   * updating the failure fields atomically.
+   */
+  CompletionStage<Boolean> retryActiveJob(
+      String jobId, boolean lifo, String token, String failedReason, String stackTrace);
+
   CompletionStage<MoveToFinishedResult> moveToFinished(MoveToFinishedOptions options);
 
   CompletionStage<Boolean> removeJob(String jobId, boolean removeChildren);
@@ -102,6 +122,24 @@ public interface IQueueBackend {
   CompletionStage<JobCounts> getJobCountsPerPriority(int priority);
 
   CompletionStage<DependencyCounts> getDependencyCounts(String jobId);
+
+  /** Returns dependency node keys for a parent job (processed, unprocessed, failed and ignored). */
+  CompletionStage<List<String>> getDependencyKeys(String jobId, int count);
+
+  /** Returns the processed children values map for a parent job. */
+  CompletionStage<Map<String, String>> getProcessedChildrenValues(String jobId);
+
+  /** Returns the ignored children failures map for a parent job. */
+  CompletionStage<Map<String, String>> getIgnoredChildrenFailures(String jobId);
+
+  /** Removes all unprocessed children of a job. */
+  CompletionStage<Boolean> removeUnprocessedChildren(String jobId);
+
+  /** Moves an active job to wait for its pending children. */
+  CompletionStage<Boolean> moveToWaitingChildren(String jobId, String token, String childKey);
+
+  /** Bulk retries jobs in a finished state (failed/completed) or moves delayed jobs to wait. */
+  CompletionStage<Long> moveJobsToWait(String state, int count, long timestamp);
 
   // State operations
   CompletionStage<JobState> getState(String jobId);
@@ -128,6 +166,9 @@ public interface IQueueBackend {
 
   // Job logs
   CompletionStage<Void> addLog(String jobId, String log);
+
+  /** Appends a log row and returns the resulting log count, trimming to keepLogs when positive. */
+  CompletionStage<Long> addLogWithCount(String jobId, String log, int keepLogs);
 
   CompletionStage<List<String>> getLogs(String jobId, int start, int end);
 
@@ -176,6 +217,9 @@ public interface IQueueBackend {
 
   // Deduplication
   CompletionStage<Boolean> removeDeduplicationKey(String key);
+
+  /** Removes the deduplication key only when it still points to the given job id. */
+  CompletionStage<Long> removeDeduplicationKey(String deduplicationId, String jobId);
 
   // Stack trace
   CompletionStage<Void> saveStacktrace(String jobId, String stackTrace);
