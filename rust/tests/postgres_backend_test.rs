@@ -2385,6 +2385,37 @@ async fn for_queue_shares_the_owners_pool() {
     h.finish().await;
 }
 
+#[tokio::test]
+async fn queue_events_stop_when_the_shared_backend_is_closed() {
+    let h = Harness::new().await;
+    let owner = h.queue().await;
+    let sibling = owner.for_queue("events-closed").unwrap();
+    sibling.wait_until_ready().await.unwrap();
+    let events = bullmq::QueueEvents::with_backend(
+        "events-closed",
+        sibling,
+        bullmq::QueueEventsOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert!(events.is_running());
+
+    // Another component closes the shared backend: the listener reports the
+    // error, then stops instead of leaving `next_event` waiting forever.
+    owner.close().await.unwrap();
+    let mut saw_error = false;
+    let drained = tokio::time::timeout(Duration::from_secs(10), async {
+        while let Some(entry) = events.next_event().await {
+            saw_error |= matches!(entry.event, bullmq::QueueEvent::Error { .. });
+        }
+    })
+    .await;
+    assert!(drained.is_ok(), "next_event must return None once stopped");
+    assert!(saw_error);
+    assert!(!events.is_running());
+    h.finish().await;
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Job schedulers
 // ═══════════════════════════════════════════════════════════════════════════

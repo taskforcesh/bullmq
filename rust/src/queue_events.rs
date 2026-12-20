@@ -571,8 +571,18 @@ impl QueueEvents {
         let backend = self.backend.clone();
         let opts = self.opts.clone();
         let closing = self.closing.clone();
+        let running = self.running.clone();
+        let event_tx = self.event_tx.clone();
         let handle = tokio::spawn(async move {
-            Self::consume(backend, start_id, opts, closing, tx).await;
+            Self::consume(backend, start_id, opts, closing.clone(), tx).await;
+            if !closing.load(Ordering::SeqCst) {
+                // The loop ended on its own (the shared backend was closed by
+                // another component). Drop the retained sender so
+                // `next_event()` returns `None` once the buffer is drained, and
+                // report the listener as stopped.
+                event_tx.lock().await.take();
+                running.store(false, Ordering::SeqCst);
+            }
         });
 
         *self.task.lock().await = Some(handle);
