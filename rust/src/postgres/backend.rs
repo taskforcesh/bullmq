@@ -1594,6 +1594,8 @@ impl Backend for PostgresBackend {
 
     async fn extend_lock(&self, job_id: &str, token: &str, duration: u64) -> Result<(), Error> {
         let pool = self.ready().await?;
+        // Hold a connection before sampling the clock the new deadline is based on.
+        let mut conn = pool.acquire().await.map_err(map_sqlx)?;
         // The shared `extend_lock` function does not check expiry, so a stale
         // worker could revive a lease that already ran out (as stalled-job
         // detection treats as lost). On Redis an expired lock key is gone and
@@ -1608,7 +1610,7 @@ impl Backend for PostgresBackend {
         .bind(token)
         .bind(to_i64(duration))
         .bind(now_ms())
-        .execute(pool)
+        .execute(&mut *conn)
         .await
         .map_err(map_sqlx)?;
         if result.rows_affected() != 1 {
@@ -1625,14 +1627,16 @@ impl Backend for PostgresBackend {
         let tokens: Vec<String> = locks.iter().map(|l| l.token.clone()).collect();
         let pool = self.ready().await?;
         // Same as `extend_lock`: the shared `extend_locks` command also renews
-        // expired leases, so add the expiry condition here.
+        // expired leases, so add the expiry condition here. Hold a connection
+        // before sampling the clock the new deadline is based on.
+        let mut conn = pool.acquire().await.map_err(map_sqlx)?;
         sqlx::query_scalar(EXTEND_LIVE_LOCKS)
             .bind(&self.name)
             .bind(&ids)
             .bind(&tokens)
             .bind(to_i64(duration))
             .bind(now_ms())
-            .fetch_all(pool)
+            .fetch_all(&mut *conn)
             .await
             .map_err(map_sqlx)
     }
