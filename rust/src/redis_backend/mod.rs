@@ -20,8 +20,10 @@
 //! # Selecting the Redis backend
 //!
 //! Without any configuration the high-level classes build a Redis backend from
-//! their `connection` and `prefix` options. To share one connection between
-//! components, or to be explicit, build a factory:
+//! their `connection` and `prefix` options. To select the backend explicitly,
+//! build a factory with [`RedisBackend::factory`], which opens its own
+//! connections. To share one existing connection between components, use
+//! [`RedisBackend::factory_with_connection`] instead:
 //!
 //! ```no_run
 //! # async fn demo() -> bullmq::Result<()> {

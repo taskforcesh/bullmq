@@ -418,10 +418,13 @@ pub struct BackendOptions {
     /// operations.
     pub with_blocking_connection: bool,
     /// Appended to the base client name of the dedicated blocking connection,
-    /// for example `":w:<worker>"` or `":qe"`.
+    /// for example `":w:<worker>"` or `":qe"`. An optional hint that a backend
+    /// may ignore: the PostgreSQL backend uses it for `application_name`,
+    /// while Redis connection naming goes through `Backend::set_name`.
     pub client_name_suffix: String,
-    /// The longest blocking read the owner will request (ms). Lets the backend
-    /// size socket read timeouts.
+    /// The longest blocking read the owner will request (ms). An optional
+    /// hint a backend may use to size socket read timeouts or ignore, as the
+    /// built-in backends currently do.
     pub block_timeout_ms: u64,
 }
 
