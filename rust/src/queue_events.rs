@@ -607,12 +607,19 @@ impl QueueEvents {
                     if closing.load(Ordering::Relaxed) {
                         break;
                     }
+                    let closed = matches!(e, Error::ConnectionClosed);
                     let _ = tx.send(QueueEventEntry {
                         id: String::new(),
                         event: QueueEvent::Error {
                             message: e.to_string(),
                         },
                     });
+                    if closed {
+                        // The shared backend was closed by another component:
+                        // every further read fails the same way, so stop
+                        // instead of queueing an error every 100 ms.
+                        break;
+                    }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
             }

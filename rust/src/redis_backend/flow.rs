@@ -158,7 +158,12 @@ impl RedisBackend {
                     None => (None, true),
                     Some(parent) => {
                         let internal = self.flow_parent_args(keys.prefix(), parent)?;
-                        if parent_listed_earlier(&flow_index, &internal.key, index) {
+                        // Only a child of the flow's own tree can be a descendant:
+                        // a root naming an earlier entry as its parent has an
+                        // existing parent, which is validated strictly.
+                        if entry.parent_in_flow
+                            && parent_listed_earlier(&flow_index, &internal.key, index)
+                        {
                             (Some(internal), false)
                         } else {
                             // An external parent is resolved as the queue does.
