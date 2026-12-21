@@ -33,6 +33,7 @@ defmodule BullMQ.LockManager do
           timer_ref: reference() | nil,
           closed: boolean(),
           on_lock_renewal_failed: function() | nil,
+          on_locks_lost: function() | nil,
           on_locks_renewed: function() | nil
         }
 
@@ -48,7 +49,9 @@ defmodule BullMQ.LockManager do
     * `:keys` - Queue keys context (required)
     * `:lock_duration` - Lock duration in milliseconds (default: 30000)
     * `:lock_renew_time` - Time between lock renewal checks (default: lock_duration / 2)
-    * `:on_lock_renewal_failed` - Callback when lock renewal fails for jobs
+    * `:on_lock_renewal_failed` - Callback when lock renewal fails for jobs, receives the job ids
+    * `:on_locks_lost` - Callback when lock renewal fails, receives `{job_id, token}` pairs so the
+      receiver can tell which run of a job lost its lock
     * `:on_locks_renewed` - Callback when locks are successfully renewed
 
   """
@@ -67,10 +70,14 @@ defmodule BullMQ.LockManager do
 
   @doc """
   Stops tracking a job (call when job completes or fails).
+
+  When `token` is given, the job is untracked only if it is still tracked with
+  that token, so a finished run cannot untrack a newer run of the same job
+  (for example one started after the job stalled).
   """
-  @spec untrack_job(pid(), String.t()) :: :ok
-  def untrack_job(manager, job_id) do
-    GenServer.cast(manager, {:untrack_job, job_id})
+  @spec untrack_job(pid(), String.t(), String.t() | nil) :: :ok
+  def untrack_job(manager, job_id, token \\ nil) do
+    GenServer.cast(manager, {:untrack_job, job_id, token})
   end
 
   @doc """
@@ -128,6 +135,7 @@ defmodule BullMQ.LockManager do
       timer_ref: nil,
       closed: false,
       on_lock_renewal_failed: Keyword.get(opts, :on_lock_renewal_failed),
+      on_locks_lost: Keyword.get(opts, :on_locks_lost),
       on_locks_renewed: Keyword.get(opts, :on_locks_renewed)
     }
 
@@ -148,8 +156,16 @@ defmodule BullMQ.LockManager do
     end
   end
 
-  def handle_cast({:untrack_job, job_id}, state) do
-    tracked_jobs = Map.delete(state.tracked_jobs, job_id)
+  def handle_cast({:untrack_job, job_id, token}, state) do
+    tracked_jobs =
+      case Map.get(state.tracked_jobs, job_id) do
+        %{token: tracked_token} when is_nil(token) or tracked_token == token ->
+          Map.delete(state.tracked_jobs, job_id)
+
+        _ ->
+          state.tracked_jobs
+      end
+
     {:noreply, %{state | tracked_jobs: tracked_jobs}}
   end
 
@@ -242,14 +258,27 @@ defmodule BullMQ.LockManager do
         # Update state with failed jobs removed
         updated_state =
           if length(failed_ids) > 0 do
+            tokens_by_id = Map.new(jobs_to_extend)
+            failed_with_tokens = Enum.map(failed_ids, &{&1, Map.get(tokens_by_id, &1)})
+
             emit_callback(state.on_lock_renewal_failed, [failed_ids])
+            emit_callback(state.on_locks_lost, [failed_with_tokens])
 
             # Untrack failed jobs (lock was lost)
             Enum.each(failed_ids, fn job_id ->
               Logger.warning("[BullMQ.LockManager] Lost lock for job #{job_id}")
             end)
 
-            tracked_jobs = Enum.reduce(failed_ids, state.tracked_jobs, &Map.delete(&2, &1))
+            # Only drop the run whose renewal failed; a newer run of the same
+            # job may have been registered with a different token meanwhile.
+            tracked_jobs =
+              Enum.reduce(failed_with_tokens, state.tracked_jobs, fn {job_id, token}, tracked ->
+                case Map.get(tracked, job_id) do
+                  %{token: ^token} -> Map.delete(tracked, job_id)
+                  _ -> tracked
+                end
+              end)
+
             %{state | tracked_jobs: tracked_jobs}
           else
             state

@@ -609,6 +609,7 @@ export class PostgresQueueBackend
       jobId: string;
       parentKeyOpts?: ParentKeyOpts;
     }[],
+    onJobAdded?: (index: number, id: string) => void,
   ): Promise<string[]> {
     // Insert the whole batch in a single atomic statement so they all become
     // visible together (FIFO/priority ordering otherwise breaks: a worker could
@@ -633,13 +634,22 @@ export class PostgresQueueBackend
         this.queueName,
         JSON.stringify(payload),
       ]);
-      return rows.map(r => r.id);
+      const ids = rows.map(r => r.id);
+      ids.forEach((id, index) => onJobAdded?.(index, id));
+      return ids;
     }
 
     const { rows } = await this.run<{ id: string }>('add_flow', [
       JSON.stringify(payload),
     ]);
-    return rows.map(r => r.id);
+    const ids = rows.map(r => r.id);
+    ids.forEach((id, index) => {
+      const code = Number(id);
+      if (!(Number.isInteger(code) && code < 0)) {
+        onJobAdded?.(index, id);
+      }
+    });
+    return ids;
   }
 
   /** Builds one entry of the JSONB batch consumed by `add_flow`. */

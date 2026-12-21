@@ -1,3 +1,17 @@
+## [1.4.1](https://github.com/taskforcesh/bullmq/compare/vnet1.4.0...vnet1.4.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
+# [1.4.0](https://github.com/taskforcesh/bullmq/compare/vnet1.3.8...vnet1.4.0) (2026-11-26)
+
+
+### Features
+
+* **flow:** support child failure options, rate limiting and getFlow [dotnet] ([#5211](https://github.com/taskforcesh/bullmq/issues/5211)) ([526668f](https://github.com/taskforcesh/bullmq/commit/526668f2c5e6de9d5d664df577f09a6bdccac1b4))
+
 ## [1.3.8](https://github.com/taskforcesh/bullmq/compare/vnet1.3.7...vnet1.3.8) (2026-11-24)
 
 

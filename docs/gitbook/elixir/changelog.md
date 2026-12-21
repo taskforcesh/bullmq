@@ -1,9 +1,23 @@
+## [2.5.3](https://github.com/taskforcesh/bullmq/compare/vex2.5.2...vex2.5.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
 ## [2.5.2](https://github.com/taskforcesh/bullmq/compare/vex2.5.1...vex2.5.2) (2026-12-16)
 
 
 ### Bug Fixes
 
 * **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
+## [2.5.1](https://github.com/taskforcesh/bullmq/compare/vex2.5.0...vex2.5.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update elixir dependencies [elixir] ([#5253](https://github.com/taskforcesh/bullmq/issues/5253)) ([5993498](https://github.com/taskforcesh/bullmq/commit/59934981ecb5b9c974d04c75f1f5f6a4d8b27b59))
 
 # [2.5.0](https://github.com/taskforcesh/bullmq/compare/vex2.4.3...vex2.5.0) (2026-11-26)
 
