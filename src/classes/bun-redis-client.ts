@@ -131,8 +131,10 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
   private loadedScriptShas = new Set<string>();
   private statusOverride: string | undefined;
   private hasConnected = false;
+  private rawConnectStarted = false;
   private closed = false;
   private closing = false;
+  private closeEpoch = 0;
   private connecting?: Promise<void>;
   private connectionName: string | undefined;
   // Factory that lazily creates the raw client on first connect. Used by
@@ -171,8 +173,13 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
   }
   set status(val: string) {
     if (val === 'end') {
+      this.closeEpoch++;
       this.closing = true;
       this.closed = true;
+      this.ready = false;
+      this.readying = undefined;
+      this.connecting?.catch(() => {});
+      this.connecting = undefined;
       // Do not call raw.close() here – disconnect()/quit() handle closing.
     }
     this.statusOverride = val;
@@ -217,15 +224,23 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
    * Wire up Bun's callback-style events into EventEmitter and auto-reconnect.
    */
   private _setupCallbacks(): void {
+    const raw = this.raw;
     // Bridge Bun's callback-style events into EventEmitter.
     // When connectionName is set (via duplicate()), delay the 'ready'
     // event until CLIENT SETNAME completes so callers waiting for 'ready'
     // see the name already applied.
-    this.raw.onconnect = () => {
+    raw.onconnect = () => {
+      if (this.raw !== raw) {
+        return;
+      }
       this._handleConnected();
     };
-    this.raw.onclose = (error?: Error) => {
+    raw.onclose = (error?: Error) => {
+      if (this.raw !== raw) {
+        return;
+      }
       this.ready = false;
+      this.readying = undefined;
       if (this.closing) {
         // User-initiated close – no reconnect
         this.closed = true;
@@ -292,14 +307,16 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
       1000,
     );
 
+    const epoch = this.closeEpoch;
     this.reconnectTimer = setTimeout(async () => {
       this.reconnectTimer = null;
 
-      if (this.closing) {
+      if (this.closing || this.closeEpoch !== epoch) {
         this.reconnecting = false;
         return;
       }
 
+      let newRaw: TClient | undefined;
       try {
         // Create a fresh raw client aimed at the *same* server. Bun's native
         // `duplicate()` preserves the connection target and options; the old
@@ -307,25 +324,65 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
         // default target because `url` is always undefined (#4582). If the raw
         // client was never created (a duplicate reconnecting before its first
         // connect), fall back to its lazy factory.
-        const newRaw = this.raw
-          ? await this._duplicateRaw(this.raw)
+        const prevRaw = this.raw;
+        newRaw = prevRaw
+          ? await this._duplicateRaw(prevRaw)
           : await this.rawFactory!();
+        if (
+          this.closing ||
+          this.closeEpoch !== epoch ||
+          !this.reconnecting ||
+          this.raw !== prevRaw
+        ) {
+          this._closeDetachedRaw(newRaw);
+          return;
+        }
         this.rawFactory = undefined;
 
-        // Swap the raw client reference
+        // Swap the raw client reference while keeping `closed = true` until
+        // `newRaw.connect()` succeeds so status never looks ready on failure.
+        this._detachRawCallbacks(prevRaw);
         this.raw = newRaw;
-        this.closed = false;
-        this.connecting = undefined;
+        this.rawConnectStarted = true;
+        this.ready = false;
+        this.readying = undefined;
 
         // Re-wire callbacks on the new raw client
         this._setupCallbacks();
 
         // Connect – onconnect callback will emit 'ready' and reset state
-        await newRaw.connect();
+        const connecting = Promise.resolve().then(() => newRaw!.connect());
+        this.connecting = connecting;
+        try {
+          await connecting;
+        } finally {
+          if (this.connecting === connecting) {
+            this.connecting = undefined;
+          }
+        }
+
+        if (this.closing || this.closeEpoch !== epoch || this.raw !== newRaw) {
+          this._closeDetachedRaw(newRaw);
+          return;
+        }
+
+        this.hasConnected = true;
+        this.closed = false;
+        this.statusOverride = undefined;
+        if (!this.ready && !this.readying && newRaw.connected) {
+          await this._handleConnected();
+        }
       } catch (_err) {
+        if (newRaw && this.raw === newRaw && this.closeEpoch === epoch) {
+          this._detachRawCallbacks(newRaw);
+          this.ready = false;
+          this.readying = undefined;
+          this.closed = true;
+          this.statusOverride = undefined;
+        }
         // Reconnect failed – schedule another attempt
         this.reconnecting = false;
-        if (!this.closing) {
+        if (!this.closing && this.closeEpoch === epoch) {
           this._scheduleReconnect();
         }
       }
@@ -337,6 +394,8 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
   // ---------------------------------------------------------------
 
   async connect(): Promise<void> {
+    const epoch = this.closeEpoch;
+
     // A duplicate created with a `rawFactory` builds its raw client lazily on
     // the first connect (Bun's native `duplicate()` is async). Concurrent
     // connect()/_ensureRaw() share one in-flight materialization so we don't
@@ -345,8 +404,14 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
       await this._materializeRaw();
     }
 
+    if (this.closeEpoch !== epoch || !this.raw) {
+      throw new ConnectionClosedError('Connection is closed');
+    }
+
+    const canDuplicate = typeof this.raw.duplicate === 'function';
     const replaceRaw =
-      this.hasConnected && (this.closed || !this.raw.connected);
+      (this.hasConnected || (this.rawConnectStarted && canDuplicate)) &&
+      (this.closed || !this.raw.connected);
 
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
@@ -366,29 +431,60 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
     }
 
     if (!this.connecting) {
-      this.closed = false;
+      const wasClosed = this.closed;
+      // Clear intentional-closing state before attempting connect so unexpected
+      // failures during reconnect are not treated as user teardown, while
+      // leaving `closed` / `statusOverride` intact until connect succeeds.
       this.closing = false;
-      this.statusOverride = undefined;
 
-      // If the raw client was previously closed, Bun doesn't support
-      // reconnecting on the same instance. Create a fresh raw client aimed at
-      // the same server via Bun's native `duplicate()` (see #4582).
-      if (replaceRaw) {
-        this.raw = await this._duplicateRaw(this.raw);
-        this._setupCallbacks();
-      }
+      const connecting = (async () => {
+        try {
+          if (replaceRaw) {
+            const nextRaw = await this._duplicateRaw(this.raw);
+            if (this.closeEpoch !== epoch) {
+              this._closeDetachedRaw(nextRaw);
+              throw new ConnectionClosedError('Connection is closed');
+            }
+            this._detachRawCallbacks(this.raw);
+            this.raw = nextRaw;
+            this.rawConnectStarted = false;
+            this.ready = false;
+            this.readying = undefined;
+          }
 
-      this.connecting = this.raw
-        .connect()
-        .then(() => {
+          this._setupCallbacks();
+          this.rawConnectStarted = true;
+          await this.raw.connect();
+
+          if (this.closeEpoch !== epoch) {
+            this._closeDetachedRaw(this.raw);
+            throw new ConnectionClosedError('Connection is closed');
+          }
+
           this.hasConnected = true;
           this.closed = false;
           this.closing = false;
           this.statusOverride = undefined;
-        })
-        .finally(() => {
-          this.connecting = undefined;
-        });
+        } catch (err) {
+          if (this.closeEpoch === epoch) {
+            this._detachRawCallbacks(this.raw);
+            this.ready = false;
+            this.readying = undefined;
+            this.closed = this.hasConnected || wasClosed || this.closed;
+            this.closing = false;
+            this.statusOverride = undefined;
+            if (this.closed) {
+              this._scheduleReconnect();
+            }
+          }
+          throw err;
+        } finally {
+          if (this.connecting === connecting) {
+            this.connecting = undefined;
+          }
+        }
+      })();
+      this.connecting = connecting;
     }
 
     await this.connecting;
@@ -420,23 +516,20 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
     }
   }
 
-  private _closeRaw(): void {
-    // Cancel any pending reconnect
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
-    }
-    this.reconnecting = false;
-
-    // A duplicate closed before it ever connected has no raw client yet.
-    this.rawFactory = undefined;
-    const raw = this.raw;
+  private _detachRawCallbacks(raw?: TClient): void {
     if (!raw) {
       return;
     }
     raw.onconnect = () => {};
     raw.onclose = () => {};
     raw.onerror = () => {};
+  }
+
+  private _closeDetachedRaw(raw?: TClient): void {
+    if (!raw) {
+      return;
+    }
+    this._detachRawCallbacks(raw);
     if (raw.connected) {
       // Defer close so that Bun's native error is raised outside the
       // calling test's synchronous scope, preventing it from being
@@ -453,57 +546,65 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
     }
   }
 
+  private _closeRaw(clearFactory = true): void {
+    // Cancel any pending reconnect
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    this.reconnecting = false;
+    this.ready = false;
+    this.readying = undefined;
+
+    if (clearFactory) {
+      // A duplicate closed before it ever connected has no raw client yet.
+      this.rawFactory = undefined;
+    }
+    this._closeDetachedRaw(this.raw);
+  }
+
   disconnect(reconnect?: boolean): void {
-    if (this.closed && !reconnect) {
+    if (this.closing && this.closed && !reconnect) {
       return;
     }
+
+    this.closeEpoch++;
+    this.connecting?.catch(() => {});
+    this.connecting = undefined;
 
     if (reconnect) {
       // Close the current raw connection and schedule a reconnect.
       // Don't set closing=true so the reconnect logic is allowed to fire.
       this.closed = true;
       this.statusOverride = undefined;
-
-      const raw = this.raw;
-      if (raw) {
-        raw.onclose = () => {};
-        if (raw.connected) {
-          setImmediate(() => {
-            try {
-              if (raw.connected) {
-                raw.close();
-              }
-            } catch (_err) {
-              // swallow
-            }
-          });
-        }
-      }
-
+      this._closeRaw(false);
       this.emit('close');
       this._scheduleReconnect();
     } else {
       this.closing = true;
       this.closed = true;
       this.statusOverride = 'end';
-      this._closeRaw();
+      this._closeRaw(false);
       this.emit('close');
       this.emit('end');
     }
   }
 
   async quit(): Promise<string> {
-    if (this.closed) {
+    if (this.closing && this.closed) {
       setImmediate(() => {
         this.emit('end');
         this.emit('close');
       });
       return 'OK';
     }
+    this.closeEpoch++;
+    this.connecting?.catch(() => {});
+    this.connecting = undefined;
     this.closing = true;
     this.closed = true;
     this.statusOverride = 'end';
-    this._closeRaw();
+    this._closeRaw(true);
     // Emit on next tick so callers can register listeners after await quit()
     setImmediate(() => {
       this.emit('end');
