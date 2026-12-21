@@ -298,7 +298,7 @@
       "groupSlug": "security-patches-php",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [php]",
+      "commitMessageSuffix": "[SECURITY]",
       "schedule": ["before 9am"]
     },
     {
@@ -311,7 +311,7 @@
       "groupSlug": "security-patches-python",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [python]",
+      "commitMessageSuffix": "[SECURITY]",
       "schedule": ["before 9am"]
     },
     {
@@ -324,7 +324,7 @@
       "groupSlug": "security-patches-elixir",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [elixir]",
+      "commitMessageSuffix": "[SECURITY]",
       "schedule": ["before 9am"]
     },
     {
@@ -337,7 +337,7 @@
       "groupSlug": "security-patches-dotnet",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [dotnet]",
+      "commitMessageSuffix": "[SECURITY]",
       "schedule": ["before 9am"]
     },
     {
@@ -350,7 +350,18 @@
       "groupSlug": "security-patches-golang",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [golang]",
+      "commitMessageSuffix": "[SECURITY]",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 Rust security fixes in ONE PR for both [dependencies] and [dev-dependencies] (overrides the runtime/dev security split above, which produced unresolvable Cargo.lock updates for tokio)",
+      "isVulnerabilityAlert": true,
+      "matchManagers": ["cargo"],
+      "groupName": "security patches [rust]",
+      "groupSlug": "security-patches-rust",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY]",
       "schedule": ["before 9am"]
     },
     {
@@ -363,14 +374,21 @@
       "groupSlug": "security-patches-ci",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [ci]",
+      "commitMessageSuffix": "[SECURITY]",
       "semanticCommitType": "chore",
       "schedule": ["before 9am"]
     },
     {
       "description": "Security fixes in dev-only dependencies of the non-Node ports are chores (they never trigger a release)",
       "isVulnerabilityAlert": true,
-      "matchCategories": ["php", "python", "elixir", "dotnet", "golang"],
+      "matchCategories": [
+        "php",
+        "python",
+        "elixir",
+        "dotnet",
+        "golang",
+        "rust"
+      ],
       "matchDepTypes": [
         "require-dev",
         "dev-dependencies",
@@ -416,17 +434,6 @@
       "matchUpdateTypes": ["major"],
       "groupName": "Rust dependencies (major)",
       "groupSlug": "rust-major"
-    },
-    {
-      "description": "🚨 Rust security fixes in ONE PR for both [dependencies] and [dev-dependencies] (overrides the runtime/dev security split above, which produced unresolvable Cargo.lock updates for tokio)",
-      "isVulnerabilityAlert": true,
-      "matchManagers": ["cargo"],
-      "groupName": "security patches [rust]",
-      "groupSlug": "security-patches-rust",
-      "prPriority": 100,
-      "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY] [rust]",
-      "schedule": ["before 9am"]
     },
     {
       "description": "Do not pin the redis-py runtime dependency of the Python library, keep its compatible range so consumers can resolve it alongside their own redis pin",
