@@ -354,17 +354,6 @@
       "schedule": ["before 9am"]
     },
     {
-      "description": "🚨 Rust security fixes in ONE PR for both [dependencies] and [dev-dependencies] (overrides the runtime/dev security split above, which produced unresolvable Cargo.lock updates for tokio)",
-      "isVulnerabilityAlert": true,
-      "matchManagers": ["cargo"],
-      "groupName": "security patches [rust]",
-      "groupSlug": "security-patches-rust",
-      "prPriority": 100,
-      "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY]",
-      "schedule": ["before 9am"]
-    },
-    {
       "description": "🚨 GitHub Actions security patches: CI-only, so chores that never trigger a Node release",
       "isVulnerabilityAlert": true,
       "matchManagers": ["github-actions"],
@@ -434,6 +423,17 @@
       "matchUpdateTypes": ["major"],
       "groupName": "Rust dependencies (major)",
       "groupSlug": "rust-major"
+    },
+    {
+      "description": "🚨 Rust security fixes in ONE PR for both [dependencies] and [dev-dependencies] (overrides the runtime/dev security split above, which produced unresolvable Cargo.lock updates for tokio)",
+      "isVulnerabilityAlert": true,
+      "matchManagers": ["cargo"],
+      "groupName": "security patches [rust]",
+      "groupSlug": "security-patches-rust",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY]",
+      "schedule": ["before 9am"]
     },
     {
       "description": "Do not pin the redis-py runtime dependency of the Python library, keep its compatible range so consumers can resolve it alongside their own redis pin",
