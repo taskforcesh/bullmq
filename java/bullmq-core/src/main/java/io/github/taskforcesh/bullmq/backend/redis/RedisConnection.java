@@ -44,6 +44,8 @@ public final class RedisConnection implements AutoCloseable {
   private final ClientResources clientResources;
   private final String clientName;
   private final Duration timeout;
+  private final RedisURI redisUri;
+  private final List<RedisURI> redisUris;
 
   private volatile StatefulConnection<byte[], byte[]> commandConnection;
   private volatile StatefulConnection<byte[], byte[]> blockingConnection;
@@ -68,6 +70,8 @@ public final class RedisConnection implements AutoCloseable {
     this.clientResources = clientResources;
     this.clientName = clientName;
     this.timeout = timeout;
+    this.redisUri = redisUri;
+    this.redisUris = null;
     if (timeout == null || timeout.isNegative() || timeout.isZero()) {
       throw new IllegalArgumentException("timeout must be positive");
     }
@@ -90,6 +94,47 @@ public final class RedisConnection implements AutoCloseable {
     this.clientResources = clientResources;
     this.clientName = clientName;
     this.timeout = timeout;
+    this.redisUri = null;
+    this.redisUris = List.copyOf(redisUris);
+  }
+
+  /**
+   * Opens a new independent blocking connection to the same Redis server or cluster. Used by
+   * long-lived blocking readers such as {@link io.github.taskforcesh.bullmq.QueueEvents} so closing
+   * one reader never interrupts the command or blocking connection of the owning queue.
+   *
+   * @param clientNameSuffix suffix appended to the configured client name
+   * @return a new connected {@code RedisConnection} with its blocking connection open
+   */
+  public RedisConnection newDedicatedConnection(String clientNameSuffix) {
+    String name =
+        (clientName != null ? clientName : "bullmq")
+            + (clientNameSuffix != null ? clientNameSuffix : "");
+    RedisConnection dedicated =
+        isCluster
+            ? new RedisConnection(redisUris, name, timeout)
+            : new RedisConnection(redisUri, name, timeout);
+    dedicated.connectBlocking();
+    return dedicated;
+  }
+
+  /** Returns whether this connection has been closed. */
+  public boolean isClosed() {
+    return closed.get();
+  }
+
+  /** Closes only the blocking connection, interrupting any in-flight blocking command. */
+  public void closeBlocking() {
+    synchronized (blockingConnectLock) {
+      if (blockingConnection != null) {
+        try {
+          blockingConnection.close();
+        } catch (Exception ignored) {
+          // Best effort: the connection may already be broken.
+        }
+        blockingConnection = null;
+      }
+    }
   }
 
   /**
@@ -266,6 +311,15 @@ public final class RedisConnection implements AutoCloseable {
 
   /** Gets the blocking connection's list commands (for BZPOPMIN). */
   public RedisListCommands<byte[], byte[]> blockingLists() {
+    var conn = blockingConnection();
+    if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
+      return clusterConn.sync();
+    }
+    return ((StatefulRedisConnection<byte[], byte[]>) conn).sync();
+  }
+
+  /** Gets the blocking connection's sorted set commands (for BZPOPMIN on the marker key). */
+  public RedisSortedSetCommands<byte[], byte[]> blockingZsets() {
     var conn = blockingConnection();
     if (conn instanceof StatefulRedisClusterConnection<byte[], byte[]> clusterConn) {
       return clusterConn.sync();

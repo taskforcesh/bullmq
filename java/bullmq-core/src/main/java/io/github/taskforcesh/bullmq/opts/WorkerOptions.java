@@ -45,6 +45,9 @@ public final class WorkerOptions {
   @JsonProperty("lockRenewalInterval")
   public final long lockRenewalInterval;
 
+  @JsonProperty("maximumRateLimitDelay")
+  public final long maximumRateLimitDelay;
+
   @JsonProperty("metrics")
   public final WorkerMetricsOptions metrics;
 
@@ -104,6 +107,42 @@ public final class WorkerOptions {
       WorkerMetricsOptions metrics,
       TelemetryOptions telemetry,
       io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy) {
+    this(
+        name,
+        connection,
+        concurrency,
+        limiter,
+        lockDuration,
+        stalledInterval,
+        maxStalledCount,
+        guardInterval,
+        drainDelay,
+        skipStalledCheck,
+        autorun,
+        lockRenewalInterval,
+        30000,
+        metrics,
+        telemetry,
+        backoffStrategy);
+  }
+
+  public WorkerOptions(
+      String name,
+      ConnectionOptions connection,
+      int concurrency,
+      RateLimiterOptions limiter,
+      long lockDuration,
+      long stalledInterval,
+      int maxStalledCount,
+      long guardInterval,
+      long drainDelay,
+      boolean skipStalledCheck,
+      boolean autorun,
+      long lockRenewalInterval,
+      long maximumRateLimitDelay,
+      WorkerMetricsOptions metrics,
+      TelemetryOptions telemetry,
+      io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy) {
     this.name = name;
     this.connection = connection;
     this.concurrency = concurrency;
@@ -116,6 +155,7 @@ public final class WorkerOptions {
     this.skipStalledCheck = skipStalledCheck;
     this.autorun = autorun;
     this.lockRenewalInterval = lockRenewalInterval;
+    this.maximumRateLimitDelay = maximumRateLimitDelay;
     this.metrics = metrics;
     this.telemetry = telemetry;
     this.backoffStrategy = backoffStrategy;
@@ -138,6 +178,7 @@ public final class WorkerOptions {
     private boolean skipStalledCheck = false;
     private boolean autorun = true;
     private long lockRenewalInterval = 10000;
+    private long maximumRateLimitDelay = 30000;
     private WorkerMetricsOptions metrics;
     private TelemetryOptions telemetry;
     private io.github.taskforcesh.bullmq.BackoffStrategy backoffStrategy;
@@ -202,6 +243,11 @@ public final class WorkerOptions {
       return this;
     }
 
+    public Builder maximumRateLimitDelay(long maximumRateLimitDelay) {
+      this.maximumRateLimitDelay = maximumRateLimitDelay;
+      return this;
+    }
+
     public Builder metrics(WorkerMetricsOptions metrics) {
       this.metrics = metrics;
       return this;
@@ -231,6 +277,7 @@ public final class WorkerOptions {
           skipStalledCheck,
           autorun,
           lockRenewalInterval,
+          maximumRateLimitDelay,
           metrics,
           telemetry,
           backoffStrategy);

@@ -21,6 +21,9 @@ public final class QueueEventsOptions {
   @JsonProperty("autorun")
   public final boolean autorun;
 
+  @JsonProperty("blockingTimeout")
+  public final long blockingTimeout;
+
   @JsonProperty("metrics")
   public final QueueEventsMetricsOptions metrics;
 
@@ -34,10 +37,22 @@ public final class QueueEventsOptions {
       boolean autorun,
       QueueEventsMetricsOptions metrics,
       TelemetryOptions telemetry) {
+    this(name, connection, lastEventId, autorun, 10000, metrics, telemetry);
+  }
+
+  public QueueEventsOptions(
+      String name,
+      ConnectionOptions connection,
+      String lastEventId,
+      boolean autorun,
+      long blockingTimeout,
+      QueueEventsMetricsOptions metrics,
+      TelemetryOptions telemetry) {
     this.name = name;
     this.connection = connection;
     this.lastEventId = lastEventId;
     this.autorun = autorun;
+    this.blockingTimeout = blockingTimeout;
     this.metrics = metrics;
     this.telemetry = telemetry;
   }
@@ -51,6 +66,7 @@ public final class QueueEventsOptions {
     private ConnectionOptions connection;
     private String lastEventId;
     private boolean autorun = true;
+    private long blockingTimeout = 10000;
     private QueueEventsMetricsOptions metrics;
     private TelemetryOptions telemetry;
 
@@ -74,6 +90,11 @@ public final class QueueEventsOptions {
       return this;
     }
 
+    public Builder blockingTimeout(long blockingTimeout) {
+      this.blockingTimeout = blockingTimeout;
+      return this;
+    }
+
     public Builder metrics(QueueEventsMetricsOptions metrics) {
       this.metrics = metrics;
       return this;
@@ -85,7 +106,8 @@ public final class QueueEventsOptions {
     }
 
     public QueueEventsOptions build() {
-      return new QueueEventsOptions(name, connection, lastEventId, autorun, metrics, telemetry);
+      return new QueueEventsOptions(
+          name, connection, lastEventId, autorun, blockingTimeout, metrics, telemetry);
     }
   }
 

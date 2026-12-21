@@ -209,6 +209,12 @@ public interface IQueueBackend {
 
   CompletionStage<Boolean> isRateLimited(String key, int maxJobs, long windowMs);
 
+  /** Manually rate limits the queue for {@code expireMs} milliseconds. */
+  CompletionStage<Void> setRateLimit(long expireMs);
+
+  /** Removes the manual rate limit key, returning whether it existed. */
+  CompletionStage<Boolean> removeRateLimitKey();
+
   // Metrics
   CompletionStage<MetricsData> getMetrics();
 
@@ -229,6 +235,14 @@ public interface IQueueBackend {
 
   // Worker operations
   CompletionStage<List<MarkerResult>> getNextDelayedJobTimestamp();
+
+  /**
+   * Blocks up to {@code blockTimeoutSeconds} waiting for a marker on the queue marker key.
+   *
+   * @param blockTimeoutSeconds server-side block timeout in seconds
+   * @return the popped marker result, or {@code null} when the timeout elapses
+   */
+  CompletionStage<MarkerResult> waitForJob(double blockTimeoutSeconds);
 
   CompletionStage<Long> moveStalledJobsToWait(MoveStalledJobsOptions options);
 

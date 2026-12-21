@@ -1818,6 +1818,24 @@ public final class RedisBackend implements IQueueBackend {
     return getRateLimitTtl(maxJobs, windowMs).thenApply(ttl -> ttl > 0);
   }
 
+  @Override
+  public CompletionStage<Void> setRateLimit(long expireMs) {
+    return CompletableFuture.runAsync(
+        () ->
+            connection
+                .strings()
+                .set(
+                    keys.getLimiterKey().getBytes(),
+                    String.valueOf(9007199254740991L).getBytes(),
+                    io.lettuce.core.SetArgs.Builder.px(Math.max(1, expireMs))));
+  }
+
+  @Override
+  public CompletionStage<Boolean> removeRateLimitKey() {
+    return CompletableFuture.supplyAsync(
+        () -> connection.keys().del(keys.getLimiterKey().getBytes()) > 0);
+  }
+
   // =========================================================================
   // Metrics
   // =========================================================================
@@ -1977,6 +1995,25 @@ public final class RedisBackend implements IQueueBackend {
             out.add(new MarkerResult(member, tv.getScore()));
           }
           return out;
+        });
+  }
+
+  @Override
+  public CompletionStage<MarkerResult> waitForJob(double blockTimeoutSeconds) {
+    return CompletableFuture.supplyAsync(
+        () -> {
+          connection.connectBlocking();
+          var popped =
+              connection
+                  .blockingZsets()
+                  .bzpopmin(Math.max(0.001, blockTimeoutSeconds), keys.getMarkerKey().getBytes());
+          if (popped == null) {
+            return null;
+          }
+          var scored = popped.getValue();
+          return new MarkerResult(
+              new String(scored.getValue(), java.nio.charset.StandardCharsets.UTF_8),
+              scored.getScore());
         });
   }
 

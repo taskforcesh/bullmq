@@ -701,6 +701,20 @@ public final class Queue {
     return backend.isRateLimited(key, maxJobs, windowMs);
   }
 
+  /**
+   * Manually rate limits the queue for {@code expireMs} milliseconds.
+   *
+   * @param expireMs rate limit duration in milliseconds
+   */
+  public CompletionStage<Void> rateLimit(long expireMs) {
+    return backend.setRateLimit(expireMs);
+  }
+
+  /** Removes the manual rate limit key, returning whether it existed. */
+  public CompletionStage<Boolean> removeRateLimitKey() {
+    return backend.removeRateLimitKey();
+  }
+
   // =========================================================================
   // Metrics
   // =========================================================================

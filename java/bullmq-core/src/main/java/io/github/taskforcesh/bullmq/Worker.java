@@ -1,13 +1,11 @@
 package io.github.taskforcesh.bullmq;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,10 +20,11 @@ import java.util.function.Function;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import io.github.taskforcesh.bullmq.backend.ExtendLocksOptions;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
 import io.github.taskforcesh.bullmq.backend.MoveStalledJobsOptions;
 import io.github.taskforcesh.bullmq.backend.MoveToActiveOptions;
+import io.github.taskforcesh.bullmq.exception.DelayedException;
+import io.github.taskforcesh.bullmq.exception.RateLimitException;
 import io.github.taskforcesh.bullmq.model.JobData;
 import io.github.taskforcesh.bullmq.model.MoveToFinishedResult;
 import io.github.taskforcesh.bullmq.model.NextJobData;
@@ -44,7 +43,11 @@ public final class Worker {
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean closing = new AtomicBoolean(false);
   private final AtomicLong activeJobs = new AtomicLong(0);
-  private final ConcurrentHashMap<String, String> activeTokens = new ConcurrentHashMap<>();
+  private final AtomicLong limitUntil = new AtomicLong(0);
+  private final LockManager lockManager;
+  private final List<Consumer<List<String>>> lockRenewalFailedListeners =
+      new CopyOnWriteArrayList<>();
+  private final List<Consumer<List<String>>> locksRenewedListeners = new CopyOnWriteArrayList<>();
   private final Semaphore slots;
 
   private final ExecutorService fetchExecutor;
@@ -53,7 +56,7 @@ public final class Worker {
   private final List<CompletableFuture<Void>> runningTasks = new CopyOnWriteArrayList<>();
 
   private ScheduledFuture<?> stalledCheckFuture;
-  private ScheduledFuture<?> lockRenewalFuture;
+  private ScheduledFuture<?> guardFuture;
 
   private volatile Consumer<Throwable> errorHandler = Throwable::printStackTrace;
 
@@ -62,6 +65,14 @@ public final class Worker {
     this.processor = processor;
     this.options = options;
     this.backend = queue.getBackend();
+    this.lockManager =
+        new LockManager(
+            backend,
+            options.lockRenewalInterval,
+            options.lockDuration,
+            error -> errorHandler.accept(error),
+            ids -> lockRenewalFailedListeners.forEach(listener -> listener.accept(ids)),
+            ids -> locksRenewedListeners.forEach(listener -> listener.accept(ids)));
 
     int concurrency = Math.max(1, options.concurrency);
     this.slots = new Semaphore(concurrency, true);
@@ -127,6 +138,33 @@ public final class Worker {
     this.errorHandler = handler != null ? handler : Throwable::printStackTrace;
   }
 
+  /**
+   * Registers a listener invoked when the worker can no longer renew the lock of one or more jobs.
+   * Such jobs are left for stalled recovery by another worker.
+   *
+   * @param listener receives the job ids whose locks could not be renewed
+   * @return this worker for chaining
+   */
+  public Worker onLockRenewalFailed(Consumer<List<String>> listener) {
+    if (listener != null) {
+      lockRenewalFailedListeners.add(listener);
+    }
+    return this;
+  }
+
+  /**
+   * Registers a listener invoked when the locks of one or more jobs were renewed.
+   *
+   * @param listener receives the job ids whose locks were renewed
+   * @return this worker for chaining
+   */
+  public Worker onLocksRenewed(Consumer<List<String>> listener) {
+    if (listener != null) {
+      locksRenewedListeners.add(listener);
+    }
+    return this;
+  }
+
   /** Starts the worker. Begins processing jobs from the queue. */
   public void start() {
     if (!running.compareAndSet(false, true)) {
@@ -147,10 +185,12 @@ public final class Worker {
               TimeUnit.MILLISECONDS);
     }
 
-    long renewalInterval = Math.max(1, options.lockRenewalInterval);
-    lockRenewalFuture =
+    long guardInterval = Math.max(1, options.guardInterval);
+    guardFuture =
         scheduler.scheduleAtFixedRate(
-            this::renewLocks, renewalInterval, renewalInterval, TimeUnit.MILLISECONDS);
+            this::promoteDueDelayedJobs, guardInterval, guardInterval, TimeUnit.MILLISECONDS);
+
+    lockManager.start();
   }
 
   /**
@@ -159,6 +199,11 @@ public final class Worker {
    */
   private void processingLoop() {
     while (running.get() && !closing.get()) {
+      if (limitUntil.get() > System.currentTimeMillis()) {
+        waitForRateLimit();
+        continue;
+      }
+
       try {
         if (!slots.tryAcquire(200, TimeUnit.MILLISECONDS)) {
           continue;
@@ -168,16 +213,25 @@ public final class Worker {
         return;
       }
 
+      // A processor may set the rate limit while this thread waits for a slot. Recheck after
+      // acquiring so the just-requeued job is not immediately fetched again.
+      if (limitUntil.get() > System.currentTimeMillis()) {
+        slots.release();
+        waitForRateLimit();
+        continue;
+      }
+
       boolean transferred = false;
       try {
         FetchResult fetched = fetchNextJob();
         NextJobData next = fetched.data;
         if (next == null || next.id == null || next.id.isEmpty()) {
-          sleepQuietly(waitDelay(next));
+          handleIdle(next);
           continue;
         }
 
         String token = fetched.token;
+        limitUntil.set(0);
         Job job =
             new Job(
                 backend,
@@ -188,12 +242,12 @@ public final class Worker {
                 options.lockDuration,
                 limiterMap());
         activeJobs.incrementAndGet();
-        activeTokens.put(job.getId(), token);
+        long lockGeneration = lockManager.trackJob(job.getId(), token, System.currentTimeMillis());
         rescheduleIfNeeded(job);
 
         CompletableFuture<Void> done = new CompletableFuture<>();
         done.whenComplete((ignored, error) -> slots.release());
-        processJobSlot(job, token, done);
+        processJobSlot(job, token, lockGeneration, done);
         transferred = true;
       } catch (Throwable t) {
         errorHandler.accept(t);
@@ -319,20 +373,63 @@ public final class Worker {
     }
   }
 
-  private long waitDelay(NextJobData next) {
-    if (next == null) {
-      return options.drainDelay > 0 ? options.drainDelay : 500;
-    }
+  private void handleIdle(NextJobData next) {
     long now = System.currentTimeMillis();
-    if (next.rateLimitDelay > 0) {
-      long cap = options.drainDelay > 0 ? options.drainDelay : 5000;
-      return Math.max(1, Math.min(next.rateLimitDelay, cap));
+    if (next != null && next.rateLimitDelay > 0) {
+      limitUntil.set(now + next.rateLimitDelay);
+      return;
     }
-    if (next.delayUntil > 0) {
-      return Math.max(
-          1, Math.min(next.delayUntil - now, options.drainDelay > 0 ? options.drainDelay : 5000));
+    if (next != null && next.delayUntil > 0) {
+      long delta = next.delayUntil - now;
+      if (delta > 0) {
+        sleepLoop(Math.min(delta, maxBlockMs()));
+      }
+      return;
     }
-    return options.drainDelay > 0 ? options.drainDelay : 500;
+    waitForJob();
+  }
+
+  private long maxBlockMs() {
+    long drain = Math.max(1000, options.drainDelay);
+    return Math.min(drain, 10000);
+  }
+
+  private void waitForRateLimit() {
+    long remaining = limitUntil.get() - System.currentTimeMillis();
+    if (remaining <= 0) {
+      limitUntil.set(0);
+      return;
+    }
+    long cap = Math.max(1, options.maximumRateLimitDelay);
+    sleepLoop(Math.min(remaining, cap));
+    limitUntil.set(0);
+  }
+
+  private void waitForJob() {
+    // Short blocking slices keep close responsive while waking instantly on new jobs.
+    double blockSeconds = Math.max(0.1, Math.min(1.0, maxBlockMs() / 1000.0));
+    try {
+      backend.waitForJob(blockSeconds).toCompletableFuture().join();
+    } catch (Exception e) {
+      if (!closing.get()) {
+        errorHandler.accept(unwrap(e));
+        sleepQuietly(200);
+      }
+    }
+  }
+
+  private void sleepLoop(long ms) {
+    long deadline = System.currentTimeMillis() + ms;
+    while (running.get() && !closing.get()) {
+      long remaining = deadline - System.currentTimeMillis();
+      if (remaining <= 0) return;
+      try {
+        Thread.sleep(Math.min(remaining, 50));
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        return;
+      }
+    }
   }
 
   private JobData toJobData(NextJobData next) {
@@ -355,7 +452,8 @@ public final class Worker {
   }
 
   /** Processes a job in the current slot; the completion releases the slot. */
-  private void processJobSlot(Job job, String token, CompletableFuture<Void> done) {
+  private void processJobSlot(
+      Job job, String token, long lockGeneration, CompletableFuture<Void> done) {
     CompletionStage<String> stage;
     try {
       if (job.getData().deferredFailure != null && !job.getData().deferredFailure.isEmpty()) {
@@ -379,16 +477,24 @@ public final class Worker {
                 .whenComplete(
                     (value, error) -> {
                       Throwable failure = error != null ? unwrap(error) : null;
-                      CompletionStage<MoveToFinishedResult> finish =
-                          failure == null
-                              ? job.complete(value, token, !closing.get(), null, 0, null)
-                              : handleJobFailure(job, token, failure);
+                      CompletionStage<MoveToFinishedResult> finish;
+                      if (failure == null) {
+                        finish = job.complete(value, token, !closing.get(), null, 0, null);
+                      } else if (isDelayed(failure)) {
+                        // Manual processor already moved the job to delayed.
+                        finish = CompletableFuture.completedFuture(null);
+                      } else if (isRateLimit(failure)) {
+                        // Manual rate limit: put the job back in wait without consuming an attempt.
+                        finish = handleManualRateLimit(job, token);
+                      } else {
+                        finish = handleJobFailure(job, token, failure);
+                      }
                       finish.whenComplete(
                           (finishResult, finishError) -> {
                             if (finishError != null) {
                               errorHandler.accept(unwrap(finishError));
                             }
-                            untrack(job);
+                            untrack(job, token, lockGeneration);
                             if (finishError == null
                                 && finishResult != null
                                 && finishResult.next != null
@@ -406,14 +512,43 @@ public final class Worker {
                                       options.lockDuration,
                                       limiterMap());
                               activeJobs.incrementAndGet();
-                              activeTokens.put(nextJob.getId(), token);
-                              processJobSlot(nextJob, token, done);
+                              long nextGeneration =
+                                  lockManager.trackJob(
+                                      nextJob.getId(), token, System.currentTimeMillis());
+                              processJobSlot(nextJob, token, nextGeneration, done);
                             } else {
                               done.complete(null);
                             }
                           });
                     }),
         jobExecutor);
+  }
+
+  private static boolean isDelayed(Throwable error) {
+    return error instanceof DelayedException
+        || (error.getMessage() != null
+            && DelayedException.DEFAULT_MESSAGE.equals(error.getMessage()));
+  }
+
+  private static boolean isRateLimit(Throwable error) {
+    return error instanceof RateLimitException
+        || (error.getMessage() != null
+            && RateLimitException.DEFAULT_MESSAGE.equals(error.getMessage()));
+  }
+
+  private CompletionStage<MoveToFinishedResult> handleManualRateLimit(Job job, String token) {
+    CompletableFuture<MoveToFinishedResult> result = new CompletableFuture<>();
+    job.moveToWait(token)
+        .whenComplete(
+            (ttl, error) -> {
+              if (error != null) {
+                errorHandler.accept(unwrap(error));
+              } else if (ttl != null && ttl > 0) {
+                limitUntil.set(System.currentTimeMillis() + ttl);
+              }
+              result.complete(null);
+            });
+    return result;
   }
 
   private CompletionStage<MoveToFinishedResult> handleJobFailure(
@@ -504,9 +639,9 @@ public final class Worker {
     return Map.of("max", limiter.max, "duration", limiter.duration);
   }
 
-  private void untrack(Job job) {
+  private void untrack(Job job, String token, long lockGeneration) {
     if (job != null && job.getId() != null) {
-      activeTokens.remove(job.getId());
+      lockManager.untrackJob(job.getId(), token, lockGeneration);
     }
     activeJobs.decrementAndGet();
   }
@@ -532,22 +667,43 @@ public final class Worker {
     backend.moveStalledJobsToWait(opts).exceptionally(e -> 0L);
   }
 
-  private void renewLocks() {
-    if (!running.get() || closing.get() || activeTokens.isEmpty()) return;
-    List<String> ids = new ArrayList<>(activeTokens.keySet());
-    List<String> tokens = new ArrayList<>(activeTokens.values());
+  private void promoteDueDelayedJobs() {
+    if (!running.get() || closing.get()) return;
+    long now = System.currentTimeMillis();
     backend
-        .extendLocks(new ExtendLocksOptions(ids, tokens, options.lockDuration))
+        .moveJobsToWait("delayed", 1000, now)
         .whenComplete(
-            (failed, error) -> {
+            (cursor, error) -> {
               if (error != null) {
-                errorHandler.accept(unwrap(error));
-                return;
-              }
-              if (failed != null) {
-                failed.forEach(activeTokens::remove);
+                if (!closing.get()) errorHandler.accept(unwrap(error));
+              } else if (cursor != null && cursor != 0L && running.get() && !closing.get()) {
+                promoteDueDelayedJobs();
               }
             });
+  }
+
+  /**
+   * Manually rate limits the queue for {@code expireMs} milliseconds. Call this from a processor
+   * and then throw {@link RateLimitException} to move the current job back to wait without
+   * consuming an attempt.
+   *
+   * @param expireMs rate limit duration in milliseconds
+   * @return completion when the rate-limit key is set
+   */
+  public CompletionStage<Void> rateLimit(long expireMs) {
+    return backend.setRateLimit(expireMs);
+  }
+
+  /**
+   * Manually rate limits the queue and throws {@link RateLimitException} to signal the current
+   * processor should requeue the job without consuming an attempt.
+   *
+   * @param expireMs rate limit duration in milliseconds
+   * @throws RateLimitException always
+   */
+  public void rateLimitAndThrow(long expireMs) {
+    rateLimit(expireMs).toCompletableFuture().join();
+    throw new RateLimitException();
   }
 
   private void sleepQuietly(long ms) {
@@ -561,21 +717,51 @@ public final class Worker {
 
   /** Stops the worker gracefully, waiting for active jobs to finish. */
   public CompletionStage<Void> close() {
-    return close(Duration.ofSeconds(30));
+    return close(Duration.ofSeconds(30), false);
   }
 
   /** Stops the worker gracefully with timeout. */
   public CompletionStage<Void> close(Duration timeout) {
+    return close(timeout, false);
+  }
+
+  /**
+   * Stops the worker, waiting for active jobs to finish.
+   *
+   * @param force when true, cancels blocking waits immediately and leaves active jobs in the active
+   *     state for stalled recovery by another worker
+   */
+  public CompletionStage<Void> close(boolean force) {
+    return close(force ? Duration.ZERO : Duration.ofSeconds(30), force);
+  }
+
+  /**
+   * Stops the worker with timeout.
+   *
+   * @param timeout maximum time to wait for active jobs
+   * @param force when true, cancels blocking waits immediately and leaves active jobs in the active
+   *     state for stalled recovery
+   */
+  public CompletionStage<Void> close(Duration timeout, boolean force) {
     if (!running.compareAndSet(true, false)) {
       return CompletableFuture.completedFuture(null);
     }
     closing.set(true);
     cancelFuture(stalledCheckFuture);
-    cancelFuture(lockRenewalFuture);
+    cancelFuture(guardFuture);
+    lockManager.close();
+
+    if (force) {
+      if (backend instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
+        redisBackend.getConnection().closeBlocking();
+      }
+      shutdown(true);
+      return CompletableFuture.completedFuture(null);
+    }
 
     return CompletableFuture.runAsync(
         () -> {
-          long deadline = System.currentTimeMillis() + timeout.toMillis();
+          long deadline = System.currentTimeMillis() + Math.max(0, timeout.toMillis());
           while (activeJobs.get() > 0 && System.currentTimeMillis() < deadline) {
             try {
               Thread.sleep(50);
@@ -584,7 +770,11 @@ public final class Worker {
               break;
             }
           }
-          shutdown();
+          if (backend
+              instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
+            redisBackend.getConnection().closeBlocking();
+          }
+          shutdown(false);
         },
         fetchExecutor);
   }
@@ -594,11 +784,21 @@ public final class Worker {
   }
 
   private void shutdown() {
+    shutdown(false);
+  }
+
+  private void shutdown(boolean force) {
     running.set(false);
     closing.set(true);
-    scheduler.shutdownNow();
-    fetchExecutor.shutdownNow();
-    jobExecutor.shutdownNow();
+    if (force) {
+      scheduler.shutdownNow();
+      fetchExecutor.shutdownNow();
+      jobExecutor.shutdownNow();
+      return;
+    }
+    scheduler.shutdown();
+    fetchExecutor.shutdown();
+    jobExecutor.shutdown();
     try {
       if (!scheduler.awaitTermination(5, TimeUnit.SECONDS)) scheduler.shutdownNow();
       if (!fetchExecutor.awaitTermination(5, TimeUnit.SECONDS)) fetchExecutor.shutdownNow();

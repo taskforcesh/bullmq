@@ -198,6 +198,42 @@ backoff options created with `BackoffOptions.custom(type, delay)` are resolved t
 job, and returns a delay in milliseconds (`-1` fails the job immediately, non-positive retries
 immediately).
 
+#### Locks, stalled jobs and shutdown
+
+`Worker` renews active-job locks in the background using `LockManager`. The interval is controlled
+by `lockRenewalInterval` (set it to `0` to renew manually). A job whose lock cannot be renewed is
+left for stalled recovery, which moves it back to `wait` and emits a `stalled` event (subject to
+`maxStalledCount`). You can observe both outcomes:
+
+```java
+worker.onLockRenewalFailed(ids -> log.warn("Lost locks for {}", ids));
+worker.onLocksRenewed(ids -> log.debug("Renewed locks for {}", ids));
+```
+
+An idle worker waits on a Redis blocking pop instead of polling, so new jobs wake it immediately.
+Due delayed jobs are promoted every `guardInterval` milliseconds.
+
+Shutdown has three modes: `close()` / `close(Duration)` wait for in-flight jobs, while
+`close(true)` (or `close(Duration, true)`) returns immediately and leaves active jobs in place for
+stalled recovery by another worker.
+
+#### Rate limiting
+
+Configure `limiter(...)` on `WorkerOptions` to cap throughput, or rate limit from a processor:
+
+```java
+import io.github.taskforcesh.bullmq.exception.DelayedException;
+import io.github.taskforcesh.bullmq.exception.RateLimitException;
+
+// Inside a processor:
+worker.rateLimitAndThrow(5_000); // requeues without consuming an attempt
+```
+
+`RateLimitException` (and `DelayedException`, thrown after a processor explicitly moves the job to
+delayed) suppresses automatic failure handling. The worker sleeps until the limit lifts, capped by
+`maximumRateLimitDelay` (default 30 s). Queue-wide limits can also be set with
+`queue.rateLimit(ttlMs)` and removed with `queue.removeRateLimitKey()`.
+
 ### Flows (parent/child dependencies)
 
 ```java
@@ -287,10 +323,16 @@ events.on("completed", event ->
     System.out.println("Completed " + event.jobId + ": " + event.returnValue));
 events.on("failed", event ->
     System.out.println("Failed " + event.jobId + ": " + event.failedReason));
+events.on(event -> System.out.println("Any event: " + event.event)); // catch-all listener
 events.start();
 
 events.close(Duration.ofSeconds(10)).toCompletableFuture().join();
 ```
+
+`QueueEvents` uses a dedicated blocking Redis connection, so closing it never interrupts the
+queue's command connection. `blockingTimeout` (default 10 s) controls how long `XREAD BLOCK`
+waits; closing interrupts an in-flight read immediately. To resume after a restart, pass the last
+processed id via `QueueEventsOptions.builder().lastEventId(events.getLastEventId())`.
 
 ## Spring Boot starter
 

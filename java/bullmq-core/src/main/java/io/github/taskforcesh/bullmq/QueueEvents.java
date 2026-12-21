@@ -37,6 +37,7 @@ public final class QueueEvents {
   private final Map<String, List<Consumer<EventEntry>>> listeners = new ConcurrentHashMap<>();
   private final ScheduledExecutorService scheduler;
   private final ExecutorService eventExecutor;
+  private volatile io.github.taskforcesh.bullmq.backend.redis.RedisConnection eventConnection;
 
   private ScheduledFuture<?> consumeFuture;
 
@@ -103,8 +104,15 @@ public final class QueueEvents {
     }
     closing.set(false);
 
-    // Connect blocking connection if not already connected
-    queue.connectBlocking();
+    // Use a dedicated blocking connection so closing this consumer never
+    // interrupts the queue's command connection or a worker's marker wait.
+    if (backend instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
+      if (eventConnection == null || eventConnection.isClosed()) {
+        eventConnection = redisBackend.getConnection().newDedicatedConnection("-events");
+      }
+    } else {
+      queue.connectBlocking();
+    }
 
     // Start event consumption loop
     consumeFuture =
@@ -118,18 +126,22 @@ public final class QueueEvents {
       String eventsKey = queue.getKeys().getEventsKey();
       String lastId = lastEventId.get();
 
-      // Use XREAD BLOCK to consume events
-      // Use RedisBackend's connection directly for stream reading
-      var redisBackend = (io.github.taskforcesh.bullmq.backend.redis.RedisBackend) backend;
-      var connection = redisBackend.getConnection();
+      // Use XREAD BLOCK with the configured blocking timeout
+      io.github.taskforcesh.bullmq.backend.redis.RedisConnection connection = this.eventConnection;
+      if (connection == null
+          && backend
+              instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
+        connection = redisBackend.getConnection();
+      }
       if (connection == null) return;
 
       var sync = connection.blockingStreams();
       var streamOffset = io.lettuce.core.XReadArgs.StreamOffset.from(eventsKey.getBytes(), lastId);
-      var xreadArgs = io.lettuce.core.XReadArgs.Builder.block(5000);
+      long blockMs = Math.max(1, options.blockingTimeout);
+      var xreadArgs = io.lettuce.core.XReadArgs.Builder.block(blockMs);
       xreadArgs.count(100);
 
-      // Block for up to 5 seconds waiting for events
+      // Block for up to blockingTimeout ms waiting for events
       // Results is List<StreamMessage<byte[], byte[]>>
       var results = sync.xread(xreadArgs, streamOffset);
 
@@ -260,17 +272,33 @@ public final class QueueEvents {
       consumeFuture.cancel(false);
     }
 
+    // Tear down the dedicated blocking connection to abort any in-flight XREAD BLOCK immediately.
+    var connection = eventConnection;
+    eventConnection = null;
+    if (connection != null) {
+      try {
+        connection.close();
+      } catch (Exception ignored) {
+        // Best effort: closing an already broken connection is harmless.
+      }
+    } else if (backend instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend) {
+      // Fallback connections are owned by the queue; interrupt the read without closing the queue.
+      if (backend instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
+        redisBackend.getConnection().closeBlocking();
+      }
+    }
+
     // Shutdown executors
     return CompletableFuture.runAsync(
         () -> {
           try {
             scheduler.shutdown();
-            if (!scheduler.awaitTermination(timeout.getSeconds(), TimeUnit.SECONDS)) {
+            if (!scheduler.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
               scheduler.shutdownNow();
             }
 
             eventExecutor.shutdown();
-            if (!eventExecutor.awaitTermination(timeout.getSeconds(), TimeUnit.SECONDS)) {
+            if (!eventExecutor.awaitTermination(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
               eventExecutor.shutdownNow();
             }
           } catch (InterruptedException e) {
