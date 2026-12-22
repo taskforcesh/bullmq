@@ -166,19 +166,6 @@ describe('PostgreSQL scheduler functions lock', () => {
              WHERE queue = $1 AND scheduler_id = $2) AS jobs`,
         [queue, removeScheduler],
       );
-      console.log(
-        JSON.stringify(
-          (
-            await pool.query(
-              `SELECT id,state,scheduler_id FROM "${schema}".job WHERE queue=$1`,
-              [queue],
-            )
-          ).rows,
-        ),
-        JSON.stringify(
-          (await pool.query(`SELECT * FROM "${schema}".scheduler`)).rows,
-        ),
-      );
       expect(left.rows[0]).toEqual({ schedulers: 0, jobs: 0 });
     } finally {
       await upserter.query('ROLLBACK').catch(() => undefined);
@@ -186,6 +173,103 @@ describe('PostgreSQL scheduler functions lock', () => {
       await removal?.catch(() => undefined);
       remover.release();
     }
+  });
+
+  /**
+   * Runs `holderSql` in an open transaction (holding the scheduler lock with
+   * its changes uncommitted), starts `callerSql` on another session, waits
+   * until Postgres reports it blocked, then commits the holder.
+   */
+  const raceAfterCommit = async (
+    holderSql: [string, unknown[]],
+    callerSql: [string, unknown[]],
+  ) => {
+    const holder = await pool.connect();
+    const caller = await pool.connect();
+    let call: Promise<{ rows: any[] }> | undefined;
+    try {
+      await holder.query('BEGIN');
+      const holderResult = await holder.query(holderSql[0], holderSql[1]);
+      const holderPid = await backendPid(holder);
+      const callerPid = await backendPid(caller);
+      let settled = false;
+      call = caller.query(callerSql[0], callerSql[1]).finally(() => {
+        settled = true;
+      });
+      call.catch(() => undefined);
+      await waitUntilBlocked(callerPid, holderPid, () => settled);
+      await holder.query('COMMIT');
+      return { holder: holderResult.rows, caller: (await call).rows };
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      holder.release();
+      await call?.catch(() => undefined);
+      caller.release();
+    }
+  };
+
+  const addSql = (every: number, startDate: number): [string, string] => [
+    `SELECT * FROM "${schema}".add_job_scheduler(
+       $1, $2, NULL, '{}'::jsonb, '{}'::jsonb, $3::jsonb, '{}'::jsonb, 0, NULL)`,
+    JSON.stringify({ name: 'tick', every, startDate }),
+  ];
+
+  const schedulerState = async (id: string) => {
+    const { rows } = await pool.query(
+      `SELECT
+         (SELECT every_ms::int FROM "${schema}".scheduler
+           WHERE queue = $1 AND scheduler_id = $2) AS every,
+         (SELECT next_run_ms::int FROM "${schema}".scheduler
+           WHERE queue = $1 AND scheduler_id = $2) AS next,
+         (SELECT iteration_count::int FROM "${schema}".scheduler
+           WHERE queue = $1 AND scheduler_id = $2) AS iterations,
+         (SELECT coalesce(array_agg(id ORDER BY id), '{}') FROM "${schema}".job
+           WHERE queue = $1 AND scheduler_id = $2) AS jobs,
+         (SELECT count(*)::int FROM "${schema}".event
+           WHERE queue = $1 AND event = 'duplicated') AS duplicated`,
+      [queue, id],
+    );
+    return rows[0];
+  };
+
+  it('a concurrent upsert applies on top of the committed scheduler', async () => {
+    const id = 'upsert-race';
+    const first = addSql(60000, 60000);
+    const second = addSql(120000, 120000);
+    await raceAfterCommit(
+      [first[0], [queue, id, first[1]]],
+      [second[0], [queue, id, second[1]]],
+    );
+
+    // The waiting upsert saw the committed scheduler and replaced its job.
+    const state = await schedulerState(id);
+    expect(state.every).toBe(120000);
+    expect(state.next).toBe(120000);
+    expect(state.jobs).toEqual([`repeat:${id}:120000`]);
+  });
+
+  it('a stale advance waits, then sees the scheduler already advanced', async () => {
+    const id = 'advance-race';
+    const first = addSql(60000, 60000);
+    await pool.query(first[0], [queue, id, first[1]]);
+
+    const advance: [string, unknown[]] = [
+      `SELECT "${schema}".update_job_scheduler_next_millis(
+         $1, $2, NULL, '{}'::jsonb, '{}'::jsonb, 60000, $3) AS job_id`,
+      [queue, id, `repeat:${id}:60000`],
+    ];
+    const { holder, caller } = await raceAfterCommit(advance, advance);
+
+    // Only the first advance produced the next iteration. The second ran after
+    // it committed, saw a different current job and returned NULL without
+    // reaching the duplicate-job path.
+    expect(holder[0].job_id).toBe(`repeat:${id}:120000`);
+    expect(caller[0].job_id).toBeNull();
+    const state = await schedulerState(id);
+    expect(state.iterations).toBe(2);
+    expect(state.next).toBe(120000);
+    expect(state.jobs).toEqual([`repeat:${id}:120000`, `repeat:${id}:60000`]);
+    expect(state.duplicated).toBe(0);
   });
 
   it('does not wait for the lock of another scheduler', async () => {
