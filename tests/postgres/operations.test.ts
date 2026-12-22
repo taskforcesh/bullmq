@@ -973,6 +973,168 @@ describe('PostgreSQL backend operations', () => {
     },
   );
 
+  it('promotes due delayed jobs without waiting on a concurrent finish-and-fetch', async () => {
+    const backend = newBackend();
+    const promoter = await pool.connect();
+    const finisher = await pool.connect();
+    const holders = [await pool.connect(), await pool.connect()];
+    const dedupHolder = await pool.connect();
+    const sessions = [promoter, finisher, ...holders, dedupHolder];
+    type Outcome = { ids: string[]; error?: never } | { error: Error };
+    const settle = (query: Promise<{ rows: { id: string }[] }>) =>
+      query.then(
+        (result): Outcome => ({ ids: result.rows.map(row => row.id) }),
+        (error: Error): Outcome => ({ error }),
+      );
+    let promotion: Promise<Outcome> | undefined;
+    let finishing: Promise<Outcome> | undefined;
+    try {
+      await backend.waitUntilReady();
+      const queue = `promotion-lock-${randomUUID()}`;
+      const now = Date.now();
+      const token = randomUUID();
+      const ids = ['first', 'second'];
+      for (const client of sessions) {
+        await client.query(`SET search_path TO "${schema}"`);
+        await client.query("SET statement_timeout TO '5s'");
+      }
+      const backendPid = async (client: typeof promoter) =>
+        (await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid'))
+          .rows[0].pid;
+      const blockersOf = async (pid: number) =>
+        (
+          await pool.query<{ blockers: number[] }>(
+            'SELECT pg_blocking_pids($1) AS blockers',
+            [pid],
+          )
+        ).rows[0].blockers;
+      const promoterPid = await backendPid(promoter);
+      const finisherPid = await backendPid(finisher);
+      const holderPids = [
+        await backendPid(holders[0]),
+        await backendPid(holders[1]),
+      ];
+      const dedupHolderPid = await backendPid(dedupHolder);
+
+      // Two delayed jobs that are both due at `now`, each locked by a
+      // transaction of its own (anything that touches a delayed job does this).
+      for (const [index, id] of ids.entries()) {
+        await promoter.query(
+          `SELECT add_job($1, $2, $2, '{}'::jsonb, $3::jsonb, 0, 1, $4, 1,
+             NULL, NULL, NULL, $2, NULL, false)`,
+          [
+            queue,
+            id,
+            JSON.stringify({ delay: 1, deduplication: { id } }),
+            now - 1,
+          ],
+        );
+        await holders[index].query('BEGIN');
+        await holders[index].query(
+          'SELECT id FROM job WHERE queue = $1 AND id = $2 FOR UPDATE',
+          [queue, id],
+        );
+      }
+
+      // A worker looks for a job. Its promotion sees both jobs as delayed.
+      let promoted = false;
+      promotion = settle(
+        promoter.query<{ id: string }>(
+          'SELECT id FROM move_to_active($1, $2, 30000, $3, NULL, NULL, NULL)',
+          [queue, randomUUID(), now],
+        ),
+      ).finally(() => {
+        promoted = true;
+      });
+
+      // The promotion must skip the locked jobs. If it waits instead, it
+      // waits on the first job in its scan order: `kept`. The other job,
+      // `finished`, is the one a second worker processes meanwhile.
+      let blockers: number[] = [];
+      await vi.waitFor(async () => {
+        blockers = await blockersOf(promoterPid);
+        expect(promoted || blockers.length > 0).toBe(true);
+      });
+      const keptIndex = blockers.includes(holderPids[1]) ? 1 : 0;
+      const kept = ids[keptIndex];
+      const finished = ids[1 - keptIndex];
+
+      // `finished` is promoted and claimed by a second worker. Its clock is
+      // one tick behind, so its own promotion leaves `kept` alone.
+      await holders[1 - keptIndex].query('COMMIT');
+      await finisher.query('SELECT promote($1, $2)', [queue, finished]);
+      const { rows: claimed } = await finisher.query<{ id: string }>(
+        'SELECT id FROM move_to_active($1, $2, 30000, $3, NULL, NULL, NULL)',
+        [queue, token, now - 1],
+      );
+      expect(claimed.map(job => job.id)).toEqual([finished]);
+
+      // The second worker finishes `finished` and fetches the next job. Hold
+      // it between locking the job's row and its own promotion.
+      await dedupHolder.query('BEGIN');
+      await dedupHolder.query(
+        `SELECT pg_advisory_xact_lock(
+           hashtext('bullmq:dedup:' || $1 || ':' || $2))`,
+        [queue, finished],
+      );
+      finishing = settle(
+        finisher.query<{ id: string }>(
+          `SELECT id FROM move_to_completed_fetch(
+             $1, $2, $3, '{}'::jsonb, $4, false, NULL, NULL,
+             30000, $4, NULL, NULL, NULL)`,
+          [queue, finished, token, now],
+        ),
+      );
+      await vi.waitFor(async () => {
+        expect(await blockersOf(finisherPid)).toContain(dedupHolderPid);
+      });
+
+      // Let a waiting promotion take `kept` and reach `finished`, whose row
+      // the finisher holds, then let the finisher reach its own promotion,
+      // which wants `kept`. Waiting on both sides is a deadlock (40P01).
+      await holders[keptIndex].query('COMMIT');
+      await vi.waitFor(async () => {
+        const waiting = await blockersOf(promoterPid);
+        expect(promoted || waiting.includes(finisherPid)).toBe(true);
+      });
+      await dedupHolder.query('COMMIT');
+
+      const promotionOutcome = await promotion;
+      const finishingOutcome = await finishing;
+      if (promotionOutcome.error) {
+        throw promotionOutcome.error;
+      }
+      if (finishingOutcome.error) {
+        throw finishingOutcome.error;
+      }
+
+      // The first promotion skipped both locked jobs and claimed nothing; the
+      // finish-and-fetch promoted `kept` once its lock was gone, and claimed it.
+      expect(promotionOutcome.ids).toEqual([]);
+      expect(finishingOutcome.ids).toEqual([kept]);
+      const { rows: jobs } = await promoter.query<{
+        id: string;
+        state: string;
+      }>('SELECT id, state FROM job WHERE queue = $1 ORDER BY id', [queue]);
+      expect(jobs).toEqual(
+        [
+          { id: kept, state: 'active' },
+          { id: finished, state: 'completed' },
+        ].sort((a, b) => a.id.localeCompare(b.id)),
+      );
+    } finally {
+      for (const client of [...holders, dedupHolder]) {
+        await client.query('ROLLBACK');
+      }
+      await promotion;
+      await finishing;
+      for (const client of sessions) {
+        client.release();
+      }
+      await backend.close();
+    }
+  });
+
   it('adds a job (FIFO waiting) and reads it back', async () => {
     const backend = newBackend();
     try {
