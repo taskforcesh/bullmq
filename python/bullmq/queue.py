@@ -426,6 +426,22 @@ class Queue(EventEmitter):
     def getWaitingCount(self):
         return self.getJobCountByTypes('waiting')
 
+    def getActiveCount(self):
+        return self.getJobCountByTypes('active')
+
+    def getPrioritizedCount(self):
+        return self.getJobCountByTypes('prioritized')
+
+    def getWaitingChildrenCount(self):
+        return self.getJobCountByTypes('waiting-children')
+
+    def count(self):
+        """
+        Returns the number of jobs waiting to be processed. This includes jobs
+        that are "waiting", "delayed", "prioritized" or "waiting-children".
+        """
+        return self.getJobCountByTypes('waiting', 'delayed', 'prioritized', 'waiting-children')
+
     def getActive(self, start=0, end=-1):
         return self.getJobs(['active'], start, end, True)
 
