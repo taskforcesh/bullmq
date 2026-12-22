@@ -12,10 +12,12 @@ import {
   ParentOptions,
   Tracer,
   ContextManager,
+  Meter,
 } from '../interfaces';
 import { ConnectionOptions } from '../interfaces/redis-options';
 import { getParentKey, randomUUID, trace } from '../utils';
 import { getDefaultBackendFactory } from '../utils/create-backend';
+import { recordJobAddedMetric } from '../utils/record-job-added-metric';
 import type { DefaultQueueOptions } from '../types/default-queue-options';
 import { Job } from './job';
 import { RedisQueueBackend } from './redis-queue-backend';
@@ -116,6 +118,7 @@ export class FlowProducer<
   protected telemetry: {
     tracer: Tracer | undefined;
     contextManager: ContextManager | undefined;
+    meter?: Meter;
   };
 
   constructor(
@@ -274,6 +277,7 @@ export class FlowProducer<
         });
 
         const results = await this.backend.addFlow(entries);
+        this.recordJobsAddedMetric(entries, results);
 
         // There is one result per node, root first. A child whose command
         // failed was not stored, so don't resolve as if the whole tree was.
@@ -300,6 +304,39 @@ export class FlowProducer<
         return jobsTree;
       },
     );
+  }
+
+  /**
+   * Records the `bullmq.jobs.added` metric for every job (parents and
+   * children) that the backend reports as stored. Failed entries, which come
+   * back as an error or a negative error code, are not counted.
+   */
+  private recordJobsAddedMetric(
+    entries: FlowJobEntry[],
+    results: [Error | null, string | number][] | undefined,
+  ): void {
+    results?.forEach(([err, id], index) => {
+      if (err || typeof id !== 'string') {
+        return;
+      }
+
+      const { jobData, queueName } = entries[index];
+      recordJobAddedMetric(
+        this.telemetry?.meter,
+        this.opts.jobsAddedMetricAttributes,
+        queueName,
+        {
+          name: jobData.name,
+          // Flow entries hold the serialized payload, so it is only parsed
+          // when a user provided function actually reads it.
+          get data() {
+            return JSON.parse(jobData.data);
+          },
+          opts: jobData.opts,
+        },
+        error => this.emit('error', error),
+      );
+    });
   }
 
   /**
@@ -369,6 +406,7 @@ export class FlowProducer<
         const jobsTrees = await this.addNodes(entries, flows);
 
         const results = await this.backend.addFlow(entries);
+        this.recordJobsAddedMetric(entries, results);
         for (let index = 0; index < jobsTrees.length; ++index) {
           const result = results?.[index];
           if (!result) {
@@ -451,13 +489,7 @@ export class FlowProducer<
           );
         }
 
-        const job = new this.Job(
-          queue,
-          node.name,
-          node.data,
-          jobOpts,
-          jobId,
-        );
+        const job = new this.Job(queue, node.name, node.data, jobOpts, jobId);
 
         const parentKey = getParentKey(parent?.parentOpts);
 

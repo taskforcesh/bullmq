@@ -165,9 +165,14 @@ export class LockManager {
 
   /**
    * Removes a job from lock renewal tracking.
+   * If a token is given, the entry is removed only when it still holds that
+   * token, so a finished run cannot untrack a newer run of the same job.
    */
-  untrackJob(jobId: string): void {
-    this.trackedJobs.delete(jobId);
+  untrackJob(jobId: string, token?: string): void {
+    const tracked = this.trackedJobs.get(jobId);
+    if (tracked && (token === undefined || tracked.token === token)) {
+      this.trackedJobs.delete(jobId);
+    }
   }
 
   /**

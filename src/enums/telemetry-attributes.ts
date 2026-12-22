@@ -43,6 +43,7 @@ export enum TelemetryAttributes {
  */
 export enum MetricNames {
   QueueJobsCount = 'bullmq.queue.jobs',
+  JobsAdded = 'bullmq.jobs.added',
   JobsCompleted = 'bullmq.jobs.completed',
   JobsFailed = 'bullmq.jobs.failed',
   JobsDelayed = 'bullmq.jobs.delayed',

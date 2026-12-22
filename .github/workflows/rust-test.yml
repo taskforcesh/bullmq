@@ -54,7 +54,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: lts/*
           cache: 'yarn'
@@ -97,7 +97,7 @@ jobs:
         run: |
           docker run -d --name redis-cluster --network host redis:8-alpine sh -c '
             for port in 7000 7001 7002; do
-              redis-server --port $port --cluster-enabled yes --cluster-config-file nodes-$port.conf --daemonize yes
+              redis-server --bind 127.0.0.1 --port $port --cluster-enabled yes --cluster-bus-port-protected-mode no --cluster-config-file nodes-$port.conf --daemonize yes
             done
             sleep 1
             redis-cli --cluster create 127.0.0.1:7000 127.0.0.1:7001 127.0.0.1:7002 --cluster-replicas 0 --cluster-yes
