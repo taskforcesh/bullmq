@@ -1632,7 +1632,7 @@ export class Worker<
       maxRetries?: number;
       onlyEmitError?: boolean;
     },
-  ): Promise<T> {
+  ): Promise<T | undefined> {
     let retry = 0;
     const maxRetries = opts.maxRetries ?? Infinity;
 
