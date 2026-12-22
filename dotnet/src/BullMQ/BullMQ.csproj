@@ -41,7 +41,7 @@
 
   <ItemGroup>
     <PackageReference Include="StackExchange.Redis" Version="3.5.0" />
-    <PackageReference Include="Npgsql" Version="11.0.0" />
+    <PackageReference Include="Npgsql" Version="10.0.4" />
     <PackageReference Include="Cronos" Version="0.13.0" />
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.101" PrivateAssets="All" />
   </ItemGroup>
