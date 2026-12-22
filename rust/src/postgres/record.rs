@@ -266,10 +266,9 @@ pub(crate) fn prepare_add(
         opts: encode_opts(opts)?,
         priority: i64::from(opts.priority.unwrap_or(0).min(i32::MAX as u32)),
         delay: to_i64(opts.delay.unwrap_or(0)),
-        timestamp: match opts.timestamp {
-            Some(ts) if ts > 0 => to_i64(ts),
-            _ => now_ms(),
-        },
+        // Keep every explicit timestamp (as `Job::new` does); only default
+        // an absent one to now.
+        timestamp: opts.timestamp.map_or_else(now_ms, to_i64),
         attempts,
         parent_queue: None,
         parent_id: None,
@@ -481,6 +480,26 @@ mod tests {
         assert_eq!(e.parent_key.as_deref(), Some("q:p"));
         assert_eq!(e.data, "{\"a\":1}");
         assert!(e.timestamp > 0);
+    }
+
+    #[test]
+    fn prepare_add_keeps_explicit_timestamps() {
+        let build = |timestamp| {
+            let job = NewJob {
+                name: "n".into(),
+                data: serde_json::json!({}),
+                opts: JobOptions {
+                    timestamp,
+                    ..Default::default()
+                },
+            };
+            prepare_add("q", &job, |_| unreachable!())
+                .unwrap()
+                .timestamp
+        };
+        assert_eq!(build(Some(0)), 0);
+        assert_eq!(build(Some(1_700_000_000_000)), 1_700_000_000_000);
+        assert!(build(None) > 0);
     }
 
     #[test]
