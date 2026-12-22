@@ -5,7 +5,10 @@
 
 use crate::error::Error;
 use crate::options::JobOptions;
-use chrono::{TimeZone, Utc};
+use croner::errors::CronError;
+use croner::time::{CivilDateTime, CronDateTime, Resolution, Weekday};
+use sad_chrono::{DateTime, Datelike, LocalResult, NaiveDate, TimeDelta, TimeZone, Timelike};
+use sad_chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -94,6 +97,54 @@ pub struct JobSchedulerJson {
     pub opts: Option<serde_json::Value>,
 }
 
+/// Croner's built-in adapter targets upstream chrono. Keep timezone resolution
+/// here so Croner can apply its own policy for skipped and repeated local times.
+#[derive(Clone)]
+struct SchedulerTime(DateTime<Tz>);
+
+impl CronDateTime for SchedulerTime {
+    fn to_civil(&self) -> CivilDateTime {
+        let dt = self.0.naive_local();
+        CivilDateTime::from_ymd_hms_opt(
+            dt.year(),
+            dt.month(),
+            dt.day(),
+            dt.hour(),
+            dt.minute(),
+            dt.second(),
+        )
+        .expect("valid local calendar fields")
+    }
+
+    fn civil_weekday(&self) -> Weekday {
+        Weekday::from_days_from_sunday(self.0.weekday().num_days_from_sunday())
+    }
+
+    fn resolve_civil(&self, civil: CivilDateTime) -> Result<Resolution<Self>, CronError> {
+        let local = NaiveDate::from_ymd_opt(civil.year(), civil.month(), civil.day())
+            .ok_or(CronError::InvalidDate)?
+            .and_hms_opt(civil.hour(), civil.minute(), civil.second())
+            .ok_or(CronError::InvalidTime)?;
+        Ok(match self.0.timezone().from_local_datetime(&local) {
+            LocalResult::None => Resolution::Gap,
+            LocalResult::Single(dt) => Resolution::Single(Self(dt)),
+            LocalResult::Ambiguous(first, second) => {
+                Resolution::Ambiguous(Self(first), Self(second))
+            }
+        })
+    }
+
+    fn checked_add_seconds(&self, seconds: i64) -> Option<Self> {
+        self.0
+            .checked_add_signed(TimeDelta::try_seconds(seconds)?)
+            .map(Self)
+    }
+
+    fn cmp_instant(&self, other: &Self) -> std::cmp::Ordering {
+        self.0.cmp(&other.0)
+    }
+}
+
 /// Compute the next execution time for a cron pattern.
 ///
 /// Returns the next millisecond timestamp after `now_ms`.
@@ -117,30 +168,27 @@ pub fn next_cron_millis(
         _ => now_ms,
     };
 
-    let next = if let Some(tz_str) = tz {
-        let tz: chrono_tz::Tz = tz_str
+    let zone: Tz = match tz {
+        Some(name) => name
             .parse()
-            .map_err(|_| Error::InvalidConfig(format!("invalid timezone: {}", tz_str)))?;
-        let dt = tz
-            .timestamp_millis_opt(reference_ms as i64)
-            .single()
-            .ok_or_else(|| {
-                Error::InvalidConfig("ambiguous or invalid timestamp for timezone".to_string())
-            })?;
-        cron.find_next_occurrence(&dt, false)
-            .map_err(|e| Error::InvalidConfig(format!("cron iteration error: {}", e)))?
-            .timestamp_millis() as u64
-    } else {
-        let dt = Utc
-            .timestamp_millis_opt(reference_ms as i64)
-            .single()
-            .ok_or_else(|| Error::InvalidConfig("invalid timestamp".to_string()))?;
-        cron.find_next_occurrence(&dt, false)
-            .map_err(|e| Error::InvalidConfig(format!("cron iteration error: {}", e)))?
-            .timestamp_millis() as u64
+            .map_err(|_| Error::InvalidConfig(format!("invalid timezone: {}", name)))?,
+        None => Tz::UTC,
     };
+    let dt = zone
+        .timestamp_millis_opt(reference_ms as i64)
+        .single()
+        .ok_or_else(|| {
+            Error::InvalidConfig(if tz.is_some() {
+                "ambiguous or invalid timestamp for timezone".to_string()
+            } else {
+                "invalid timestamp".to_string()
+            })
+        })?;
+    let SchedulerTime(next) = cron
+        .find_next_occurrence(&SchedulerTime(dt), false)
+        .map_err(|e| Error::InvalidConfig(format!("cron iteration error: {}", e)))?;
 
-    Ok(Some(next))
+    Ok(Some(next.timestamp_millis() as u64))
 }
 
 /// Internal: Pack scheduler options into msgpack for the Lua script.
