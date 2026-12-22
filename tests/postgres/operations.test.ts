@@ -1104,6 +1104,47 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  it('does not skip an event whose transaction commits after a newer one', async () => {
+    const queueName = `ops-${randomUUID()}`;
+    const backend = createPostgresBackend(queueName, {
+      connection: { connectionString: url, schema, migrate: true },
+    });
+    const slow = await pool.connect();
+    try {
+      await backend.waitUntilReady();
+      let cursor = await backend.publishEvent({ event: 'start' }, 0);
+      const seen: string[] = [];
+      const drain = async () => {
+        for (;;) {
+          const res = (await backend.readEvents(cursor, 1)) as any;
+          if (!res) {
+            return;
+          }
+          for (const [id, fields] of res[0][1]) {
+            seen.push(fields[1]);
+            cursor = id;
+          }
+        }
+      };
+
+      await slow.query('BEGIN');
+      await slow.query(
+        `SELECT "${schema}".publish_event($1, 'slow', '{}'::jsonb)`,
+        [queueName],
+      );
+      await backend.publishEvent({ event: 'fast' }, 0);
+
+      await drain();
+      await slow.query('COMMIT');
+      await drain();
+
+      expect(seen).toEqual(['slow', 'fast']);
+    } finally {
+      slow.release();
+      await backend.close();
+    }
+  });
+
   describe('moveJobFromActiveToWait lock check', () => {
     it('moves an active job back to wait with the right token', async () => {
       const backend = newBackend();
