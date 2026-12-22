@@ -95,6 +95,9 @@ pub struct RedisBackend {
     /// Set by [`Backend::close`]: the blocking connection is released and not
     /// opened again.
     closed: AtomicBool,
+    /// Flips to `true` in [`Backend::close`] so blocking reads already in
+    /// flight stop waiting and report [`Error::ConnectionClosed`].
+    close_signal: tokio::sync::watch::Sender<bool>,
     owns_connection: bool,
 }
 
@@ -152,6 +155,7 @@ impl RedisBackend {
             conn,
             blocking: Mutex::new(None),
             closed: AtomicBool::new(false),
+            close_signal: tokio::sync::watch::channel(false).0,
             owns_connection,
         };
         if opts.with_blocking_connection {
@@ -168,6 +172,7 @@ impl RedisBackend {
             conn,
             blocking: Mutex::new(None),
             closed: AtomicBool::new(false),
+            close_signal: tokio::sync::watch::channel(false).0,
             owns_connection: false,
         }
     }
@@ -210,6 +215,20 @@ impl RedisBackend {
         let conn = BlockingRedisConnection::new_managed(&self.conn).await?;
         *slot = Some(conn.clone());
         Ok(conn)
+    }
+
+    /// Run a blocking read, giving up with [`Error::ConnectionClosed`] as soon
+    /// as the backend is closed. The read holds its own clone of the blocking
+    /// connection, so dropping the slot in `close` would not interrupt it.
+    async fn until_closed<T>(
+        &self,
+        read: impl std::future::Future<Output = Result<T, Error>>,
+    ) -> Result<T, Error> {
+        let mut closed = self.close_signal.subscribe();
+        tokio::select! {
+            result = read => result,
+            _ = closed.wait_for(|closed| *closed) => Err(Error::ConnectionClosed),
+        }
     }
 
     fn script(&self, name: &str) -> Result<&LuaScript, Error> {
@@ -353,6 +372,7 @@ impl Backend for RedisBackend {
         // the regular connection was supplied by the caller. Dropping it here
         // releases its socket instead of waiting for the backend to be dropped.
         self.closed.store(true, Ordering::Release);
+        self.close_signal.send_replace(true);
         self.blocking.lock().await.take();
         if self.owns_connection {
             self.conn.close().await;
@@ -686,6 +706,7 @@ impl Backend for RedisBackend {
             conn: self.conn.clone(),
             blocking: Mutex::new(None),
             closed: AtomicBool::new(false),
+            close_signal: tokio::sync::watch::channel(false).0,
             owns_connection: false,
         }))
     }

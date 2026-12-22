@@ -35,10 +35,9 @@ impl RedisBackend {
         last_id: &str,
         block: u64,
     ) -> Result<Vec<StreamEvent>, Error> {
+        let blocking = self.blocking().await?;
         let entries = self
-            .blocking()
-            .await?
-            .managed_xread(&self.keys.events(), last_id, block)
+            .until_closed(blocking.managed_xread(&self.keys.events(), last_id, block))
             .await?;
         Ok(entries
             .into_iter()

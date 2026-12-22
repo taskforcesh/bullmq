@@ -258,6 +258,27 @@ async fn events_are_published_and_read() {
 }
 
 #[tokio::test]
+async fn closing_the_backend_interrupts_a_blocking_event_read() {
+    let name = test_queue_name();
+    let backend = backend_for(&name).await;
+    let last = backend.last_event_id().await.unwrap();
+
+    // `BLOCK 0` waits forever unless the backend is closed.
+    let reader = {
+        let backend = backend.clone();
+        tokio::spawn(async move { backend.read_events(&last, 0).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    backend.close().await.unwrap();
+
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), reader)
+        .await
+        .expect("the read must stop once the backend is closed")
+        .unwrap();
+    assert!(matches!(result, Err(Error::ConnectionClosed)));
+}
+
+#[tokio::test]
 async fn flows_are_inserted_with_their_dependencies() {
     let name = test_queue_name();
     let backend = backend_for(&name).await;

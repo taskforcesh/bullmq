@@ -468,8 +468,8 @@ impl RedisBackend {
         // timeout, which Redis interprets as "block forever".
         let timeout_secs = (timeout.max(1) as f64) / 1000.0;
         let blocking = self.blocking().await?;
-        let popped = blocking
-            .managed_bzpopmin(&self.keys.marker(), timeout_secs)
+        let popped = self
+            .until_closed(blocking.managed_bzpopmin(&self.keys.marker(), timeout_secs))
             .await?;
         Ok(match popped {
             // The score of the marker is the time the next delayed job is due, or
