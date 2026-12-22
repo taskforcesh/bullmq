@@ -1,3 +1,31 @@
+# [3.8.0](https://github.com/taskforcesh/bullmq/compare/vpy3.7.2...vpy3.8.0) (2026-12-22)
+
+
+### Features
+
+* **queue:** add count and missing state count getters [python] ([#5357](https://github.com/taskforcesh/bullmq/issues/5357)) fixes [#5356](https://github.com/taskforcesh/bullmq/issues/5356) ([7e537c5](https://github.com/taskforcesh/bullmq/commit/7e537c52116ca4af7e3d95dce8ef627401e04bd2))
+
+## [3.7.2](https://github.com/taskforcesh/bullmq/compare/vpy3.7.1...vpy3.7.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
+## [3.7.1](https://github.com/taskforcesh/bullmq/compare/vpy3.7.0...vpy3.7.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
+# [3.7.0](https://github.com/taskforcesh/bullmq/compare/vpy3.6.4...vpy3.7.0) (2026-11-26)
+
+
+### Features
+
+* **python:** add FlowProducer.getFlow, getIgnoredChildrenFailures and RateLimitError [python] ([#5209](https://github.com/taskforcesh/bullmq/issues/5209)) ([12327b2](https://github.com/taskforcesh/bullmq/commit/12327b22d1f8746e521a354c79d2ec9208495772))
+
 ## [3.6.4](https://github.com/taskforcesh/bullmq/compare/vpy3.6.3...vpy3.6.4) (2026-11-24)
 
 

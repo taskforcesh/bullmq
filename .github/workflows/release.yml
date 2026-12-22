@@ -29,9 +29,9 @@ jobs:
         with:
           fetch-depth: 0
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.22.2'
+          node-version: '26.15.1'
           cache: 'yarn'
       - name: Install dependencies Node
         run: yarn install --frozen-lockfile --non-interactive
@@ -108,7 +108,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.15.2'
+          python-version: '3.15.3'
           cache: 'pip'
       - name: Copy runtime artifacts for Python
         if: ${{ contains(env.commitmsg, '[python]') || contains(env.commitmsg, '(python)') }}
@@ -210,7 +210,7 @@ jobs:
         uses: erlef/setup-beam@v1.24.1
         with:
           elixir-version: 'v1.20.5'
-          otp-version: '29.1.2'
+          otp-version: '29.2'
       - name: Copy runtime artifacts for Elixir
         if: ${{ contains(env.commitmsg, '[elixir]') || contains(env.commitmsg, '(elixir)') }}
         run: |
@@ -295,7 +295,7 @@ jobs:
 
       # PHP Release
       - name: Setup PHP
-        uses: shivammathur/setup-php@2.40.0
+        uses: shivammathur/setup-php@2.41.0
         with:
           php-version: '8.1'
           extensions: redis, msgpack
@@ -485,7 +485,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v6.1.0
         with:
-          dotnet-version: '10.0.403'
+          dotnet-version: '11.0.101'
       - name: Copy runtime artifacts for .NET
         if: ${{ contains(env.commitmsg, '[dotnet]') || contains(env.commitmsg, '(dotnet)') }}
         run: |
@@ -573,9 +573,9 @@ jobs:
 
       # Go Release
       - name: Setup Go
-        uses: actions/setup-go@44694675825211faa026b3c33043df3e48a5fa00 # v6.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: '1.26'
+          go-version: '1.27.5'
           cache-dependency-path: golang/go.sum
       - name: Copy Lua scripts for Go
         if: ${{ contains(env.commitmsg, '[golang]') || contains(env.commitmsg, '(golang)') }}
