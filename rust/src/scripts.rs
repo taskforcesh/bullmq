@@ -330,6 +330,10 @@ mod tests {
         assert_eq!(sha.len(), 40);
     }
 
+    /// `SCRIPT FLUSH` is server-wide, so tests that flush and then assert on the
+    /// script cache must not run at the same time.
+    static SCRIPT_CACHE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     async fn test_conn() -> redis::aio::MultiplexedConnection {
         let url =
             std::env::var("REDIS_URL").unwrap_or_else(|_| "redis://127.0.0.1:6379".to_string());
@@ -354,6 +358,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_execute_falls_back_to_eval_and_caches_script() {
+        let _guard = SCRIPT_CACHE_LOCK.lock().await;
         let mut conn = test_conn().await;
         redis::cmd("SCRIPT")
             .arg("FLUSH")
@@ -380,6 +385,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_ensure_loaded_loads_only_requested_scripts() {
+        let _guard = SCRIPT_CACHE_LOCK.lock().await;
         let mut conn = test_conn().await;
         redis::cmd("SCRIPT")
             .arg("FLUSH")

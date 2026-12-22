@@ -566,7 +566,7 @@ struct BlockingInner {
 /// recovered. Connection-level failures are transient, whereas an error reply
 /// means the server rejects the command (some managed Redis providers do), so
 /// retrying it on every reconnect would be pointless.
-fn is_transient_connection_error(err: &Error) -> bool {
+pub(crate) fn is_transient_connection_error(err: &Error) -> bool {
     matches!(err, Error::Redis(e) if e.is_io_error()
         || e.is_connection_dropped()
         || e.is_connection_refusal()
@@ -788,6 +788,66 @@ impl BlockingRedisConnection {
                 ))))
             }
         }
+    }
+
+    /// Blocking `XREAD` of the stream `key` for entries newer than `last_id`, on
+    /// the managed connection.
+    ///
+    /// `block_ms == 0` blocks indefinitely (and disables the stuck-connection
+    /// watchdog). Otherwise, if the reply does not arrive within the block time
+    /// plus [`BLOCK_WATCHDOG_GRACE`], the connection is rebuilt (a half-open
+    /// socket never surfaces an error by itself) and an empty page is returned.
+    pub(crate) async fn managed_xread(
+        &self,
+        key: &str,
+        last_id: &str,
+        block_ms: u64,
+    ) -> Result<Vec<(String, std::collections::HashMap<String, String>)>, Error> {
+        use redis::streams::StreamReadReply;
+
+        let mut conn = self.inner.conn.lock().await;
+        let mut cmd = redis::cmd("XREAD");
+        cmd.arg("BLOCK")
+            .arg(block_ms)
+            .arg("STREAMS")
+            .arg(key)
+            .arg(last_id);
+        let read = cmd.query_async::<Option<StreamReadReply>>(&mut *conn);
+
+        let reply = if block_ms == 0 {
+            read.await?
+        } else {
+            let watchdog =
+                std::time::Duration::from_millis(block_ms).saturating_add(BLOCK_WATCHDOG_GRACE);
+            match tokio::time::timeout(watchdog, read).await {
+                Ok(reply) => reply?,
+                Err(_) => {
+                    warn!(
+                        key,
+                        "blocking stream read exceeded its watchdog, reconnecting"
+                    );
+                    *conn = self.inner.connector.connect().await?;
+                    return Ok(Vec::new());
+                }
+            }
+        };
+
+        let mut entries = Vec::new();
+        for stream in reply.into_iter().flat_map(|reply| reply.keys) {
+            for entry in stream.ids {
+                let fields = entry
+                    .map
+                    .iter()
+                    .filter_map(|(k, v)| {
+                        redis::from_redis_value_ref::<String>(v)
+                            .ok()
+                            .map(|s| (k.clone(), s))
+                    })
+                    .collect();
+                entries.push((entry.id, fields));
+            }
+        }
+        Ok(entries)
     }
 
     /// Set the Redis client connection name (`CLIENT SETNAME`).

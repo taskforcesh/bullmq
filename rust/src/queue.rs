@@ -1,19 +1,22 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::{Future, IntoFuture};
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
+use futures::StreamExt;
 use serde::Serialize;
 use tracing::{debug, instrument};
 
+use crate::backend::{BackendFactory, BackendOptions, NewJob, NewJobScheduler, SharedBackend};
+use crate::backend::{DependenciesOptions, DependencyPage, JobRecord};
 use crate::error::Error;
-use crate::job::{Job, ScriptContext};
-use crate::keys::{
-    resolve_parent_queue_key, validate_custom_job_id, validate_prefix, validate_queue_name,
-    QueueKeys,
+use crate::job::{collect_unprocessed_dependencies, parse_json_values, Job, ScriptContext};
+use crate::keys::{validate_custom_job_id, validate_prefix, validate_queue_name, QueueKeys};
+use crate::options::{
+    DeduplicationOptions, JobOptions, ParentOptions, QueueOptions, RepeatJobOptions,
 };
-use crate::options::{DeduplicationOptions, JobOptions, ParentOptions, QueueOptions};
-use crate::paginate::{paginate_item_key, parse_paginate_reply, value_to_string};
+use crate::redis_backend::{RedisBackend, RedisBackendFactory};
 use crate::redis_connection::RedisConnection;
 use crate::types::{
     BackoffStrategy, DependenciesCount, JobCounts, JobState, QueueMeta, RemoveOnFinish,
@@ -22,9 +25,10 @@ use crate::types::{
 /// The version string stored in queue metadata for compatibility tracking.
 const BULLMQ_VERSION: &str = "bullmq-official:0.1.0";
 
-/// Maximum forward backfill iterations performed by the `getJobs` Lua script
-/// to replace skipped ids whose job hashes are missing in bounded ranges.
-const GET_JOBS_MAX_BACKFILL_ITERATIONS: usize = 5;
+/// How many children a page of dependencies requests at a time.
+const DEPENDENCY_PAGE_SIZE: u64 = 1000;
+/// How many children `get_dependencies` hydrates at once.
+const DEPENDENCY_HYDRATION_CONCURRENCY: usize = 16;
 
 /// A callback invoked once per `(state, count)` pair by
 /// [`Queue::record_job_counts_metric`]. This is the integration point for
@@ -39,7 +43,7 @@ pub type JobCountRecorder<'a> = &'a dyn Fn(&str, u64);
 /// valid JSON.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct DependencyItem {
-    /// Qualified child job key (`<prefix>:<queue>:<id>`).
+    /// Qualified child job key (`<prefix>:<queue>:<id>` on Redis).
     pub id: String,
     /// Parsed child return value (processed dependencies only).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -67,28 +71,35 @@ pub struct QueueDependencies {
 ///
 /// It provides methods for adding single and bulk jobs, and managing
 /// queue state (pause, resume, drain, obliterate).
+///
+/// A queue talks to its datastore through a [`Backend`](crate::Backend): Redis
+/// by default, or any other one set with [`QueueOptions::backend`] or
+/// [`Queue::with_backend`].
 #[derive(Clone)]
 pub struct Queue {
     name: String,
-    keys: QueueKeys,
-    conn: RedisConnection,
+    backend: SharedBackend,
     default_job_options: JobOptions,
 }
 
 impl Queue {
     /// Client-side job validation, mirroring `Job.validateOptions` in Node.js.
-    fn validate_job_options(job: &Job, argv2: &str) -> Result<(), Error> {
-        if let Some(size_limit) = job.opts().size_limit {
-            if argv2.len() > size_limit {
+    fn validate_job_options(
+        name: &str,
+        opts: &JobOptions,
+        data: &serde_json::Value,
+    ) -> Result<(), Error> {
+        if let Some(size_limit) = opts.size_limit {
+            let serialized = serde_json::to_string(data)?;
+            if serialized.len() > size_limit {
                 return Err(Error::InvalidConfig(format!(
                     "The size of job {} exceeds the limit {} bytes",
-                    job.name(),
-                    size_limit
+                    name, size_limit
                 )));
             }
         }
 
-        if let Some(job_id) = job.opts().job_id.as_deref() {
+        if let Some(job_id) = opts.job_id.as_deref() {
             if job_id == "0" || job_id.starts_with("0:") {
                 return Err(Error::InvalidConfig(
                     "JobId cannot be '0' or start with '0:'".to_string(),
@@ -117,25 +128,31 @@ impl Queue {
     }
 
     /// Create a new Queue with explicit options.
+    ///
+    /// The backend is built by [`QueueOptions::backend`] when set, otherwise it is
+    /// a Redis backend built from [`QueueOptions::connection`] and
+    /// [`QueueOptions::prefix`].
     pub async fn with_options(name: &str, opts: QueueOptions) -> Result<Self, Error> {
         validate_queue_name(name)?;
-        validate_prefix(&opts.prefix)?;
-        let conn = RedisConnection::new_managed_only(&opts.connection).await?;
-        let keys = QueueKeys::new(name, Some(&opts.prefix));
-
-        let queue = Self {
-            name: name.to_string(),
-            keys,
-            conn,
-            default_job_options: opts.default_job_options,
+        let factory: Arc<dyn BackendFactory> = match opts.backend {
+            Some(ref factory) => factory.clone(),
+            None => {
+                validate_prefix(&opts.prefix)?;
+                Arc::new(RedisBackendFactory::new(
+                    opts.connection.clone(),
+                    &opts.prefix,
+                ))
+            }
         };
-
-        queue.update_meta().await?;
-
-        Ok(queue)
+        let backend = factory.create(name, BackendOptions::default()).await?;
+        Self::from_backend(name, backend, opts.default_job_options).await
     }
 
     /// Create a Queue with an existing Redis connection.
+    ///
+    /// The queue is always backed by Redis: [`QueueOptions::connection`] and
+    /// [`QueueOptions::backend`] are ignored, and the connection is shared with
+    /// the caller.
     pub async fn with_connection(
         name: &str,
         conn: RedisConnection,
@@ -143,13 +160,43 @@ impl Queue {
     ) -> Result<Self, Error> {
         validate_queue_name(name)?;
         validate_prefix(&opts.prefix)?;
-        let keys = QueueKeys::new(name, Some(&opts.prefix));
+        let backend =
+            RedisBackend::with_connection(name, conn, &opts.prefix, BackendOptions::default())
+                .await?;
+        Self::from_backend(name, Arc::new(backend), opts.default_job_options).await
+    }
 
+    /// Create a Queue on an existing [`Backend`](crate::Backend).
+    ///
+    /// Only [`QueueOptions::default_job_options`] is used; the connection and
+    /// prefix options belong to the backend.
+    ///
+    /// The queue takes the backend over: [`Queue::close`] closes it, which
+    /// also stops other components that share the same [`SharedBackend`].
+    pub async fn with_backend(
+        name: &str,
+        backend: SharedBackend,
+        opts: QueueOptions,
+    ) -> Result<Self, Error> {
+        validate_queue_name(name)?;
+        if backend.queue_name() != name {
+            return Err(Error::InvalidConfig(format!(
+                "queue name {name:?} does not match the backend's queue {:?}",
+                backend.queue_name()
+            )));
+        }
+        Self::from_backend(name, backend, opts.default_job_options).await
+    }
+
+    async fn from_backend(
+        name: &str,
+        backend: SharedBackend,
+        default_job_options: JobOptions,
+    ) -> Result<Self, Error> {
         let queue = Self {
             name: name.to_string(),
-            keys,
-            conn,
-            default_job_options: opts.default_job_options,
+            backend,
+            default_job_options,
         };
 
         queue.update_meta().await?;
@@ -162,14 +209,47 @@ impl Queue {
         &self.name
     }
 
+    /// The [`Backend`](crate::Backend) the queue talks to.
+    pub fn backend(&self) -> &SharedBackend {
+        &self.backend
+    }
+
+    fn redis(&self) -> Option<&RedisBackend> {
+        self.backend.as_any().downcast_ref::<RedisBackend>()
+    }
+
+    /// The queue keys helper, for a Redis-backed queue; `None` for any other
+    /// backend.
+    pub fn try_keys(&self) -> Option<&QueueKeys> {
+        self.redis().map(RedisBackend::keys)
+    }
+
     /// The queue keys helper.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the queue is not backed by Redis; use
+    /// [`try_keys`](Self::try_keys) to check.
     pub fn keys(&self) -> &QueueKeys {
-        &self.keys
+        self.try_keys()
+            .expect("keys() is only available on a Redis-backed queue")
+    }
+
+    /// The underlying Redis connection, for a Redis-backed queue; `None` for any
+    /// other backend.
+    pub fn try_connection(&self) -> Option<&RedisConnection> {
+        self.redis().map(RedisBackend::connection)
     }
 
     /// The underlying Redis connection.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the queue is not backed by Redis; use
+    /// [`try_connection`](Self::try_connection) to check.
     pub fn connection(&self) -> &RedisConnection {
-        &self.conn
+        self.try_connection()
+            .expect("connection() is only available on a Redis-backed queue")
     }
 
     /// Add a job to the queue.
@@ -213,9 +293,23 @@ impl Queue {
         Ok(job)
     }
 
+    /// The validated job a backend stores.
+    fn new_job(job: &Job) -> Result<NewJob, Error> {
+        Self::validate_job_options(job.name(), job.opts(), job.data())?;
+        Ok(NewJob {
+            name: job.name().to_string(),
+            data: job.data().clone(),
+            opts: JobOptions {
+                timestamp: Some(job.timestamp()),
+                ..job.opts().clone()
+            },
+        })
+    }
+
     /// Add multiple jobs to the queue in a single operation.
     ///
-    /// Jobs are added concurrently over the multiplexed connection for maximum throughput.
+    /// The backend adds the jobs in the most efficient way it has; on Redis they
+    /// are added concurrently over the multiplexed connection.
     #[instrument(skip(self, jobs), fields(queue = %self.name, count = jobs.len()))]
     pub async fn add_bulk(&self, jobs: Vec<BulkJob>) -> Result<Vec<Job>, Error> {
         if jobs.is_empty() {
@@ -231,62 +325,15 @@ impl Queue {
             })
             .collect::<Result<_, Error>>()?;
 
-        let serialized_job_data: Vec<String> = job_objects
+        let new_jobs: Vec<NewJob> = job_objects
             .iter()
-            .map(|job| {
-                let argv2 = serde_json::to_string(job.data())?;
-                Self::validate_job_options(job, &argv2)?;
-                Ok(argv2)
-            })
+            .map(Self::new_job)
             .collect::<Result<_, Error>>()?;
 
-        // Run all add_job calls concurrently since the connection is multiplexed
-        let futures: Vec<_> = job_objects
-            .iter()
-            .zip(serialized_job_data)
-            .map(|(job, argv2)| {
-                let delay = job.delay();
-                let priority = job.priority();
-                let timestamp = job.timestamp();
-                let custom_job_id = job.opts().job_id.as_deref().unwrap_or("").to_string();
-
-                let script_name = if delay > 0 {
-                    "addDelayedJob"
-                } else if priority > 0 {
-                    "addPrioritizedJob"
-                } else {
-                    "addStandardJob"
-                };
-
-                let script = self
-                    .conn
-                    .scripts()
-                    .get(script_name)
-                    .ok_or_else(|| {
-                        Error::InvalidConfig(format!("script '{}' not found", script_name))
-                    })
-                    .cloned();
-                let keys = self.add_job_keys(script_name);
-                let packed_args = self.pack_add_args(job, &custom_job_id, timestamp);
-                let argv3 = self.pack_job_opts(job);
-                let mut conn = self.conn.connection();
-
-                async move {
-                    let script = script?;
-                    let argv1 = packed_args?;
-                    let argv2_bytes = argv2.into_bytes();
-                    let args: Vec<&[u8]> = vec![&argv1, &argv2_bytes, &argv3];
-                    let result = script.execute(&mut conn, &keys, &args).await?;
-                    Self::parse_added_job_id(result)
-                }
-            })
-            .collect();
-
-        let results = futures::future::join_all(futures).await;
+        let ids = self.backend.add_jobs(&new_jobs).await?;
 
         let ctx = self.make_script_context();
-        for (job, result) in job_objects.iter_mut().zip(results.into_iter()) {
-            let id = result?;
+        for (job, id) in job_objects.iter_mut().zip(ids) {
             job.set_id(id);
             job.set_context(ctx.clone());
         }
@@ -294,77 +341,41 @@ impl Queue {
         Ok(job_objects)
     }
 
-    /// Internal: add a single job via the appropriate Lua script.
+    /// Internal: add a single job.
     async fn add_job(&self, job: &mut Job) -> Result<(), Error> {
-        let delay = job.delay();
-        let priority = job.priority();
-        let timestamp = job.timestamp();
-
-        let custom_job_id = job.opts().job_id.as_deref().unwrap_or("");
-
-        let script_name = if delay > 0 {
-            "addDelayedJob"
-        } else if priority > 0 {
-            "addPrioritizedJob"
-        } else {
-            "addStandardJob"
-        };
-
-        let script = self
-            .conn
-            .scripts()
-            .get(script_name)
-            .ok_or_else(|| Error::InvalidConfig(format!("script '{}' not found", script_name)))?
-            .clone();
-
-        // Build KEYS
-        let keys = self.add_job_keys(script_name);
-
-        // Build ARGV[1]: msgpack array of metadata
-        let argv1 = self.pack_add_args(job, custom_job_id, timestamp)?;
-
-        // Build ARGV[2]: JSON stringified job data
-        let argv2 = serde_json::to_string(job.data())?;
-
-        // Enforce sizeLimit client-side (matches Node.js `validateOptions`):
-        // reject jobs whose serialized data exceeds the configured byte limit.
-        Self::validate_job_options(job, &argv2)?;
-
-        // Build ARGV[3]: msgpack map of options
-        let argv3 = self.pack_job_opts(job);
-
-        let argv2_bytes = argv2.into_bytes();
-        let args: Vec<&[u8]> = vec![&argv1, &argv2_bytes, &argv3];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        let returned_job_id = Self::parse_added_job_id(result)?;
-        job.set_id(returned_job_id);
+        let new_job = Self::new_job(job)?;
+        let id = self.backend.add_job(&new_job).await?;
+        job.set_id(id);
 
         debug!(job_id = %job.id(), name = %job.name(), "job added");
         Ok(())
     }
 
-    /// Merge per-job options with queue default job options.
-    /// Per-job options take precedence over defaults.
     /// Create a ScriptContext for jobs returned by queue methods.
     fn make_script_context(&self) -> ScriptContext {
-        self.make_script_context_for_keys(self.keys.clone())
+        self.make_script_context_for(self.backend.clone())
     }
 
-    /// Create a ScriptContext for jobs that belong to `keys`.
-    fn make_script_context_for_keys(&self, keys: QueueKeys) -> ScriptContext {
+    /// Create a ScriptContext for jobs that belong to the queue of `backend`.
+    fn make_script_context_for(&self, backend: SharedBackend) -> ScriptContext {
         let (progress_tx, _) = tokio::sync::broadcast::channel(1);
         ScriptContext {
-            conn: self.conn.clone(),
-            keys,
+            backend,
             progress_tx,
             token: String::new(),
             lock_duration: 0,
         }
     }
 
+    /// Wrap a stored record in a job that belongs to this queue.
+    fn job_from_record(&self, record: JobRecord) -> Job {
+        let mut job = Job::from_record(record);
+        job.set_context(self.make_script_context());
+        job
+    }
+
+    /// Merge per-job options with queue default job options.
+    /// Per-job options take precedence over defaults.
     fn merge_job_options(&self, opts: Option<JobOptions>) -> Option<JobOptions> {
         let defaults = &self.default_job_options;
         let is_default = defaults.attempts.is_none()
@@ -402,369 +413,17 @@ impl Queue {
         })
     }
 
-    /// Build KEYS array for addStandardJob/addDelayedJob/addPrioritizedJob.
-    fn add_job_keys(&self, script_name: &str) -> Vec<String> {
-        match script_name {
-            "addStandardJob" => vec![
-                self.keys.wait(),
-                self.keys.paused(),
-                self.keys.meta(),
-                self.keys.id(),
-                self.keys.completed(),
-                self.keys.delayed(),
-                self.keys.active(),
-                self.keys.events(),
-                self.keys.marker(),
-            ],
-            "addDelayedJob" => vec![
-                self.keys.marker(),
-                self.keys.meta(),
-                self.keys.id(),
-                self.keys.delayed(),
-                self.keys.completed(),
-                self.keys.events(),
-            ],
-            "addPrioritizedJob" => vec![
-                self.keys.marker(),
-                self.keys.meta(),
-                self.keys.id(),
-                self.keys.prioritized(),
-                self.keys.delayed(),
-                self.keys.completed(),
-                self.keys.active(),
-                self.keys.events(),
-                self.keys.pc(),
-            ],
-            _ => vec![],
-        }
-    }
-
-    /// Pack ARGV[1]: msgpack array matching the Lua script contract.
-    ///
-    /// Positions: [key_prefix, job_id, name, timestamp, parentKey, parentDepsKey, parent, repeatJobKey, deduplicationKey]
-    fn pack_add_args(&self, job: &Job, job_id: &str, timestamp: u64) -> Result<Vec<u8>, Error> {
-        use rmp::encode::*;
-
-        let mut buf = Vec::with_capacity(128);
-        write_array_len(&mut buf, 9).unwrap();
-
-        // [1] key prefix (with trailing colon)
-        write_str(&mut buf, &self.keys.key_prefix()).unwrap();
-        // [2] job id
-        write_str(&mut buf, job_id).unwrap();
-        // [3] name
-        write_str(&mut buf, job.name()).unwrap();
-        // [4] timestamp
-        write_uint(&mut buf, timestamp).unwrap();
-
-        // [5] parentKey, [6] parent deps key, [7] parent
-        if let Some(ref parent) = job.opts().parent {
-            let parent_queue_key = resolve_parent_queue_key(self.keys.prefix(), &parent.queue)?;
-            let parent_key = format!("{}:{}", parent_queue_key, parent.id);
-            let parent_deps_key = format!("{}:dependencies", parent_key);
-            let opts = job.opts();
-            let mut parent_map_len = 2u32;
-            if opts.fail_parent_on_failure == Some(true) {
-                parent_map_len += 1;
-            }
-            if opts.ignore_dependency_on_failure == Some(true) {
-                parent_map_len += 1;
-            }
-            if opts.remove_dependency_on_failure == Some(true) {
-                parent_map_len += 1;
-            }
-            if opts.continue_parent_on_failure == Some(true) {
-                parent_map_len += 1;
-            }
-
-            write_str(&mut buf, &parent_key).unwrap();
-            write_str(&mut buf, &parent_deps_key).unwrap();
-            write_map_len(&mut buf, parent_map_len).unwrap();
-            write_str(&mut buf, "id").unwrap();
-            write_str(&mut buf, &parent.id).unwrap();
-            write_str(&mut buf, "queueKey").unwrap();
-            write_str(&mut buf, &parent_queue_key).unwrap();
-            if opts.fail_parent_on_failure == Some(true) {
-                write_str(&mut buf, "fpof").unwrap();
-                write_bool(&mut buf, true).unwrap();
-            }
-            if opts.ignore_dependency_on_failure == Some(true) {
-                write_str(&mut buf, "idof").unwrap();
-                write_bool(&mut buf, true).unwrap();
-            }
-            if opts.remove_dependency_on_failure == Some(true) {
-                write_str(&mut buf, "rdof").unwrap();
-                write_bool(&mut buf, true).unwrap();
-            }
-            if opts.continue_parent_on_failure == Some(true) {
-                write_str(&mut buf, "cpof").unwrap();
-                write_bool(&mut buf, true).unwrap();
-            }
-        } else {
-            write_nil(&mut buf).unwrap();
-            write_nil(&mut buf).unwrap();
-            write_nil(&mut buf).unwrap();
-        }
-
-        // [8] repeat job key - nil
-        write_nil(&mut buf).unwrap();
-        // [9] deduplication key
-        if let Some(ref dedup) = job.opts().deduplication {
-            let key = format!("{}:de:{}", self.keys.base(), dedup.id);
-            write_str(&mut buf, &key).unwrap();
-        } else {
-            write_nil(&mut buf).unwrap();
-        }
-
-        Ok(buf)
-    }
-
-    /// Pack ARGV[3]: msgpack map of job options using the raw script keys.
-    fn pack_job_opts(&self, job: &Job) -> Vec<u8> {
-        use rmp::encode::*;
-
-        let opts = job.opts();
-
-        // Collect entries
-        let mut entries: Vec<(&str, Vec<u8>)> = Vec::new();
-
-        if let Some(delay) = opts.delay {
-            if delay > 0 {
-                let mut b = Vec::new();
-                write_uint(&mut b, delay).unwrap();
-                entries.push(("delay", b));
-            }
-        }
-        if let Some(priority) = opts.priority {
-            if priority > 0 {
-                let mut b = Vec::new();
-                write_uint(&mut b, priority as u64).unwrap();
-                entries.push(("priority", b));
-            }
-        }
-        if let Some(attempts) = opts.attempts {
-            let mut b = Vec::new();
-            write_uint(&mut b, attempts as u64).unwrap();
-            entries.push(("attempts", b));
-        }
-        if let Some(true) = opts.lifo {
-            let mut b = Vec::new();
-            write_bool(&mut b, true).unwrap();
-            entries.push(("lifo", b));
-        }
-
-        if let Some(ref roc) = opts.remove_on_complete {
-            let b = Self::encode_remove_on_finish(roc);
-            entries.push(("removeOnComplete", b));
-        }
-
-        if let Some(ref rof) = opts.remove_on_fail {
-            let b = Self::encode_remove_on_finish(rof);
-            entries.push(("removeOnFail", b));
-        }
-
-        if let Some(ref backoff) = opts.backoff {
-            let b = Self::encode_backoff(backoff);
-            entries.push(("backoff", b));
-        }
-
-        if let Some(ref dedup) = opts.deduplication {
-            let b = Self::encode_deduplication(dedup);
-            entries.push(("de", b));
-        }
-
-        // Persist the custom job id so the qualified job key
-        // (`{prefix}:{queueName}:{jobId}`) can be parsed back unambiguously.
-        // Mirrors `optsAsJSON` in the Node.js backend, which stores `jobId` too.
-        if let Some(ref job_id) = opts.job_id {
-            if !job_id.is_empty() {
-                let mut b = Vec::new();
-                write_str(&mut b, job_id).unwrap();
-                entries.push(("jobId", b));
-            }
-        }
-
-        // Encode as msgpack map
-        let mut buf = Vec::with_capacity(64);
-        write_map_len(&mut buf, entries.len() as u32).unwrap();
-        for (key, val) in &entries {
-            write_str(&mut buf, key).unwrap();
-            buf.extend_from_slice(val);
-        }
-
-        buf
-    }
-
-    pub(crate) fn encode_remove_on_finish(rof: &crate::types::RemoveOnFinish) -> Vec<u8> {
-        use rmp::encode::*;
-        let mut b = Vec::new();
-        match rof {
-            crate::types::RemoveOnFinish::Bool(val) => {
-                write_bool(&mut b, *val).unwrap();
-            }
-            crate::types::RemoveOnFinish::Count(n) => {
-                write_uint(&mut b, *n as u64).unwrap();
-            }
-            crate::types::RemoveOnFinish::Options(keep) => {
-                let mut count = 0u32;
-                if keep.age.is_some() {
-                    count += 1;
-                }
-                if keep.count.is_some() {
-                    count += 1;
-                }
-                if keep.limit.is_some() {
-                    count += 1;
-                }
-                write_map_len(&mut b, count).unwrap();
-                if let Some(age) = keep.age {
-                    write_str(&mut b, "age").unwrap();
-                    write_uint(&mut b, age).unwrap();
-                }
-                if let Some(cnt) = keep.count {
-                    write_str(&mut b, "count").unwrap();
-                    write_uint(&mut b, cnt as u64).unwrap();
-                }
-                if let Some(limit) = keep.limit {
-                    write_str(&mut b, "limit").unwrap();
-                    write_uint(&mut b, limit as u64).unwrap();
-                }
-            }
-        }
-        b
-    }
-
-    pub(crate) fn encode_backoff(backoff: &crate::types::BackoffStrategy) -> Vec<u8> {
-        use rmp::encode::*;
-        let mut b = Vec::new();
-        match backoff {
-            crate::types::BackoffStrategy::Fixed(delay) => {
-                write_map_len(&mut b, 2).unwrap();
-                write_str(&mut b, "type").unwrap();
-                write_str(&mut b, "fixed").unwrap();
-                write_str(&mut b, "delay").unwrap();
-                write_uint(&mut b, *delay).unwrap();
-            }
-            crate::types::BackoffStrategy::Exponential(delay) => {
-                write_map_len(&mut b, 2).unwrap();
-                write_str(&mut b, "type").unwrap();
-                write_str(&mut b, "exponential").unwrap();
-                write_str(&mut b, "delay").unwrap();
-                write_uint(&mut b, *delay).unwrap();
-            }
-            crate::types::BackoffStrategy::Custom(name) => {
-                write_map_len(&mut b, 2).unwrap();
-                write_str(&mut b, "type").unwrap();
-                write_str(&mut b, name).unwrap();
-                write_str(&mut b, "delay").unwrap();
-                write_uint(&mut b, 0).unwrap();
-            }
-        }
-        b
-    }
-
-    pub(crate) fn encode_deduplication(dedup: &crate::options::DeduplicationOptions) -> Vec<u8> {
-        use rmp::encode::*;
-        let mut b = Vec::new();
-
-        let mut count = 1u32; // 'id' is always present
-        if dedup.ttl.is_some() {
-            count += 1;
-        }
-        if dedup.extend.is_some() {
-            count += 1;
-        }
-        if dedup.replace.is_some() {
-            count += 1;
-        }
-        if dedup.reschedule.is_some() {
-            count += 1;
-        }
-        if dedup.keep_last_if_active.is_some() {
-            count += 1;
-        }
-
-        write_map_len(&mut b, count).unwrap();
-        write_str(&mut b, "id").unwrap();
-        write_str(&mut b, &dedup.id).unwrap();
-
-        if let Some(ttl) = dedup.ttl {
-            write_str(&mut b, "ttl").unwrap();
-            write_uint(&mut b, ttl).unwrap();
-        }
-        if let Some(extend) = dedup.extend {
-            write_str(&mut b, "extend").unwrap();
-            write_bool(&mut b, extend).unwrap();
-        }
-        if let Some(replace) = dedup.replace {
-            write_str(&mut b, "replace").unwrap();
-            write_bool(&mut b, replace).unwrap();
-        }
-        if let Some(reschedule) = dedup.reschedule {
-            write_str(&mut b, "reschedule").unwrap();
-            write_bool(&mut b, reschedule).unwrap();
-        }
-        if let Some(keep_last) = dedup.keep_last_if_active {
-            write_str(&mut b, "keepLastIfActive").unwrap();
-            write_bool(&mut b, keep_last).unwrap();
-        }
-
-        b
-    }
-
-    fn parse_added_job_id(result: redis::Value) -> Result<String, Error> {
-        match result {
-            redis::Value::BulkString(bytes) => Ok(String::from_utf8_lossy(&bytes).to_string()),
-            redis::Value::SimpleString(value) => Ok(value),
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            redis::Value::Int(job_id) => Ok(job_id.to_string()),
-            value => Err(Error::InvalidConfig(format!(
-                "unexpected add job script result: {:?}",
-                value
-            ))),
-        }
-    }
-
     /// Update queue metadata (version).
     async fn update_meta(&self) -> Result<(), Error> {
-        let mut conn = self.conn.connection();
-        let meta_key = self.keys.meta();
-
-        redis::cmd("HSET")
-            .arg(&meta_key)
-            .arg("library")
-            .arg(BULLMQ_VERSION)
-            .query_async::<()>(&mut conn)
-            .await?;
-
-        Ok(())
+        self.backend
+            .set_queue_meta(&[("library".to_string(), BULLMQ_VERSION.to_string())])
+            .await
     }
 
     /// Pause the queue.
     #[instrument(skip(self), fields(queue = %self.name))]
     pub async fn pause(&self) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("pause")
-            .ok_or_else(|| Error::InvalidConfig("pause script not found".to_string()))?
-            .clone();
-
-        let keys = vec![
-            self.keys.wait(),
-            self.keys.paused(),
-            self.keys.meta(),
-            self.keys.prioritized(),
-            self.keys.events(),
-            self.keys.delayed(),
-            self.keys.marker(),
-        ];
-
-        let args: Vec<&[u8]> = vec![b"paused"];
-
-        let mut conn = self.conn.connection();
-        script.execute(&mut conn, &keys, &args).await?;
-
+        self.backend.pause(true).await?;
         debug!("queue paused");
         Ok(())
     }
@@ -772,77 +431,49 @@ impl Queue {
     /// Resume the queue.
     #[instrument(skip(self), fields(queue = %self.name))]
     pub async fn resume(&self) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("pause")
-            .ok_or_else(|| Error::InvalidConfig("pause script not found".to_string()))?
-            .clone();
-
-        let keys = vec![
-            self.keys.paused(),
-            self.keys.wait(),
-            self.keys.meta(),
-            self.keys.prioritized(),
-            self.keys.events(),
-            self.keys.delayed(),
-            self.keys.marker(),
-        ];
-
-        let args: Vec<&[u8]> = vec![b"resumed"];
-
-        let mut conn = self.conn.connection();
-        script.execute(&mut conn, &keys, &args).await?;
-
+        self.backend.pause(false).await?;
         debug!("queue resumed");
         Ok(())
     }
 
     /// Check if the queue is paused.
     pub async fn is_paused(&self) -> Result<bool, Error> {
-        let mut conn = self.conn.connection();
-        let paused: Option<String> = redis::cmd("HGET")
-            .arg(self.keys.meta())
-            .arg("paused")
-            .query_async(&mut conn)
-            .await?;
-        Ok(paused.as_deref() == Some("1"))
+        self.backend.is_paused().await
     }
 
     /// Get a job by its ID.
     pub async fn get_job(&self, job_id: &str) -> Result<Option<Job>, Error> {
-        let job = Job::from_id(&self.conn, &self.keys, job_id).await?;
-        Ok(job.map(|mut j| {
-            j.set_context(self.make_script_context());
-            j
-        }))
+        let record = self.backend.get_job(job_id).await?;
+        Ok(record.map(|record| self.job_from_record(record)))
     }
 
     /// Get the counts of jobs in each state.
     pub async fn get_job_counts(&self) -> Result<JobCounts, Error> {
-        let mut conn = self.conn.connection();
-        let mut pipe = redis::pipe();
-
-        pipe.cmd("LLEN").arg(self.keys.wait());
-        pipe.cmd("LLEN").arg(self.keys.active());
-        pipe.cmd("ZCARD").arg(self.keys.delayed());
-        pipe.cmd("ZCARD").arg(self.keys.prioritized());
-        pipe.cmd("ZCARD").arg(self.keys.completed());
-        pipe.cmd("ZCARD").arg(self.keys.failed());
-        pipe.cmd("ZCARD").arg(self.keys.waiting_children());
-        pipe.cmd("LLEN").arg(self.keys.paused());
-
-        let result: Vec<u64> = pipe.query_async(&mut conn).await?;
+        let types: Vec<String> = [
+            "waiting",
+            "active",
+            "delayed",
+            "prioritized",
+            "completed",
+            "failed",
+            "waiting-children",
+            "paused",
+        ]
+        .iter()
+        .map(|t| t.to_string())
+        .collect();
+        let result = self.backend.get_counts(&types).await?;
+        let count = |i: usize| result.get(i).copied().unwrap_or(0);
 
         Ok(JobCounts {
-            waiting: result.first().copied().unwrap_or(0),
-            active: result.get(1).copied().unwrap_or(0),
-            delayed: result.get(2).copied().unwrap_or(0),
-            prioritized: result.get(3).copied().unwrap_or(0),
-            completed: result.get(4).copied().unwrap_or(0),
-            failed: result.get(5).copied().unwrap_or(0),
-            waiting_children: result.get(6).copied().unwrap_or(0),
-            paused: result.get(7).copied().unwrap_or(0),
+            waiting: count(0),
+            active: count(1),
+            delayed: count(2),
+            prioritized: count(3),
+            completed: count(4),
+            failed: count(5),
+            waiting_children: count(6),
+            paused: count(7),
         })
     }
 
@@ -904,84 +535,8 @@ impl Queue {
         end: i64,
         asc: bool,
     ) -> Result<Vec<String>, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getRanges")
-            .ok_or_else(|| Error::InvalidConfig("getRanges script not found".to_string()))?
-            .clone();
-
-        // The Lua script uses the queue key prefix (with trailing colon) as KEYS[1].
-        let keys = vec![self.keys.key_prefix()];
-
-        let start_s = start.to_string();
-        let end_s = end.to_string();
-        let asc_s = if asc { "1" } else { "0" };
-        // Apply the same sanitization as `get_jobs`: de-duplicate the requested
-        // types and, when `waiting` is requested, also include `paused` (where
-        // otherwise-waiting jobs are parked while the queue is paused). Then
-        // alias "waiting" -> "wait" for the Lua script.
         let sanitized = Self::sanitize_job_types(types);
-        let transformed: Vec<String> = sanitized
-            .iter()
-            .map(|t| {
-                if t == "waiting" {
-                    "wait".to_string()
-                } else {
-                    t.clone()
-                }
-            })
-            .collect();
-
-        let mut args: Vec<&[u8]> = vec![start_s.as_bytes(), end_s.as_bytes(), asc_s.as_bytes()];
-        for t in &transformed {
-            args.push(t.as_bytes());
-        }
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        // The script returns an array (one entry per state) of arrays of IDs.
-        // For list-based states (wait/paused/active) read in ascending order we
-        // must reverse the group — this mirrors the Node.js getter, which
-        // reverses `lrange` results when `asc` is set.
-        let extract_id = |v: redis::Value| -> Option<String> {
-            match v {
-                redis::Value::BulkString(bytes) => {
-                    Some(String::from_utf8_lossy(&bytes).to_string())
-                }
-                redis::Value::SimpleString(s) => Some(s),
-                _ => None,
-            }
-        };
-
-        let mut out: Vec<String> = Vec::new();
-        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-
-        if let redis::Value::Array(groups) = result {
-            for (i, group) in groups.into_iter().enumerate() {
-                let is_list = matches!(
-                    transformed.get(i).map(|s| s.as_str()),
-                    Some("wait") | Some("paused") | Some("active")
-                );
-                let mut ids: Vec<String> = match group {
-                    redis::Value::Array(items) => {
-                        items.into_iter().filter_map(extract_id).collect()
-                    }
-                    other => extract_id(other).into_iter().collect(),
-                };
-                if asc && is_list {
-                    ids.reverse();
-                }
-                for id in ids {
-                    if seen.insert(id.clone()) {
-                        out.push(id);
-                    }
-                }
-            }
-        }
-
-        Ok(out)
+        self.backend.get_ranges(&sanitized, start, end, asc).await
     }
 
     /// Return the jobs that are in the given states with pagination.
@@ -994,114 +549,12 @@ impl Queue {
         end: i64,
         asc: bool,
     ) -> Result<Vec<Job>, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getJobs")
-            .ok_or_else(|| Error::InvalidConfig("getJobs script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.key_prefix()];
-
-        let start_s = start.to_string();
-        let end_s = end.to_string();
-        let asc_s = if asc { "1" } else { "0" };
-        let max_iterations_s = GET_JOBS_MAX_BACKFILL_ITERATIONS.to_string();
         let sanitized = Self::sanitize_job_types(types);
-        let transformed: Vec<String> = sanitized
-            .iter()
-            .map(|t| {
-                if t == "waiting" {
-                    "wait".to_string()
-                } else {
-                    t.clone()
-                }
-            })
-            .collect();
-
-        let mut args: Vec<&[u8]> = vec![
-            start_s.as_bytes(),
-            end_s.as_bytes(),
-            asc_s.as_bytes(),
-            max_iterations_s.as_bytes(),
-        ];
-        for t in &transformed {
-            args.push(t.as_bytes());
-        }
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        let redis_value_to_string = |value: redis::Value| -> Option<String> {
-            match value {
-                redis::Value::BulkString(bytes) => {
-                    Some(String::from_utf8_lossy(&bytes).to_string())
-                }
-                redis::Value::SimpleString(s) => Some(s),
-                redis::Value::Int(n) => Some(n.to_string()),
-                _ => None,
-            }
-        };
-
-        let redis_hash_to_map = |value: redis::Value| -> Option<HashMap<String, String>> {
-            let redis::Value::Array(items) = value else {
-                return None;
-            };
-
-            let mut fields = HashMap::new();
-            let mut iter = items.into_iter();
-            while let Some(field) = iter.next() {
-                let Some(value) = iter.next() else {
-                    break;
-                };
-                if let (Some(field), Some(value)) =
-                    (redis_value_to_string(field), redis_value_to_string(value))
-                {
-                    fields.insert(field, value);
-                }
-            }
-            Some(fields)
-        };
-
-        let parse_job_entry = |value: redis::Value| -> Option<(String, HashMap<String, String>)> {
-            let redis::Value::Array(entry) = value else {
-                return None;
-            };
-
-            let mut iter = entry.into_iter();
-            let job_id = redis_value_to_string(iter.next()?)?;
-            let fields = redis_hash_to_map(iter.next()?)?;
-            if fields.is_empty() {
-                return None;
-            }
-
-            Some((job_id, fields))
-        };
-
-        let mut jobs = Vec::new();
-        let mut seen: HashSet<String> = HashSet::new();
-
-        if let redis::Value::Array(groups) = result {
-            for group in groups {
-                let redis::Value::Array(entries) = group else {
-                    continue;
-                };
-
-                for entry in entries {
-                    let Some((job_id, fields)) = parse_job_entry(entry) else {
-                        continue;
-                    };
-
-                    if seen.insert(job_id.clone()) {
-                        let mut job = Job::from_redis_hash(&job_id, &fields)?;
-                        job.set_context(self.make_script_context());
-                        jobs.push(job);
-                    }
-                }
-            }
-        }
-
-        Ok(jobs)
+        let records = self.backend.get_jobs(&sanitized, start, end, asc).await?;
+        Ok(records
+            .into_iter()
+            .map(|record| self.job_from_record(record))
+            .collect())
     }
 
     /// Return jobs in the `waiting` (and `paused`) state.
@@ -1139,45 +592,6 @@ impl Queue {
         self.get_jobs(&["failed"], start, end, false).await
     }
 
-    /// Raw `getCounts` script call. Transforms `waiting` -> `wait` and returns
-    /// one count per provided type, in order.
-    async fn get_counts_raw(&self, types: &[String]) -> Result<Vec<u64>, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getCounts")
-            .ok_or_else(|| Error::InvalidConfig("getCounts script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.key_prefix()];
-        let transformed: Vec<String> = types
-            .iter()
-            .map(|t| {
-                if t == "waiting" {
-                    "wait".to_string()
-                } else {
-                    t.clone()
-                }
-            })
-            .collect();
-        let args: Vec<&[u8]> = transformed.iter().map(|s| s.as_bytes()).collect();
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        let counts = match result {
-            redis::Value::Array(arr) => arr
-                .into_iter()
-                .map(|v| match v {
-                    redis::Value::Int(n) => n.max(0) as u64,
-                    _ => 0,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        Ok(counts)
-    }
-
     /// Return the job counts for each provided type, keyed by type name.
     ///
     /// An empty `types` slice returns counts for every queryable state.
@@ -1186,7 +600,7 @@ impl Queue {
         types: &[&str],
     ) -> Result<HashMap<String, u64>, Error> {
         let sanitized = Self::sanitize_job_types(types);
-        let counts = self.get_counts_raw(&sanitized).await?;
+        let counts = self.backend.get_counts(&sanitized).await?;
 
         let mut map = HashMap::new();
         for (i, t) in sanitized.iter().enumerate() {
@@ -1242,15 +656,6 @@ impl Queue {
         &self,
         priorities: &[u64],
     ) -> Result<HashMap<u64, u64>, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getCountsPerPriority")
-            .ok_or_else(|| {
-                Error::InvalidConfig("getCountsPerPriority script not found".to_string())
-            })?
-            .clone();
-
         // De-duplicate while preserving order.
         let mut unique: Vec<u64> = Vec::new();
         let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
@@ -1260,23 +665,11 @@ impl Queue {
             }
         }
 
-        let keys = vec![self.keys.wait(), self.keys.prioritized()];
-        let prio_strs: Vec<String> = unique.iter().map(|p| p.to_string()).collect();
-        let args: Vec<&[u8]> = prio_strs.iter().map(|s| s.as_bytes()).collect();
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        let counts: Vec<u64> = match result {
-            redis::Value::Array(arr) => arr
-                .into_iter()
-                .map(|v| match v {
-                    redis::Value::Int(n) => n.max(0) as u64,
-                    _ => 0,
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let requested: Vec<u32> = unique
+            .iter()
+            .map(|p| u32::try_from(*p).unwrap_or(u32::MAX))
+            .collect();
+        let counts = self.backend.get_counts_per_priority(&requested).await?;
 
         let mut map = HashMap::new();
         for (i, p) in unique.iter().enumerate() {
@@ -1322,11 +715,12 @@ impl Queue {
 
     /// Return the list of workers currently connected to this queue.
     ///
-    /// Workers register themselves via `CLIENT SETNAME` on their blocking
-    /// connection; this method runs `CLIENT LIST` and returns the parsed info
-    /// maps for clients whose name matches this queue. Each map's `name` field
-    /// is set to the queue name and the original client name is preserved in
-    /// `rawname` (mirroring Node.js `Queue.getWorkers`).
+    /// Workers register themselves by naming their blocking connection; this
+    /// method reads the connection list of the backend (`CLIENT LIST` on Redis)
+    /// and returns the parsed info maps for clients whose name matches this
+    /// queue. Each map's `name` field is set to the queue name and the original
+    /// client name is preserved in `rawname` (mirroring Node.js
+    /// `Queue.getWorkers`).
     ///
     /// On a Redis Cluster, `CLIENT LIST` is run on every primary node and the
     /// node reporting the most workers is used, since each worker names its
@@ -1335,16 +729,16 @@ impl Queue {
     /// Note: some managed Redis providers (e.g. GCP Memorystore) do not support
     /// `CLIENT SETNAME`/`CLIENT LIST`, in which case this returns an empty list.
     pub async fn get_workers(&self) -> Result<Vec<HashMap<String, String>>, Error> {
-        let lists = match self.conn.client_lists().await {
+        let lists = match self.backend.get_client_list().await {
             Ok(lists) => lists,
             Err(err) => {
-                debug!(error = %err, "CLIENT LIST unavailable; returning empty worker list");
+                debug!(error = %err, "client list unavailable; returning empty worker list");
                 return Ok(Vec::new());
             }
         };
 
-        let unnamed = self.keys.client_name("");
-        let named_prefix = self.keys.client_name(":w:");
+        let unnamed = self.backend.client_name("");
+        let named_prefix = self.backend.client_name(":w:");
         Ok(lists
             .iter()
             .map(|list| parse_client_list(list, &self.name, &unnamed, &named_prefix))
@@ -1357,18 +751,14 @@ impl Queue {
         Ok(self.get_workers().await?.len())
     }
 
-    /// Return the queue's public metadata (read from the `meta` hash).
+    /// Return the queue's public metadata (read from the queue metadata).
     ///
     /// Well-known numeric/boolean fields (`concurrency`, `max`, `duration`,
     /// `opts.maxLenEvents`, `paused`) are parsed into typed fields; any other
     /// entries are preserved in [`QueueMeta::other`]. Mirrors Node.js
     /// `Queue.getMeta`.
     pub async fn get_meta(&self) -> Result<QueueMeta, Error> {
-        let mut conn = self.conn.connection();
-        let config: HashMap<String, String> = redis::cmd("HGETALL")
-            .arg(self.keys.meta())
-            .query_async(&mut conn)
-            .await?;
+        let config = self.backend.get_queue_meta().await?;
 
         let mut meta = QueueMeta::default();
         for (key, value) in config {
@@ -1387,37 +777,19 @@ impl Queue {
         Ok(meta)
     }
 
-    /// Return the library version string stored in the `meta` hash.
+    /// Return the library version string stored in the queue metadata.
     ///
     /// The Rust port records `bullmq-official:<version>` under the `library` field
     /// when the queue is created. Returns `None` if the field is unset.
     pub async fn get_version(&self) -> Result<Option<String>, Error> {
-        let mut conn = self.conn.connection();
-        let value: Option<String> = redis::cmd("HGET")
-            .arg(self.keys.meta())
-            .arg("library")
-            .query_async(&mut conn)
-            .await?;
-        Ok(value)
+        self.backend.get_queue_meta_field("library").await
     }
 
     /// Return `true` when the number of active jobs has reached the queue's
     /// global concurrency limit. Returns `false` when no global concurrency is
     /// configured. Mirrors Node.js `Queue.isMaxed`.
     pub async fn is_maxed(&self) -> Result<bool, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("isMaxed")
-            .ok_or_else(|| Error::InvalidConfig("isMaxed script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.meta(), self.keys.active()];
-        let args: Vec<&[u8]> = vec![];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-        Ok(matches!(result, redis::Value::Int(1)) || matches!(result, redis::Value::Boolean(true)))
+        self.backend.is_maxed().await
     }
 
     /// Export the queue's job counts and totals in the Prometheus text
@@ -1494,67 +866,27 @@ impl Queue {
     ) -> Result<crate::types::Metrics, Error> {
         // Node.js restricts the metric type to `completed`/`failed` at the type
         // level; in Rust we validate at runtime so an invalid name returns an
-        // error instead of silently reading non-existent keys and returning
+        // error instead of silently reading non-existent data and returning
         // empty metrics.
-        if metric_type != "completed" && metric_type != "failed" {
-            return Err(Error::InvalidConfig(format!(
-                "metric type must be \"completed\" or \"failed\", got \"{}\"",
-                metric_type
-            )));
-        }
-
-        let script = self
-            .conn
-            .scripts()
-            .get("getMetrics")
-            .ok_or_else(|| Error::InvalidConfig("getMetrics script not found".to_string()))?
-            .clone();
-
-        let metrics_key = self.keys.get(&format!("metrics:{}", metric_type));
-        let data_key = self.keys.get(&format!("metrics:{}:data", metric_type));
-        let keys = vec![metrics_key, data_key];
-
-        let start_s = start.to_string();
-        let end_s = end.to_string();
-        let args: Vec<&[u8]> = vec![start_s.as_bytes(), end_s.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        // The script returns [meta(array of 3), data(array), count(int)].
-        let parse_u64 = |v: &redis::Value| -> u64 {
-            match v {
-                redis::Value::BulkString(b) => String::from_utf8_lossy(b).parse().unwrap_or(0),
-                redis::Value::SimpleString(s) => s.parse().unwrap_or(0),
-                redis::Value::Int(n) => (*n).max(0) as u64,
-                _ => 0,
+        let state = match metric_type {
+            "completed" => JobState::Completed,
+            "failed" => JobState::Failed,
+            _ => {
+                return Err(Error::InvalidConfig(format!(
+                    "metric type must be \"completed\" or \"failed\", got \"{}\"",
+                    metric_type
+                )))
             }
         };
-
-        let mut metrics = crate::types::Metrics::default();
-        if let redis::Value::Array(parts) = result {
-            if let Some(redis::Value::Array(meta)) = parts.first() {
-                metrics.meta.count = meta.first().map(parse_u64).unwrap_or(0);
-                metrics.meta.prev_ts = meta.get(1).map(parse_u64).unwrap_or(0);
-                metrics.meta.prev_count = meta.get(2).map(parse_u64).unwrap_or(0);
-            }
-            if let Some(redis::Value::Array(data)) = parts.get(1) {
-                metrics.data = data.iter().map(parse_u64).collect();
-            }
-            if let Some(count) = parts.get(2) {
-                metrics.count = parse_u64(count);
-            }
-        }
-
-        Ok(metrics)
+        self.backend.get_metrics(state, start, end).await
     }
 
     /// Return dependencies of a parent job with pagination.
     ///
     /// Mirrors Node.js `Queue.getDependencies(parentId, type, start, end)`:
     ///
-    /// - `dependency_type`: `"pending"` (dependencies set) or
-    ///   `"processed"` (processed hash)
+    /// - `dependency_type`: `"pending"` (children still pending) or
+    ///   `"processed"` (children that completed)
     /// - `start` / `end`: zero-based inclusive range (`-1` means all)
     ///
     /// Returns dependency items, fetched child jobs and total number of
@@ -1566,17 +898,9 @@ impl Queue {
         start: i64,
         end: i64,
     ) -> Result<QueueDependencies, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("paginate")
-            .ok_or_else(|| Error::InvalidConfig("paginate script not found".to_string()))?
-            .clone();
-
-        let parent_key = self.keys.job_key(parent_id);
-        let key = match dependency_type {
-            "processed" => format!("{}:processed", parent_key),
-            "pending" => format!("{}:dependencies", parent_key),
+        let processed = match dependency_type {
+            "processed" => true,
+            "pending" => false,
             other => {
                 return Err(Error::InvalidConfig(format!(
                     "invalid dependency type: {other} (expected 'processed' or 'pending')"
@@ -1584,84 +908,134 @@ impl Queue {
             }
         };
 
+        let counts = self.backend.get_dependency_counts(parent_id).await?;
+        let total = if processed {
+            counts.processed
+        } else {
+            counts.unprocessed
+        };
+
+        let skip = usize::try_from(start.max(0)).unwrap_or(usize::MAX);
         let page_size = if end >= 0 {
             if end < start {
                 0
             } else {
-                end.saturating_sub(start).saturating_add(1) as usize
+                usize::try_from(end.saturating_sub(start).saturating_add(1)).unwrap_or(usize::MAX)
             }
         } else {
             usize::MAX
         };
+        let wanted = skip.saturating_add(page_size);
 
-        let mut cursor = "0".to_string();
-        let mut offset: i64 = 0;
-        let mut total: u64 = 0;
-        let mut collected_items: Vec<redis::Value> = Vec::new();
-        let mut jobs: Vec<Job> = Vec::new();
-        let mut conn = self.conn.connection();
+        // Scan the collection page by page until the requested window is
+        // covered. Each page is sorted so the window is stable across calls.
+        let mut entries: Vec<(String, Option<String>)> = Vec::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut cursor = 0;
+        while page_size > 0 && entries.len() < wanted {
+            let page = DependencyPage {
+                cursor,
+                count: DEPENDENCY_PAGE_SIZE,
+            };
+            let opts = if processed {
+                DependenciesOptions {
+                    processed: Some(page),
+                    ..Default::default()
+                }
+            } else {
+                DependenciesOptions {
+                    unprocessed: Some(page),
+                    ..Default::default()
+                }
+            };
+            let deps = self
+                .backend
+                .get_dependencies(parent_id, Some(&opts))
+                .await?;
 
-        loop {
-            let collected_len = i64::try_from(collected_items.len())
-                .map_err(|_| Error::InvalidConfig("dependency pagination overflow".to_string()))?;
-            let start_arg = start
-                .checked_add(collected_len)
-                .ok_or_else(|| Error::InvalidConfig("dependency pagination overflow".to_string()))?
-                .to_string();
-            let end_arg = end.to_string();
-            let offset_arg = offset.to_string();
-            let max_iterations = "5".to_string();
-            let fetch_jobs = "1".to_string();
-
-            let args: Vec<&[u8]> = vec![
-                start_arg.as_bytes(),
-                end_arg.as_bytes(),
-                cursor.as_bytes(),
-                offset_arg.as_bytes(),
-                max_iterations.as_bytes(),
-                fetch_jobs.as_bytes(),
-            ];
-
-            let raw = script.execute(&mut conn, &[&key], &args).await?;
-            let (next_cursor, next_offset, mut page_items, page_total, raw_jobs) =
-                parse_paginate_reply(&raw)?;
-
-            if total == 0 {
-                total = page_total;
+            let mut batch: Vec<(String, Option<String>)> = if processed {
+                deps.processed
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(key, value)| (key, Some(value)))
+                    .collect()
+            } else {
+                deps.unprocessed
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|key| (key, None))
+                    .collect()
+            };
+            batch.sort();
+            for entry in batch {
+                if seen.insert(entry.0.clone()) {
+                    entries.push(entry);
+                }
             }
 
-            for (item, raw_job) in page_items.iter().zip(raw_jobs.iter()) {
-                let Some(qualified_key) = paginate_item_key(item) else {
-                    continue;
-                };
-                let Some(split) = split_qualified_job_key(&qualified_key) else {
-                    continue;
-                };
-                // A completed child may already have been deleted by
-                // `removeOnComplete` while its key and return value remain in the
-                // parent's processed hash, so `HGETALL` yields no fields. Keep the
-                // entry and build a default job from the qualified key to preserve
-                // the one-job-per-item ordering used by the Node.js implementation.
-                let fields = Self::parse_hash_array(raw_job);
-                let mut job = Job::from_redis_hash(&split.job_id, &fields)?;
-                let keys = QueueKeys::new(&split.queue_name, Some(&split.prefix));
-                job.set_context(self.make_script_context_for_keys(keys));
-                jobs.push(job);
-            }
-
-            collected_items.append(&mut page_items);
-            cursor = next_cursor;
-            offset = next_offset;
-
-            if cursor == "0" || collected_items.len() >= page_size {
+            cursor = if processed {
+                deps.next_processed_cursor
+            } else {
+                deps.next_unprocessed_cursor
+            };
+            if cursor == 0 {
                 break;
             }
         }
 
-        let items = collected_items
-            .iter()
-            .filter_map(Self::decode_dependency_item)
-            .collect();
+        let own_qualified_name = self.backend.qualified_name();
+        let mut items = Vec::new();
+        let mut children: Vec<(String, String)> = Vec::new();
+        for (key, value) in entries.into_iter().skip(skip).take(page_size) {
+            let item = match value {
+                Some(raw) => match serde_json::from_str::<serde_json::Value>(&raw) {
+                    Ok(v) => DependencyItem {
+                        id: key.clone(),
+                        v: Some(v),
+                        err: None,
+                    },
+                    Err(err) => DependencyItem {
+                        id: key.clone(),
+                        v: None,
+                        err: Some(err.to_string()),
+                    },
+                },
+                None => DependencyItem {
+                    id: key.clone(),
+                    v: None,
+                    err: None,
+                },
+            };
+            items.push(item);
+
+            let Some((child_queue, child_id)) = split_child_key(&own_qualified_name, &key) else {
+                continue;
+            };
+            children.push((child_queue, child_id));
+        }
+
+        // Hydrate the children concurrently, in order, rather than awaiting one
+        // datastore round trip per child.
+        let hydrated: Vec<Result<Job, Error>> = futures::stream::iter(children)
+            .map(|(child_queue, child_id)| async move {
+                let child_backend = self.backend.for_queue(&child_queue)?;
+                // A completed child may already have been deleted by
+                // `removeOnComplete` while its key and return value remain in
+                // the parent's processed collection. Keep the entry and build a
+                // default job from the key to preserve the one-job-per-item
+                // ordering used by the Node.js implementation.
+                let record = child_backend
+                    .get_job(&child_id)
+                    .await?
+                    .unwrap_or_else(|| JobRecord::from_redis_hash(&child_id, &HashMap::new()));
+                let mut job = Job::from_record(record);
+                job.set_context(self.make_script_context_for(child_backend));
+                Ok(job)
+            })
+            .buffered(DEPENDENCY_HYDRATION_CONCURRENCY)
+            .collect()
+            .await;
+        let jobs = hydrated.into_iter().collect::<Result<Vec<Job>, Error>>()?;
 
         Ok(QueueDependencies { items, jobs, total })
     }
@@ -1671,21 +1045,8 @@ impl Queue {
         &self,
         job_id: &str,
     ) -> Result<HashMap<String, serde_json::Value>, Error> {
-        let processed_key = format!("{}:processed", self.keys.job_key(job_id));
-        let mut conn = self.conn.connection();
-
-        let result: HashMap<String, String> = redis::cmd("HGETALL")
-            .arg(&processed_key)
-            .query_async(&mut conn)
-            .await?;
-
-        let mut parsed = HashMap::new();
-        for (key, value) in result {
-            let parsed_value: serde_json::Value =
-                serde_json::from_str(&value).unwrap_or(serde_json::Value::String(value));
-            parsed.insert(key, parsed_value);
-        }
-        Ok(parsed)
+        let values = self.backend.get_processed_children_values(job_id).await?;
+        Ok(parse_json_values(values))
     }
 
     /// Get failure values of children that failed with ignoreDependencyOnFailure.
@@ -1693,60 +1054,23 @@ impl Queue {
         &self,
         job_id: &str,
     ) -> Result<HashMap<String, String>, Error> {
-        let failed_key = format!("{}:failed", self.keys.job_key(job_id));
-        let mut conn = self.conn.connection();
-
-        let result: HashMap<String, String> = redis::cmd("HGETALL")
-            .arg(&failed_key)
-            .query_async(&mut conn)
-            .await?;
-
-        Ok(result)
+        self.backend.get_ignored_children_failures(job_id).await
     }
 
     /// Get counts of dependencies for a parent job.
     pub async fn get_dependencies_count(&self, job_id: &str) -> Result<DependenciesCount, Error> {
-        let job_key = self.keys.job_key(job_id);
-        let processed_key = format!("{}:processed", job_key);
-        let deps_key = format!("{}:dependencies", job_key);
-        let failed_key = format!("{}:failed", job_key);
-        let unsuccessful_key = format!("{}:unsuccessful", job_key);
-
-        let mut conn = self.conn.connection();
-        let mut pipe = redis::pipe();
-        pipe.cmd("HLEN").arg(&processed_key);
-        pipe.cmd("SCARD").arg(&deps_key);
-        pipe.cmd("HLEN").arg(&failed_key);
-        pipe.cmd("ZCARD").arg(&unsuccessful_key);
-
-        let (processed, unprocessed, ignored, failed): (u64, u64, u64, u64) =
-            pipe.query_async(&mut conn).await?;
-
-        Ok(DependenciesCount {
-            processed,
-            unprocessed,
-            ignored,
-            failed,
-        })
+        self.backend.get_dependency_counts(job_id).await
     }
 
     /// Get unprocessed dependencies (children still pending).
     pub async fn get_unprocessed_dependencies(&self, job_id: &str) -> Result<Vec<String>, Error> {
-        let deps_key = format!("{}:dependencies", self.keys.job_key(job_id));
-        let mut conn = self.conn.connection();
-
-        let result: Vec<String> = redis::cmd("SMEMBERS")
-            .arg(&deps_key)
-            .query_async(&mut conn)
-            .await?;
-
-        Ok(result)
+        collect_unprocessed_dependencies(self.backend.as_ref(), job_id).await
     }
 
     /// Remove a child's dependency from its parent.
     ///
     /// `job_id` - the child job ID
-    /// `parent_key` - the fully qualified parent key (prefix:queue:parentId)
+    /// `parent_key` - the fully qualified parent key (`prefix:queue:parentId` on Redis)
     ///
     /// Returns `true` if the dependency was broken, `false` otherwise.
     pub async fn remove_child_dependency(
@@ -1754,73 +1078,14 @@ impl Queue {
         job_id: &str,
         parent_key: &str,
     ) -> Result<bool, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("removeChildDependency")
-            .ok_or_else(|| {
-                Error::InvalidConfig("removeChildDependency script not found".to_string())
-            })?
-            .clone();
-
-        let prefix_key = self.keys.key_prefix().to_string();
-        let job_key = self.keys.job_key(job_id);
-
-        let keys = vec![prefix_key];
-        let args: Vec<&[u8]> = vec![job_key.as_bytes(), parent_key.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            redis::Value::Int(0) => Ok(true),
-            redis::Value::Int(1) => Ok(false),
-            redis::Value::Int(-1) => Err(Error::InvalidConfig(format!(
-                "Missing key for job {}. removeChildDependency",
-                job_id
-            ))),
-            redis::Value::Int(-5) => Err(Error::InvalidConfig(format!(
-                "Missing key for parent job {}. removeChildDependency",
-                parent_key
-            ))),
-            _ => Ok(false),
-        }
+        self.backend
+            .remove_child_dependency(job_id, parent_key)
+            .await
     }
 
     /// Get the state of a specific job.
     pub async fn get_job_state(&self, job_id: &str) -> Result<JobState, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getState")
-            .ok_or_else(|| Error::InvalidConfig("getState script not found".to_string()))?
-            .clone();
-
-        let keys = vec![
-            self.keys.completed(),
-            self.keys.failed(),
-            self.keys.delayed(),
-            self.keys.active(),
-            self.keys.wait(),
-            self.keys.paused(),
-            self.keys.waiting_children(),
-            self.keys.prioritized(),
-        ];
-
-        let job_id_bytes = job_id.as_bytes().to_vec();
-        let args: Vec<&[u8]> = vec![&job_id_bytes];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            redis::Value::BulkString(bytes) => {
-                let state_str = String::from_utf8_lossy(&bytes);
-                Ok(JobState::from_redis_str(&state_str))
-            }
-            redis::Value::SimpleString(s) => Ok(JobState::from_redis_str(&s)),
-            _ => Ok(JobState::Unknown),
-        }
+        self.backend.get_state(job_id).await
     }
 
     /// Remove a job by its ID, together with all of its dependencies.
@@ -1838,9 +1103,9 @@ impl Queue {
     /// - `Err(_)` — the removal could not be attempted, for example because the
     ///   job belongs to a job scheduler (which must be removed via
     ///   [`Queue::remove_job_scheduler`]), or because of an underlying
-    ///   script/Redis failure.
+    ///   backend failure.
     pub async fn remove(&self, job_id: &str) -> Result<bool, Error> {
-        self.remove_job(job_id, true).await
+        self.backend.remove(job_id, true).await
     }
 
     /// Remove a job without removing its children.
@@ -1848,86 +1113,25 @@ impl Queue {
     /// Children remain in their queues and lose their parent reference. The
     /// return value follows the same semantics as [`Queue::remove`].
     pub async fn remove_without_children(&self, job_id: &str) -> Result<bool, Error> {
-        self.remove_job(job_id, false).await
-    }
-
-    async fn remove_job(&self, job_id: &str, remove_children: bool) -> Result<bool, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("removeJob")
-            .ok_or_else(|| Error::InvalidConfig("removeJob script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.job_key(job_id), self.keys.repeat()];
-        let prefix = self.keys.key_prefix();
-        let remove_children_flag = if remove_children { b"1" as &[u8] } else { b"0" };
-        let args: Vec<&[u8]> = vec![job_id.as_bytes(), remove_children_flag, prefix.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            // 1 = removed, 0 = job (or a dependency) is locked. Mirroring
-            // Node.js, a locked job is a normal "not removed" outcome rather
-            // than an error.
-            redis::Value::Int(1) => Ok(true),
-            redis::Value::Int(0) => Ok(false),
-            redis::Value::Int(code) if code < 0 => {
-                if code == crate::error::error_code::JOB_BELONGS_TO_JOB_SCHEDULER {
-                    Err(Error::Script {
-                        code,
-                        message: format!(
-                            "Job {} belongs to a job scheduler and cannot be removed directly. removeJob",
-                            job_id
-                        ),
-                    })
-                } else {
-                    Err(Error::from_script_code(code))
-                }
-            }
-            _ => Ok(false),
-        }
+        self.backend.remove(job_id, false).await
     }
 
     /// Remove all unprocessed children of a job.
     ///
-    /// This removes children that are still in the dependencies set (not yet completed/failed).
+    /// This removes children that are still pending (not yet completed/failed).
     /// Active children are skipped.
     pub async fn remove_unprocessed_children(&self, job_id: &str) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("removeUnprocessedChildren")
-            .ok_or_else(|| {
-                Error::InvalidConfig("removeUnprocessedChildren script not found".to_string())
-            })?
-            .clone();
-
-        let keys = vec![self.keys.job_key(job_id), self.keys.meta()];
-        let prefix = self.keys.key_prefix();
-        let args: Vec<&[u8]> = vec![prefix.as_bytes(), job_id.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        script.execute(&mut conn, &keys, &args).await?;
-        Ok(())
+        self.backend.remove_unprocessed_children(job_id).await
     }
 
-    /// Clean jobs from a specific set (completed, failed, etc.).
+    /// Clean jobs from a specific state (completed, failed, etc.).
     ///
     /// `grace` - Only remove jobs older than this many milliseconds.
     /// `limit` - Maximum number of jobs to remove (0 = unlimited).
-    /// `state` - Which state set to clean ("completed", "failed", "wait", "active", "delayed", "prioritized", "paused").
+    /// `state` - Which state to clean ("completed", "failed", "wait", "active", "delayed", "prioritized"; "paused" on Redis only).
     ///
     /// Returns the IDs of removed jobs.
     pub async fn clean(&self, grace: u64, limit: u32, state: &str) -> Result<Vec<String>, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("cleanJobsInSet")
-            .ok_or_else(|| Error::InvalidConfig("cleanJobsInSet script not found".to_string()))?
-            .clone();
-
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
@@ -1935,93 +1139,38 @@ impl Queue {
         let timestamp = now.saturating_sub(grace);
 
         // Normalize "waiting" to "wait"
-        let normalized = if state == "waiting" { "wait" } else { state };
-
-        let set_key = match normalized {
-            "completed" => self.keys.completed(),
-            "failed" => self.keys.failed(),
-            "wait" => self.keys.wait(),
-            "active" => self.keys.active(),
-            "delayed" => self.keys.delayed(),
-            "paused" => self.keys.paused(),
-            "prioritized" => self.keys.prioritized(),
+        let job_state = match if state == "waiting" { "wait" } else { state } {
+            "completed" => JobState::Completed,
+            "failed" => JobState::Failed,
+            "wait" => JobState::Waiting,
+            "active" => JobState::Active,
+            "delayed" => JobState::Delayed,
+            "prioritized" => JobState::Prioritized,
+            // The paused list has no portable meaning: Redis only.
+            "paused" => {
+                return match self.redis() {
+                    Some(redis) => {
+                        redis
+                            .clean_jobs_by_name("paused", timestamp, limit as u64)
+                            .await
+                    }
+                    None => Err(Error::InvalidConfig(
+                        "cleaning the paused state is only supported by the Redis backend"
+                            .to_string(),
+                    )),
+                };
+            }
             _ => return Err(Error::InvalidConfig(format!("invalid state: {}", state))),
         };
 
-        let max_per_call = if limit == 0 {
-            10000u32
-        } else {
-            limit.min(10000)
-        };
-        let max_total = if limit == 0 { u32::MAX } else { limit };
-        let mut all_deleted: Vec<String> = Vec::new();
-
-        loop {
-            let keys = vec![set_key.clone(), self.keys.events(), self.keys.repeat()];
-
-            let prefix = self.keys.key_prefix();
-            let ts_str = timestamp.to_string();
-            let limit_str = max_per_call.to_string();
-
-            let args: Vec<&[u8]> = vec![
-                prefix.as_bytes(),
-                ts_str.as_bytes(),
-                limit_str.as_bytes(),
-                normalized.as_bytes(),
-            ];
-
-            let mut conn = self.conn.connection();
-            let result = script.execute(&mut conn, &keys, &args).await?;
-
-            let batch: Vec<String> = match result {
-                redis::Value::Array(arr) => arr
-                    .into_iter()
-                    .filter_map(|v| match v {
-                        redis::Value::BulkString(bytes) => {
-                            Some(String::from_utf8_lossy(&bytes).to_string())
-                        }
-                        redis::Value::SimpleString(s) => Some(s),
-                        _ => None,
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            };
-
-            let batch_len = batch.len() as u32;
-            all_deleted.extend(batch);
-
-            if batch_len < max_per_call || all_deleted.len() as u32 >= max_total {
-                break;
-            }
-        }
-
-        Ok(all_deleted)
+        self.backend
+            .clean_jobs(job_state, timestamp, limit as u64)
+            .await
     }
 
     /// Drain the queue (remove all waiting and delayed jobs).
     pub async fn drain(&self, delayed: bool) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("drain")
-            .ok_or_else(|| Error::InvalidConfig("drain script not found".to_string()))?
-            .clone();
-
-        let keys = vec![
-            self.keys.wait(),
-            self.keys.paused(),
-            self.keys.delayed(),
-            self.keys.prioritized(),
-            self.keys.repeat(),
-        ];
-
-        let delayed_str = if delayed { "1" } else { "0" };
-        let prefix = self.keys.key_prefix();
-        let args: Vec<&[u8]> = vec![prefix.as_bytes(), delayed_str.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        script.execute(&mut conn, &keys, &args).await?;
-
+        self.backend.drain(delayed).await?;
         debug!(delayed, "queue drained");
         Ok(())
     }
@@ -2037,13 +1186,15 @@ impl Queue {
         count: u32,
         timestamp: Option<u64>,
     ) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("moveJobsToWait")
-            .ok_or_else(|| Error::InvalidConfig("moveJobsToWait script not found".to_string()))?
-            .clone();
-
+        let job_state = match state {
+            "failed" => JobState::Failed,
+            "completed" => JobState::Completed,
+            other => {
+                return Err(Error::InvalidConfig(format!(
+                    "only completed or failed jobs can be retried, got {other}"
+                )))
+            }
+        };
         let ts = timestamp.unwrap_or_else(|| {
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2051,30 +1202,12 @@ impl Queue {
                 .as_millis() as u64
         });
 
-        let keys = vec![
-            self.keys.key_prefix(),
-            self.keys.events(),
-            self.keys.get(state),
-            self.keys.wait(),
-            self.keys.paused(),
-            self.keys.meta(),
-            self.keys.active(),
-            self.keys.marker(),
-        ];
-
-        let count_str = count.to_string();
-        let ts_str = ts.to_string();
-
-        let mut conn = self.conn.connection();
-        loop {
-            let args: Vec<&[u8]> = vec![count_str.as_bytes(), ts_str.as_bytes(), state.as_bytes()];
-            let result = script.execute(&mut conn, &keys, &args).await?;
-
-            match result {
-                redis::Value::Int(1) => continue,
-                _ => break,
-            }
-        }
+        while self
+            .backend
+            .retry_finished_jobs(job_state, count as u64, ts)
+            .await?
+            > 0
+        {}
 
         debug!(state, "retry_jobs completed");
         Ok(())
@@ -2084,38 +1217,7 @@ impl Queue {
     ///
     /// - `count`: max jobs to promote per batch (default: 1000)
     pub async fn promote_jobs(&self, count: u32) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("moveJobsToWait")
-            .ok_or_else(|| Error::InvalidConfig("moveJobsToWait script not found".to_string()))?
-            .clone();
-
-        let keys = vec![
-            self.keys.key_prefix(),
-            self.keys.events(),
-            self.keys.delayed(),
-            self.keys.wait(),
-            self.keys.paused(),
-            self.keys.meta(),
-            self.keys.active(),
-            self.keys.marker(),
-        ];
-
-        let count_str = count.to_string();
-        // Use MAX_VALUE equivalent for timestamp so all delayed jobs match
-        let ts_str = "9007199254740991".to_string(); // Number.MAX_SAFE_INTEGER
-
-        let mut conn = self.conn.connection();
-        loop {
-            let args: Vec<&[u8]> = vec![count_str.as_bytes(), ts_str.as_bytes(), b"delayed"];
-            let result = script.execute(&mut conn, &keys, &args).await?;
-
-            match result {
-                redis::Value::Int(1) => continue,
-                _ => break,
-            }
-        }
+        while self.backend.promote_jobs(count as u64).await? > 0 {}
 
         debug!("promote_jobs completed");
         Ok(())
@@ -2123,96 +1225,47 @@ impl Queue {
 
     /// Override the rate limit to be active for the next jobs.
     ///
-    /// Sets the rate limiter key to MAX value with the given TTL,
-    /// preventing any new jobs from being processed until it expires.
+    /// Rate limits the whole queue for the given TTL, preventing any new jobs
+    /// from being processed until it expires.
     pub async fn rate_limit(&self, expire_time_ms: u64) -> Result<(), Error> {
-        let limiter_key = self.keys.limiter();
-        let mut conn = self.conn.connection();
-
-        redis::cmd("SET")
-            .arg(&limiter_key)
-            .arg("9007199254740991") // Number.MAX_SAFE_INTEGER
-            .arg("PX")
-            .arg(expire_time_ms)
-            .query_async::<()>(&mut conn)
-            .await?;
-
-        Ok(())
+        self.backend.set_rate_limit(expire_time_ms).await
     }
 
-    /// Remove the rate limit key, allowing processing to resume immediately.
+    /// Remove the rate limit, allowing processing to resume immediately.
     pub async fn remove_rate_limit_key(&self) -> Result<bool, Error> {
-        let limiter_key = self.keys.limiter();
-        let mut conn = self.conn.connection();
-
-        let result: u32 = redis::cmd("DEL")
-            .arg(&limiter_key)
-            .query_async(&mut conn)
-            .await?;
-
-        Ok(result > 0)
+        self.backend.remove_rate_limit().await
     }
 
-    /// Set global concurrency limit (stored in queue meta hash).
+    /// Set global concurrency limit (stored in the queue metadata).
     /// Limits the total number of active jobs across all workers for this queue.
     pub async fn set_global_concurrency(&self, concurrency: u64) -> Result<(), Error> {
-        let meta_key = self.keys.meta();
-        let mut conn = self.conn.connection();
-
-        redis::cmd("HSET")
-            .arg(&meta_key)
-            .arg("concurrency")
-            .arg(concurrency)
-            .query_async::<()>(&mut conn)
-            .await?;
-
-        Ok(())
+        self.backend
+            .set_queue_meta(&[("concurrency".to_string(), concurrency.to_string())])
+            .await
     }
 
-    /// Remove global concurrency limit from queue meta.
+    /// Remove global concurrency limit from the queue metadata.
     pub async fn remove_global_concurrency(&self) -> Result<(), Error> {
-        let meta_key = self.keys.meta();
-        let mut conn = self.conn.connection();
-
-        redis::cmd("HDEL")
-            .arg(&meta_key)
-            .arg("concurrency")
-            .query_async::<()>(&mut conn)
-            .await?;
-
-        Ok(())
+        self.backend
+            .remove_queue_meta_fields(&["concurrency"])
+            .await
     }
 
-    /// Set global rate limit (stored in queue meta hash).
+    /// Set global rate limit (stored in the queue metadata).
     pub async fn set_global_rate_limit(&self, max: u64, duration: u64) -> Result<(), Error> {
-        let meta_key = self.keys.meta();
-        let mut conn = self.conn.connection();
-
-        redis::cmd("HSET")
-            .arg(&meta_key)
-            .arg("max")
-            .arg(max)
-            .arg("duration")
-            .arg(duration)
-            .query_async::<()>(&mut conn)
-            .await?;
-
-        Ok(())
+        self.backend
+            .set_queue_meta(&[
+                ("max".to_string(), max.to_string()),
+                ("duration".to_string(), duration.to_string()),
+            ])
+            .await
     }
 
-    /// Remove global rate limit values from queue meta.
+    /// Remove global rate limit values from the queue metadata.
     pub async fn remove_global_rate_limit(&self) -> Result<(), Error> {
-        let meta_key = self.keys.meta();
-        let mut conn = self.conn.connection();
-
-        redis::cmd("HDEL")
-            .arg(&meta_key)
-            .arg("max")
-            .arg("duration")
-            .query_async::<()>(&mut conn)
-            .await?;
-
-        Ok(())
+        self.backend
+            .remove_queue_meta_fields(&["max", "duration"])
+            .await
     }
 
     /// Return the time-to-live (in ms) for the rate-limited key.
@@ -2222,62 +1275,20 @@ impl Queue {
     /// whether the max is exceeded. Returns `0` when not rate limited and
     /// `-2`/`-1` mirror Redis `PTTL` semantics (no key / no expiry).
     pub async fn get_rate_limit_ttl(&self, max_jobs: Option<u64>) -> Result<i64, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getRateLimitTtl")
-            .ok_or_else(|| Error::InvalidConfig("getRateLimitTtl script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.limiter(), self.keys.meta()];
-        let max_jobs_str = max_jobs
-            .map(|m| m.to_string())
-            .unwrap_or_else(|| "0".to_string());
-        let args: Vec<&[u8]> = vec![max_jobs_str.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            redis::Value::Int(n) => Ok(n),
-            _ => Ok(0),
-        }
+        self.backend.get_rate_limit_ttl(max_jobs.unwrap_or(0)).await
     }
 
     /// Return the global concurrency value, or `None` when not set.
     pub async fn get_global_concurrency(&self) -> Result<Option<u64>, Error> {
-        let meta_key = self.keys.meta();
-        let mut conn = self.conn.connection();
-
-        let value: Option<String> = redis::cmd("HGET")
-            .arg(&meta_key)
-            .arg("concurrency")
-            .query_async(&mut conn)
-            .await?;
-
+        let value = self.backend.get_queue_meta_field("concurrency").await?;
         Ok(value.and_then(|v| v.parse::<u64>().ok()))
     }
 
     /// Return the global rate limit as `(max, duration)`, or `None` when not set.
     pub async fn get_global_rate_limit(&self) -> Result<Option<(u64, u64)>, Error> {
-        let meta_key = self.keys.meta();
-        let mut conn = self.conn.connection();
-
-        let values: Vec<Option<String>> = redis::cmd("HMGET")
-            .arg(&meta_key)
-            .arg("max")
-            .arg("duration")
-            .query_async(&mut conn)
-            .await?;
-
-        let max = values
-            .first()
-            .and_then(|v| v.as_ref())
-            .and_then(|v| v.parse::<u64>().ok());
-        let duration = values
-            .get(1)
-            .and_then(|v| v.as_ref())
-            .and_then(|v| v.parse::<u64>().ok());
+        let meta = self.backend.get_queue_meta().await?;
+        let max = meta.get("max").and_then(|v| v.parse::<u64>().ok());
+        let duration = meta.get("duration").and_then(|v| v.parse::<u64>().ok());
 
         match (max, duration) {
             (Some(m), Some(d)) => Ok(Some((m, d))),
@@ -2287,32 +1298,15 @@ impl Queue {
 
     /// Remove a deduplication key if the stored job ID matches the given one.
     ///
-    /// Uses the `removeDeduplicationKey` Lua script for atomic check-and-delete.
+    /// The check and the removal are atomic.
     pub async fn remove_deduplication_key(
         &self,
         deduplication_id: &str,
         job_id: &str,
     ) -> Result<bool, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("removeDeduplicationKey")
-            .ok_or_else(|| {
-                Error::InvalidConfig("removeDeduplicationKey script not found".to_string())
-            })?
-            .clone();
-
-        let dedup_key = format!("{}:de:{}", self.keys.base(), deduplication_id);
-        let keys = vec![dedup_key];
-        let args: Vec<&[u8]> = vec![job_id.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            redis::Value::Int(1) => Ok(true),
-            _ => Ok(false),
-        }
+        self.backend
+            .remove_deduplication_key(deduplication_id, job_id)
+            .await
     }
 
     /// Get the job ID stored for a given deduplication ID.
@@ -2322,22 +1316,9 @@ impl Queue {
         &self,
         deduplication_id: &str,
     ) -> Result<Option<String>, Error> {
-        let dedup_key = format!("{}:de:{}", self.keys.base(), deduplication_id);
-        let mut conn = self.conn.connection();
-        let result: redis::Value = redis::cmd("GET")
-            .arg(&dedup_key)
-            .query_async(&mut conn)
+        self.backend
+            .get_deduplication_job_id(deduplication_id)
             .await
-            .map_err(Error::Redis)?;
-
-        match result {
-            redis::Value::BulkString(bytes) => {
-                Ok(Some(String::from_utf8_lossy(&bytes).to_string()))
-            }
-            redis::Value::SimpleString(s) => Ok(Some(s)),
-            redis::Value::Nil => Ok(None),
-            _ => Ok(None),
-        }
     }
 
     /// Get the job ID that started a debounced state.
@@ -2353,16 +1334,10 @@ impl Queue {
     ///
     /// **Deprecated:** use [`Queue::remove_deduplication_key`] instead. Provided
     /// for parity with the legacy Node.js `Queue.removeDebounceKey`. Unlike the
-    /// deduplication variant, this performs a plain `DEL` without checking the
-    /// stored job ID.
+    /// deduplication variant, this removes the key without checking the stored
+    /// job ID.
     pub async fn remove_debounce_key(&self, id: &str) -> Result<u64, Error> {
-        let dedup_key = format!("{}:de:{}", self.keys.base(), id);
-        let mut conn = self.conn.connection();
-        let deleted: u64 = redis::cmd("DEL")
-            .arg(&dedup_key)
-            .query_async(&mut conn)
-            .await?;
-        Ok(deleted)
+        Ok(u64::from(self.backend.delete_deduplication_key(id).await?))
     }
 
     /// Get logs for a specific job.
@@ -2375,120 +1350,66 @@ impl Queue {
         end: isize,
         asc: bool,
     ) -> Result<(Vec<String>, usize), Error> {
-        let logs_key = format!("{}{}:logs", self.keys.key_prefix(), job_id);
-        let mut conn = self.conn.connection();
+        let (start, end) = (start as i64, end as i64);
+        if asc {
+            let (logs, count) = self.backend.get_job_logs(job_id, start, end).await?;
+            return Ok((logs, count as usize));
+        }
 
-        let (logs, count): (Vec<String>, usize) = if asc {
-            redis::pipe()
-                .cmd("LRANGE")
-                .arg(&logs_key)
-                .arg(start)
-                .arg(end)
-                .cmd("LLEN")
-                .arg(&logs_key)
-                .query_async(&mut conn)
-                .await?
-        } else {
-            let actual_start = -(end + 1);
-            let actual_end = -(start + 1);
-            let (mut logs, count): (Vec<String>, usize) = redis::pipe()
-                .cmd("LRANGE")
-                .arg(&logs_key)
-                .arg(actual_start)
-                .arg(actual_end)
-                .cmd("LLEN")
-                .arg(&logs_key)
-                .query_async(&mut conn)
-                .await?;
-            logs.reverse();
-            (logs, count)
+        // Newest first: map the requested positions, counted from the last row,
+        // onto positions counted from the first row.
+        let (_, count) = self.backend.get_job_logs(job_id, 0, 0).await?;
+        let total = count as i64;
+        let from_start = |position: i64| {
+            if position < 0 {
+                total + position
+            } else {
+                position
+            }
         };
+        let first = total - 1 - from_start(end);
+        let last = total - 1 - from_start(start);
+        if total == 0 || last < 0 || first > last {
+            return Ok((Vec::new(), count as usize));
+        }
 
-        Ok((logs, count))
+        let (mut logs, count) = self
+            .backend
+            .get_job_logs(job_id, first.max(0), last.min(total - 1))
+            .await?;
+        logs.reverse();
+        Ok((logs, count as usize))
     }
 
     /// Trim the event stream to approximately `max_length` entries.
     pub async fn trim_events(&self, max_length: usize) -> Result<usize, Error> {
-        let mut conn = self.conn.connection();
-        let trimmed: usize = redis::cmd("XTRIM")
-            .arg(self.keys.events())
-            .arg("MAXLEN")
-            .arg("~")
-            .arg(max_length)
-            .query_async(&mut conn)
-            .await?;
-        Ok(trimmed)
+        Ok(self.backend.trim_events(max_length as u64).await? as usize)
     }
 
     /// Update a job's progress by id, without loading the job first.
     ///
-    /// Mirrors Node.js `Queue.updateJobProgress`: runs the `updateProgress`
-    /// script which sets the job's `progress` field and emits a `progress`
-    /// event on the queue's event stream.
+    /// Mirrors Node.js `Queue.updateJobProgress`: sets the job's `progress` field
+    /// and emits a `progress` event on the queue's event stream.
     pub async fn update_job_progress(
         &self,
         job_id: &str,
         progress: crate::types::JobProgress,
     ) -> Result<(), Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("updateProgress")
-            .ok_or_else(|| Error::InvalidConfig("updateProgress script not found".to_string()))?
-            .clone();
-
-        let job_key = self.keys.job_key(job_id);
-        let events_key = self.keys.events();
-        let meta_key = self.keys.meta();
-        let progress_json = serialize_progress_for_script(&progress)?;
-
-        let keys = vec![job_key, events_key, meta_key];
-        let args: Vec<&[u8]> = vec![job_id.as_bytes(), progress_json.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result: redis::Value = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            _ => Ok(()),
-        }
+        self.backend.update_progress(job_id, &progress).await
     }
 
-    /// Obliterate the queue (remove all keys).
+    /// Obliterate the queue (remove all of its jobs and metadata).
     ///
     /// When `force` is true, automatically pauses the queue first.
     pub async fn obliterate(&self, force: bool, count: usize) -> Result<(), Error> {
-        // The script requires the queue to be paused
+        // The queue must be paused first.
         if force {
             let _ = self.pause().await;
         }
 
-        let script = self
-            .conn
-            .scripts()
-            .get("obliterate")
-            .ok_or_else(|| Error::InvalidConfig("obliterate script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.meta(), self.keys.key_prefix()];
-        let count_str = count.to_string();
-        let force_str = if force { "1" } else { "0" };
-
-        let mut conn = self.conn.connection();
-        loop {
-            let args: Vec<&[u8]> = vec![count_str.as_bytes(), force_str.as_bytes()];
-            let result = script.execute(&mut conn, &keys, &args).await?;
-
-            match result {
-                redis::Value::Nil => break,
-                redis::Value::Int(0) => break,
-                redis::Value::Int(1) => continue, // more to delete
-                redis::Value::Int(code) if code < 0 => {
-                    return Err(Error::from_script_code(code));
-                }
-                _ => break,
-            }
-        }
+        // The backend removes up to `count` jobs per call and reports whether
+        // more remain.
+        while self.backend.obliterate(force, count as u64).await? > 0 {}
 
         debug!(force, "queue obliterated");
         Ok(())
@@ -2499,7 +1420,7 @@ impl Queue {
     /// Create or update a job scheduler.
     ///
     /// Creates a scheduled repeating job that will run on a cron pattern or at
-    /// fixed intervals. The scheduler is persisted in Redis and will create
+    /// fixed intervals. The scheduler is persisted by the backend and will create
     /// the next delayed job automatically after each execution.
     ///
     /// # Arguments
@@ -2516,7 +1437,7 @@ impl Queue {
         job_data: Option<serde_json::Value>,
         job_opts: Option<JobOptions>,
     ) -> Result<Option<Job>, Error> {
-        use crate::job_scheduler::{next_cron_millis, pack_delayed_job_opts, pack_scheduler_opts};
+        use crate::job_scheduler::next_cron_millis;
 
         // Validation
         if repeat_opts.pattern.is_some() && repeat_opts.every.is_some() {
@@ -2571,7 +1492,7 @@ impl Queue {
                 )?
             }
         } else {
-            // For `every`, nextMillis is not computed here — the Lua script handles it
+            // For `every`, nextMillis is not computed here — the backend handles it
             None
         };
 
@@ -2589,82 +1510,52 @@ impl Queue {
         } else {
             None
         };
+        let effective_offset = offset.unwrap_or(0);
+        let next = next_millis.unwrap_or(0);
 
-        // Pack arguments for Lua script
-        let scheduler_opts_packed = pack_scheduler_opts(effective_name, &repeat_opts);
-        let template_data_json =
-            serde_json::to_string(&effective_data).unwrap_or_else(|_| "{}".to_string());
-        let template_opts_packed = self.pack_job_opts_from_options(&effective_opts);
-        let delayed_job_opts_packed = pack_delayed_job_opts(
-            &effective_opts,
-            job_scheduler_id,
-            next_millis.unwrap_or(0),
-            iteration_count,
-            offset,
-            &repeat_opts,
-        );
+        // The job of the first iteration: the retention options propagate to
+        // every iteration, together with the repeat options.
+        let first_job_opts = JobOptions {
+            delay: Some((next + effective_offset).saturating_sub(now)),
+            timestamp: Some(now),
+            job_id: Some(format!("repeat:{}:{}", job_scheduler_id, next)),
+            repeat_job_key: Some(job_scheduler_id.to_string()),
+            repeat: Some(RepeatJobOptions {
+                pattern: repeat_opts.pattern.clone(),
+                every: repeat_opts.every,
+                count: Some(iteration_count),
+                offset: Some(effective_offset).filter(|offset| *offset > 0),
+                start_date: repeat_opts.start_date,
+                end_date: repeat_opts.end_date,
+                tz: repeat_opts.tz.clone(),
+                limit: repeat_opts.limit,
+            }),
+            ..effective_opts.clone()
+        };
 
-        let script = self
-            .conn
-            .scripts()
-            .get("addJobScheduler")
-            .ok_or_else(|| Error::InvalidConfig("addJobScheduler script not found".to_string()))?
-            .clone();
+        let scheduler = NewJobScheduler {
+            id: job_scheduler_id.to_string(),
+            next_millis: next,
+            name: effective_name.to_string(),
+            pattern: repeat_opts.pattern.clone(),
+            every: repeat_opts.every,
+            tz: repeat_opts.tz.clone(),
+            limit: repeat_opts.limit,
+            offset: repeat_opts.offset,
+            start_date: repeat_opts.start_date,
+            end_date: repeat_opts.end_date,
+            template_data: Some(effective_data.clone()),
+            template_opts: Some(effective_opts.clone()),
+            job_opts: first_job_opts,
+            producer_id: None,
+        };
 
-        // KEYS[1-11]
-        let keys = vec![
-            self.keys.repeat(),      // KEYS[1]
-            self.keys.delayed(),     // KEYS[2]
-            self.keys.wait(),        // KEYS[3]
-            self.keys.paused(),      // KEYS[4]
-            self.keys.meta(),        // KEYS[5]
-            self.keys.prioritized(), // KEYS[6]
-            self.keys.marker(),      // KEYS[7]
-            self.keys.id(),          // KEYS[8]
-            self.keys.events(),      // KEYS[9]
-            self.keys.pc(),          // KEYS[10]
-            self.keys.active(),      // KEYS[11]
-        ];
+        let (job_id, _delay) = self.backend.add_job_scheduler(&scheduler).await?;
 
-        // ARGV
-        let next_millis_str = next_millis.unwrap_or(0).to_string();
-        let timestamp_str = now.to_string();
-        let prefix = self.keys.key_prefix();
-        let producer_key = Vec::new(); // empty for non-flow jobs
-
-        let args: Vec<&[u8]> = vec![
-            next_millis_str.as_bytes(),    // ARGV[1]
-            &scheduler_opts_packed,        // ARGV[2]
-            job_scheduler_id.as_bytes(),   // ARGV[3]
-            template_data_json.as_bytes(), // ARGV[4]
-            &template_opts_packed,         // ARGV[5]
-            &delayed_job_opts_packed,      // ARGV[6]
-            timestamp_str.as_bytes(),      // ARGV[7]
-            prefix.as_bytes(),             // ARGV[8]
-            &producer_key,                 // ARGV[9]
-        ];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        // Parse result: the script returns [jobId, delay] on success
-        match result {
-            redis::Value::Array(ref arr) if arr.len() >= 2 => {
-                let job_id = match &arr[0] {
-                    redis::Value::BulkString(bytes) => String::from_utf8_lossy(bytes).to_string(),
-                    redis::Value::SimpleString(s) => s.clone(),
-                    redis::Value::Int(n) => n.to_string(),
-                    _ => return Ok(None),
-                };
-
-                let mut job = Job::new(effective_name, effective_data, Some(effective_opts));
-                job.set_id(job_id);
-                job.set_context(self.make_script_context());
-                Ok(Some(job))
-            }
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            _ => Ok(None),
-        }
+        let mut job = Job::new(effective_name, effective_data, Some(effective_opts));
+        job.set_id(job_id);
+        job.set_context(self.make_script_context());
+        Ok(Some(job))
     }
 
     /// Get a job scheduler by its ID.
@@ -2672,44 +1563,7 @@ impl Queue {
         &self,
         job_scheduler_id: &str,
     ) -> Result<Option<crate::job_scheduler::JobSchedulerJson>, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("getJobScheduler")
-            .ok_or_else(|| Error::InvalidConfig("getJobScheduler script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.repeat()];
-        let args: Vec<&[u8]> = vec![job_scheduler_id.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        // Result is [hash_fields_array, score_string]
-        match result {
-            redis::Value::Array(ref arr) if arr.len() >= 2 => {
-                let fields = Self::parse_hash_array(&arr[0]);
-                if fields.is_empty() {
-                    return Ok(None);
-                }
-                let next_millis = match &arr[1] {
-                    redis::Value::BulkString(bytes) => {
-                        String::from_utf8_lossy(bytes).parse::<u64>().ok()
-                    }
-                    redis::Value::SimpleString(s) => s.parse::<u64>().ok(),
-                    redis::Value::Int(n) => Some(*n as u64),
-                    _ => None,
-                };
-                Ok(Some(crate::job_scheduler::parse_scheduler_hash(
-                    job_scheduler_id,
-                    &fields,
-                    next_millis,
-                )))
-            }
-            redis::Value::Nil => Ok(None),
-            redis::Value::Array(ref arr) if arr.is_empty() => Ok(None),
-            _ => Ok(None),
-        }
+        self.backend.get_job_scheduler(job_scheduler_id).await
     }
 
     /// Get a paginated list of job schedulers.
@@ -2721,42 +1575,15 @@ impl Queue {
         end: isize,
         asc: bool,
     ) -> Result<Vec<crate::job_scheduler::JobSchedulerJson>, Error> {
-        let mut conn = self.conn.connection();
-        let repeat_key = self.keys.repeat();
+        let ranked = self
+            .backend
+            .get_job_schedulers_range(start as i64, end as i64, asc)
+            .await?;
 
-        // Get members with scores
-        let results: Vec<(String, f64)> = if asc {
-            redis::cmd("ZRANGE")
-                .arg(&repeat_key)
-                .arg(start)
-                .arg(end)
-                .arg("WITHSCORES")
-                .query_async(&mut conn)
-                .await?
-        } else {
-            redis::cmd("ZREVRANGE")
-                .arg(&repeat_key)
-                .arg(start)
-                .arg(end)
-                .arg("WITHSCORES")
-                .query_async(&mut conn)
-                .await?
-        };
-
-        let mut schedulers = Vec::with_capacity(results.len());
-        for (scheduler_id, score) in &results {
-            let scheduler_hash_key = format!("{}repeat:{}", self.keys.key_prefix(), scheduler_id);
-            let fields: std::collections::HashMap<String, String> = redis::cmd("HGETALL")
-                .arg(&scheduler_hash_key)
-                .query_async(&mut conn)
-                .await?;
-
-            if !fields.is_empty() {
-                schedulers.push(crate::job_scheduler::parse_scheduler_hash(
-                    scheduler_id,
-                    &fields,
-                    Some(*score as u64),
-                ));
+        let mut schedulers = Vec::with_capacity(ranked.len());
+        for scheduler in ranked {
+            if let Some(found) = self.backend.get_job_scheduler(&scheduler.id).await? {
+                schedulers.push(found);
             }
         }
 
@@ -2765,12 +1592,7 @@ impl Queue {
 
     /// Get the total number of job schedulers.
     pub async fn get_job_schedulers_count(&self) -> Result<u64, Error> {
-        let mut conn = self.conn.connection();
-        let count: u64 = redis::cmd("ZCARD")
-            .arg(self.keys.repeat())
-            .query_async(&mut conn)
-            .await?;
-        Ok(count)
+        self.backend.get_job_schedulers_count().await
     }
 
     /// Remove a job scheduler by its ID.
@@ -2778,124 +1600,44 @@ impl Queue {
     /// Also removes the next scheduled delayed job if one exists.
     /// Returns `true` if the scheduler was found and removed.
     pub async fn remove_job_scheduler(&self, job_scheduler_id: &str) -> Result<bool, Error> {
-        let script = self
-            .conn
-            .scripts()
-            .get("removeJobScheduler")
-            .ok_or_else(|| Error::InvalidConfig("removeJobScheduler script not found".to_string()))?
-            .clone();
-
-        let keys = vec![self.keys.repeat(), self.keys.delayed(), self.keys.events()];
-
-        let prefix = self.keys.key_prefix();
-        let args: Vec<&[u8]> = vec![job_scheduler_id.as_bytes(), prefix.as_bytes()];
-
-        let mut conn = self.conn.connection();
-        let result = script.execute(&mut conn, &keys, &args).await?;
-
-        match result {
-            redis::Value::Int(0) => Ok(true),  // 0 = success (removed)
-            redis::Value::Int(1) => Ok(false), // 1 = not found
-            _ => Ok(false),
-        }
+        self.backend.remove_job_scheduler(job_scheduler_id).await
     }
 
-    /// Parse a Redis hash array (alternating key/value) into a HashMap.
-    fn parse_hash_array(value: &redis::Value) -> std::collections::HashMap<String, String> {
-        let mut map = std::collections::HashMap::new();
-        if let redis::Value::Array(arr) = value {
-            let mut iter = arr.iter();
-            while let (Some(key_val), Some(val_val)) = (iter.next(), iter.next()) {
-                let key = match key_val {
-                    redis::Value::BulkString(b) => String::from_utf8_lossy(b).to_string(),
-                    redis::Value::SimpleString(s) => s.clone(),
-                    _ => continue,
-                };
-                let val = match val_val {
-                    redis::Value::BulkString(b) => String::from_utf8_lossy(b).to_string(),
-                    redis::Value::SimpleString(s) => s.clone(),
-                    redis::Value::Int(n) => n.to_string(),
-                    _ => String::new(),
-                };
-                map.insert(key, val);
-            }
-        }
-        map
-    }
-
-    /// Decode one dependency item, matching Node.js `Queue.getDependencies`.
-    fn decode_dependency_item(item: &redis::Value) -> Option<DependencyItem> {
-        match item {
-            redis::Value::Array(pair) => {
-                let id = pair.first().and_then(value_to_string)?;
-                let raw = pair.get(1).and_then(value_to_string).unwrap_or_default();
-                match serde_json::from_str::<serde_json::Value>(&raw) {
-                    Ok(v) => Some(DependencyItem {
-                        id,
-                        v: Some(v),
-                        err: None,
-                    }),
-                    Err(err) => Some(DependencyItem {
-                        id,
-                        v: None,
-                        err: Some(err.to_string()),
-                    }),
-                }
-            }
-            other => {
-                let id = value_to_string(other)?;
-                Some(DependencyItem {
-                    id,
-                    v: None,
-                    err: None,
-                })
-            }
-        }
-    }
-
-    /// Pack job options from a JobOptions struct into msgpack (for template opts).
-    fn pack_job_opts_from_options(&self, opts: &JobOptions) -> Vec<u8> {
-        use rmp::encode::*;
-
-        let mut entries: Vec<(&str, Vec<u8>)> = Vec::new();
-
-        if let Some(attempts) = opts.attempts {
-            let mut b = Vec::new();
-            write_uint(&mut b, attempts as u64).unwrap();
-            entries.push(("attempts", b));
-        }
-        if let Some(ref backoff) = opts.backoff {
-            let b = Self::encode_backoff(backoff);
-            entries.push(("backoff", b));
-        }
-        if let Some(ref roc) = opts.remove_on_complete {
-            let b = Self::encode_remove_on_finish(roc);
-            entries.push(("removeOnComplete", b));
-        }
-        if let Some(ref rof) = opts.remove_on_fail {
-            let b = Self::encode_remove_on_finish(rof);
-            entries.push(("removeOnFail", b));
-        }
-        if let Some(priority) = opts.priority {
-            if priority > 0 {
-                let mut b = Vec::new();
-                write_uint(&mut b, priority as u64).unwrap();
-                entries.push(("priority", b));
-            }
-        }
-
-        let mut buf = Vec::with_capacity(64);
-        write_map_len(&mut buf, entries.len() as u32).unwrap();
-        for (key, val) in &entries {
-            write_str(&mut buf, key).unwrap();
-            buf.extend_from_slice(val);
-        }
-        buf
-    }
-
-    /// Close the queue connection.
+    /// Close the queue's backend.
+    ///
+    /// Connections owned by the backend are released; a connection supplied
+    /// with [`Queue::with_connection`] is left open. A backend supplied with
+    /// [`Queue::with_backend`] is closed too, so other components sharing it
+    /// stop working.
     pub async fn close(&self) {
-        self.conn.close().await;
+        let _ = self.backend.close().await;
+    }
+}
+
+/// Split the key of a child job into the reference of its queue and its job id.
+///
+/// A child is identified by `{qualified_name}:{id}`, where the qualified name
+/// has as many `:`-separated segments as the one of the parent's queue
+/// (`{prefix}:{queue}` on Redis, the bare queue name on PostgreSQL). Prefixes
+/// and queue names never contain `:`, so everything after those segments is the
+/// job id, however many `:` it contains.
+pub(crate) fn split_child_key(own_qualified_name: &str, key: &str) -> Option<(String, String)> {
+    match own_qualified_name.matches(':').count() {
+        0 => {
+            let (queue, job_id) = key.split_once(':')?;
+            if queue.is_empty() || job_id.is_empty() {
+                return None;
+            }
+            Some((queue.to_string(), job_id.to_string()))
+        }
+        1 => {
+            let split = split_qualified_job_key(key)?;
+            Some((
+                format!("{}:{}", split.prefix, split.queue_name),
+                split.job_id,
+            ))
+        }
+        _ => None,
     }
 }
 
@@ -3182,6 +1924,15 @@ fn escape_prometheus_label_value(value: &str) -> String {
         .replace('\n', "\\n")
 }
 
+/// Stands for a space in a client name inside a `CLIENT LIST` line. Redis
+/// client names never hold spaces, and PostgreSQL replaces control characters in
+/// an `application_name`, so no real name carries it.
+pub(crate) const SPACE_IN_NAME: char = '\u{1}';
+
+fn escape_client_name_spaces(name: &str) -> String {
+    name.replace(' ', &SPACE_IN_NAME.to_string())
+}
+
 /// Parse the output of Redis `CLIENT LIST` and return the info maps for clients
 /// belonging to this queue.
 /// Mirrors Node.js `QueueGetters.parseClientList`: each line is a space-
@@ -3196,6 +1947,10 @@ fn parse_client_list(
     named_prefix: &str,
 ) -> Vec<HashMap<String, String>> {
     let mut clients = Vec::new();
+    // A backend whose client names can hold spaces (PostgreSQL) reports each
+    // one as `SPACE_IN_NAME`, so it survives the split on spaces below.
+    let unnamed = escape_client_name_spaces(unnamed);
+    let named_prefix = escape_client_name_spaces(named_prefix);
 
     for line in list.split(['\r', '\n']).filter(|l| !l.is_empty()) {
         let mut client: HashMap<String, String> = HashMap::new();
@@ -3208,22 +1963,14 @@ fn parse_client_list(
         }
 
         let name = client.get("name").cloned().unwrap_or_default();
-        if !name.is_empty() && (name == unnamed || name.starts_with(named_prefix)) {
+        if !name.is_empty() && (name == unnamed || name.starts_with(&named_prefix)) {
             client.insert("name".to_string(), queue_name.to_string());
-            client.insert("rawname".to_string(), name);
+            client.insert("rawname".to_string(), name.replace(SPACE_IN_NAME, " "));
             clients.push(client);
         }
     }
 
     clients
-}
-
-fn serialize_progress_for_script(progress: &crate::types::JobProgress) -> Result<String, Error> {
-    match progress {
-        // Match Node.js behavior: JSON.stringify(NaN/±Infinity) -> "null".
-        crate::types::JobProgress::Number(n) if !n.is_finite() => Ok("null".to_string()),
-        _ => Ok(serde_json::to_string(progress)?),
-    }
 }
 
 #[cfg(test)]
@@ -3253,6 +2000,23 @@ mod client_list_tests {
     }
 
     #[test]
+    fn matches_names_with_spaces() {
+        let sp = super::SPACE_IN_NAME;
+        let list = format!("name=email{sp}jobs:w:alpha\nname=email:w:beta\n");
+        let clients = parse_client_list(&list, "email jobs", "email jobs", "email jobs:w:");
+        assert_eq!(clients.len(), 1);
+        assert_eq!(
+            clients[0].get("rawname"),
+            Some(&"email jobs:w:alpha".to_string())
+        );
+        assert_eq!(clients[0].get("name"), Some(&"email jobs".to_string()));
+
+        let clients = parse_client_list(&list, "email", "email", "email:w:");
+        assert_eq!(clients.len(), 1);
+        assert_eq!(clients[0].get("rawname"), Some(&"email:w:beta".to_string()));
+    }
+
+    #[test]
     fn returns_empty_when_no_match() {
         let list = "id=1 addr=127.0.0.1:1 name=other age=5\n";
         let clients = parse_client_list(list, "test", "bull:dGVzdA==", "bull:dGVzdA==:w:");
@@ -3274,28 +2038,8 @@ mod prometheus_tests {
 }
 
 #[cfg(test)]
-mod progress_serialization_tests {
-    use super::serialize_progress_for_script;
-    use crate::types::JobProgress;
-
-    #[test]
-    fn serializes_non_finite_numbers_as_null() {
-        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            let serialized = serialize_progress_for_script(&JobProgress::Number(value)).unwrap();
-            assert_eq!(serialized, "null");
-        }
-    }
-
-    #[test]
-    fn serializes_regular_values_as_json() {
-        let serialized = serialize_progress_for_script(&JobProgress::Number(42.0)).unwrap();
-        assert_eq!(serialized, "42.0");
-    }
-}
-
-#[cfg(test)]
 mod dependency_key_tests {
-    use super::{split_qualified_job_key, SplitJobKey};
+    use super::{split_child_key, split_qualified_job_key, SplitJobKey};
 
     fn split(prefix: &str, queue_name: &str, job_id: &str) -> Option<SplitJobKey> {
         SplitJobKey::new(prefix, queue_name, job_id)
@@ -3345,5 +2089,21 @@ mod dependency_key_tests {
         assert_eq!(split_qualified_job_key("bull::1"), None);
         assert_eq!(split_qualified_job_key("bull:queue:"), None);
         assert_eq!(split_qualified_job_key("queue:1"), None);
+    }
+
+    #[test]
+    fn child_keys_follow_the_shape_of_the_qualified_queue_name() {
+        // Redis: `{prefix}:{queue}:{id}`, whatever the prefix of the child.
+        assert_eq!(
+            split_child_key("bull:parent", "tenant:child:repeat:sched:1"),
+            Some(("tenant:child".to_string(), "repeat:sched:1".to_string()))
+        );
+        // PostgreSQL: `{queue}:{id}`.
+        assert_eq!(
+            split_child_key("parent", "child:42"),
+            Some(("child".to_string(), "42".to_string()))
+        );
+        assert_eq!(split_child_key("parent", "child:"), None);
+        assert_eq!(split_child_key("bull:parent", "child:1"), None);
     }
 }
