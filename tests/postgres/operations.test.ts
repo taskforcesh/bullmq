@@ -47,6 +47,34 @@ describe('PostgreSQL backend operations', () => {
     await pool.end();
   });
 
+  it('reports only stored bulk jobs with their original indexes', async () => {
+    const backend = newBackend();
+    const onJobAdded = vi.fn();
+    try {
+      await backend.waitUntilReady();
+      const ids = await backend.addJobs(
+        [
+          {
+            job: makeJob({
+              parent: { id: 'missing', queueKey: 'missing-queue' },
+            }),
+            jobId: 'orphan',
+          },
+          { job: makeJob(), jobId: 'stored' },
+        ],
+        onJobAdded,
+      );
+
+      expect(ids).toEqual(['-5', 'stored']);
+      expect(onJobAdded).toHaveBeenCalledTimes(1);
+      expect(onJobAdded).toHaveBeenCalledWith(1, 'stored');
+      expect(await backend.getJobData('stored')).toBeDefined();
+      expect(await backend.getJobData('orphan')).toBeUndefined();
+    } finally {
+      await backend.close();
+    }
+  });
+
   it.each([
     { fail: false, fetch: false },
     { fail: true, fetch: false },
@@ -1074,6 +1102,87 @@ describe('PostgreSQL backend operations', () => {
     } finally {
       await backend.close();
     }
+  });
+
+  describe('moveJobFromActiveToWait lock check', () => {
+    it('moves an active job back to wait with the right token', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const id = await backend.addJob(makeJob(), '');
+        await backend.moveToActive('right-token');
+
+        await expect(
+          backend.moveJobFromActiveToWait(id, 'right-token'),
+        ).resolves.toBeGreaterThanOrEqual(0);
+        expect(await backend.getState(id)).toBe('waiting');
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('rejects a lock mismatch and leaves the job active', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const id = await backend.addJob(makeJob(), '');
+        await backend.moveToActive('right-token');
+
+        await expect(
+          backend.moveJobFromActiveToWait(id, 'wrong-token'),
+        ).rejects.toThrow(/Lock mismatch/);
+        expect(await backend.getState(id)).toBe('active');
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('treats an expired lock as missing, even for its owner', async () => {
+      const queueName = `ops-${randomUUID()}`;
+      const backend = createPostgresBackend(queueName, {
+        connection: { connectionString: url, schema, migrate: true },
+      });
+      try {
+        await backend.waitUntilReady();
+        const id = await backend.addJob(makeJob(), '');
+        await backend.moveToActive('right-token');
+        // Expire the lock without clearing lock_token, as happens before
+        // stalled recovery runs.
+        await pool.query(
+          `UPDATE "${schema}".job SET locked_until_ms = 1
+            WHERE queue = $1 AND id = $2`,
+          [queueName, id],
+        );
+
+        await expect(
+          backend.moveJobFromActiveToWait(id, 'right-token'),
+        ).rejects.toThrow(/Missing lock/);
+        await expect(
+          backend.moveJobFromActiveToWait(id, 'other-token'),
+        ).rejects.toThrow(/Missing lock/);
+        expect(await backend.getState(id)).toBe('active');
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('rejects a missing lock', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const id = await backend.addJob(makeJob(), '');
+        await backend.moveToActive('right-token');
+        // Token '0' bypasses the lock check and releases the lock.
+        await backend.moveJobFromActiveToWait(id, '0');
+
+        await expect(
+          backend.moveJobFromActiveToWait(id, 'right-token'),
+        ).rejects.toThrow(/Missing lock/);
+        expect(await backend.getState(id)).toBe('waiting');
+      } finally {
+        await backend.close();
+      }
+    });
   });
 
   it('appends and reads job logs', async () => {

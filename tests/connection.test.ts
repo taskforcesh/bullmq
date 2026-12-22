@@ -24,6 +24,7 @@ import {
   RedisConnection,
 } from '../src/classes';
 import { randomUUID, removeAllQueueData } from '../src/utils';
+import { MetricNames, TelemetryAttributes } from '../src/enums';
 
 import * as sinon from 'sinon';
 
@@ -766,6 +767,70 @@ describe('connection', () => {
 
   afterAll(async function () {
     await connection.quit();
+  });
+
+  it('records successful bulk additions on both sides of a pipeline error', async () => {
+    const measurements: any[] = [];
+    const span = {
+      setAttributes: () => {},
+      setSpanOnContext: (context: unknown) => context,
+      recordException: () => {},
+      end: () => {},
+    };
+    const metricsQueue = new Queue(queueName, {
+      connection,
+      prefix,
+      telemetry: {
+        tracer: { startSpan: () => span },
+        contextManager: {
+          active: () => ({}),
+          getMetadata: () => undefined,
+          with: (_context: unknown, fn: () => any) => fn(),
+        },
+        meter: {
+          createCounter: (name: string) => {
+            expect(name).toBe(MetricNames.JobsAdded);
+            return {
+              add: (value: number, attributes: unknown) =>
+                measurements.push({ value, attributes }),
+            };
+          },
+        },
+      } as any,
+    });
+
+    const client = await getRedisClient(metricsQueue);
+    await client.set(metricsQueue.toKey('bad-job'), 'wrong-type');
+    const pipeline = connection.pipeline();
+    const exec = sinon.spy(pipeline, 'exec');
+    const pipelineStub = sinon.stub(connection, 'pipeline').returns(pipeline);
+    try {
+      const addition = metricsQueue.addBulk([
+        { name: 'before', data: {}, opts: { jobId: 'before' } },
+        { name: 'failed', data: {}, opts: { jobId: 'bad-job' } },
+        { name: 'after', data: {}, opts: { jobId: 'after' } },
+        { name: 'last', data: {}, opts: { jobId: 'last' } },
+      ]);
+      const error = await addition.catch(err => err);
+      const results = await exec.firstCall.returnValue;
+      expect(results?.[1][0]).toBeInstanceOf(Error);
+      expect(error).toBe(results?.[1][0]);
+      expect(measurements).toEqual(
+        ['before', 'after', 'last'].map(name => ({
+          value: 1,
+          attributes: {
+            [TelemetryAttributes.QueueName]: queueName,
+            [TelemetryAttributes.JobName]: name,
+          },
+        })),
+      );
+      for (const id of ['before', 'after', 'last']) {
+        expect(await metricsQueue.getJob(id)).toBeDefined();
+      }
+    } finally {
+      pipelineStub.restore();
+      await metricsQueue.close();
+    }
   });
 
   describe('establish ioredis connection', () => {

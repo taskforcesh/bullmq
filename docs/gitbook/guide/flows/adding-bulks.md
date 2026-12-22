@@ -1,6 +1,6 @@
 # Adding flows in bulk
 
-Sometimes it is useful to add flows in bulk. Adding flows in bulk can be faster since it reduces the number of roundtrips to Redis:
+You can add several flows with a single call. All their jobs are sent to the datastore together, in one transaction on Redis, which makes it faster than adding the flows one by one since it reduces the number of roundtrips:
 
 {% tabs %}
 {% tab title="TypeScript" %}
@@ -139,9 +139,63 @@ let trees = flow
 ```
 
 {% endtab %}
+
+{% tab title="Go" %}
+
+```go
+import (
+	"log"
+
+	bullmq "github.com/taskforcesh/bullmq-go"
+)
+
+flow, err := bullmq.NewFlowProducer(&bullmq.FlowProducerOptions{Backend: backend})
+if err != nil {
+	log.Fatal(err)
+}
+defer flow.Close()
+
+trees, err := flow.AddBulk(ctx, []bullmq.FlowJob{
+	{
+		Name:      "root-job-1",
+		QueueName: "rootQueueName-1",
+		Data:      map[string]any{},
+		Children: []bullmq.FlowJob{
+			{
+				Name:      name,
+				Data:      map[string]any{"idx": 0, "foo": "bar"},
+				QueueName: "childrenQueueName-1",
+			},
+		},
+	},
+	{
+		Name:      "root-job-2",
+		QueueName: "rootQueueName-2",
+		Data:      map[string]any{},
+		Children: []bullmq.FlowJob{
+			{
+				Name:      name,
+				Data:      map[string]any{"idx": 1, "foo": "baz"},
+				QueueName: "childrenQueueName-2",
+			},
+		},
+	},
+})
+if err != nil {
+	log.Fatal(err)
+}
+```
+
+{% endtab %}
 {% endtabs %}
 
-If any job in the bulk call is rejected by the datastore, an error is thrown. Note that valid flows or jobs already added in the batch are not rolled back.
+Adding flows in bulk is not all-or-nothing, though: a job that the datastore rejects, for example a root job whose `parent` doesn't exist, is not added (nor are its children), while the jobs of the other flows are still added: nothing is rolled back. The exception is Go on PostgreSQL, which adds the flows in one database transaction and rolls it back, so none of them is added.
+
+In Node.js, `addBulk` rejects when the datastore reports an error for a root or child job. Successfully added jobs remain in the datastore.
+
+{% hint style="warning" %}
+The Python SDK still ignores these per-job errors: `addBulk` resolves as if every job had been added ([#5191](https://github.com/taskforcesh/bullmq/issues/5191)).
+{% endhint %}
 
 ## Read more:
 

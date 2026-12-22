@@ -5684,10 +5684,13 @@ describe('flows', () => {
       expect(typeof trees[1].children![0].job.id).toBe('string');
       expect(trees[1].children![0].job.id).toBeTruthy();
 
-      const job1 = await queue.getJob(trees[0].job.id!);
-      const job2 = await queue.getJob(trees[1].job.id!);
-      expect(job1).toBeDefined();
-      expect(job2).toBeDefined();
+      for (const [index, tree] of trees.entries()) {
+        const root = await queue.getJob(tree.job.id!);
+        const child = await queue.getJob(tree.children![0].job.id!);
+        expect(root?.name).toBe(`multi-root-${index + 1}`);
+        expect(child?.name).toBe(`multi-child-${index + 1}`);
+        expect(child?.parent?.id).toBe(root?.id);
+      }
 
       await flow.close();
     });

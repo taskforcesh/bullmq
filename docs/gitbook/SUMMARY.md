@@ -136,6 +136,7 @@
   - [Sandboxes for groups](bullmq-pro/groups/sandboxes-for-groups.md)
 - [Telemetry](bullmq-pro/telemetry.md)
 - [Batches](bullmq-pro/batches.md)
+- [Concurrency pool](bullmq-pro/concurrency-pool.md)
 - [NestJs](bullmq-pro/nestjs/README.md)
   - [Producers](bullmq-pro/nestjs/producers.md)
   - [Queue Events Listeners](bullmq-pro/nestjs/queue-events-listeners.md)
@@ -202,7 +203,19 @@
 - [Changelogs](php/changelog.md)
   - [v1](php/changelogs/changelog-v1.md)
 
-## .Net
+## Go
+
+- [Introduction](golang/introduction.md)
+- [Queues and Jobs](golang/queues-and-jobs.md)
+- [Workers](golang/workers.md)
+- [Queue Events](golang/queue-events.md)
+- [Flows](golang/flows.md)
+- [Job Schedulers](golang/job-schedulers.md)
+- [PostgreSQL](golang/postgresql.md)
+- [API Reference](https://pkg.go.dev/github.com/taskforcesh/bullmq-go)
+- [Changelogs](golang/changelog.md)
+
+## .NET
 
 - [Introduction](dotnet/introduction.md)
 - [Changelogs](dotnet/changelog.md)

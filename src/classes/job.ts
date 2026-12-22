@@ -42,7 +42,10 @@ const logger = debuglog('bull');
 
 export const PRIORITY_LIMIT = 2 ** 21 - 1;
 
-interface JobQueue extends Omit<
+/**
+ * The view of a queue (or worker) that a {@link Job} depends on.
+ */
+export interface JobQueue extends Omit<
   MinimalQueue,
   'opts' | 'on' | 'removeListener'
 > {
@@ -119,7 +122,7 @@ export class Job<
   attemptsStarted = 0;
 
   /**
-   * Number of attempts after the job has failed.
+   * Number of attempts that have finished, whether the job completed or failed.
    * @defaultValue 0
    */
   attemptsMade = 0;
@@ -287,6 +290,7 @@ export class Job<
    *
    * @param queue - the queue where to add the jobs.
    * @param jobs - an array of jobs to be added to the queue.
+   * @param onJobAdded - optional callback invoked for every job that was stored.
    * @returns The created Job instances
    */
   static async createBulk<T = any, R = any, N extends string = string>(
@@ -296,6 +300,7 @@ export class Job<
       data: T;
       opts?: BulkJobOptions;
     }[],
+    onJobAdded?: (job: Job<T, R, N>) => void,
   ): Promise<Job<T, R, N>[]> {
     const jobInstances = jobs.map(
       job =>
@@ -319,7 +324,10 @@ export class Job<
       };
     });
 
-    const ids = await scripts.addJobs(entries);
+    const ids = await scripts.addJobs(entries, (index, id) => {
+      jobInstances[index].id = id;
+      onJobAdded?.(jobInstances[index]);
+    });
 
     jobInstances.forEach((job, index) => {
       job.id = ids[index];

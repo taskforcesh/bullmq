@@ -50,13 +50,14 @@ const worker = new Worker(
   { connection },
 );
 
-await myQueue.upsertJobScheduler('repeat', {
-  pattern: '* * * * *', // every minute
-  template: {
+await myQueue.upsertJobScheduler(
+  'repeat',
+  { pattern: '* * * * *' }, // every minute
+  {
     name: 'paint-trigger',
     data: {},
   },
-});
+);
 ```
 
 In this way, you can deduplicate a job when using job schedulers.
