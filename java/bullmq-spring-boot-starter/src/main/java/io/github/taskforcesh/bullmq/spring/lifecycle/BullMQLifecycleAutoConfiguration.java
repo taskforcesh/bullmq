@@ -1,162 +1,57 @@
 package io.github.taskforcesh.bullmq.spring.lifecycle;
 
-import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.context.SmartLifecycle;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 
 import io.github.taskforcesh.bullmq.Queue;
-import io.github.taskforcesh.bullmq.Worker;
+import io.github.taskforcesh.bullmq.QueueEvents;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
-import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
-import io.github.taskforcesh.bullmq.opts.WorkerOptions;
+import io.github.taskforcesh.bullmq.spring.BullMQAutoConfiguration;
+import io.github.taskforcesh.bullmq.spring.BullMQComponentFactory;
+import io.github.taskforcesh.bullmq.spring.BullMQProperties;
+import io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration.BullMQMetricsBinder;
+import io.github.taskforcesh.bullmq.spring.tracing.BullMQTracingAutoConfiguration.BullMQTracer;
 
 /**
- * Auto-configuration for BullMQ lifecycle management. Registers Queue and Worker beans as
- * SmartLifecycle components.
+ * Auto-configuration for BullMQ lifecycle management. Registers a {@link SmartLifecycleRegistry}
+ * that starts queues, event consumers and workers with the context and shuts them down gracefully.
  */
-@AutoConfiguration
-@ConditionalOnBean(IQueueBackend.class)
+@AutoConfiguration(after = BullMQAutoConfiguration.class)
+@ConditionalOnClass(IQueueBackend.class)
+@ConditionalOnBean(BullMQComponentFactory.class)
+@ConditionalOnProperty(
+    prefix = "bullmq",
+    name = "enabled",
+    havingValue = "true",
+    matchIfMissing = true)
 public class BullMQLifecycleAutoConfiguration {
 
   @Bean
-  @ConditionalOnMissingBean(name = "bullMQQueues")
-  public Map<String, Queue> bullMQQueues(IQueueBackend backend) {
-    Map<String, Queue> queues = new ConcurrentHashMap<>();
-
-    // Derive the advertised queue identity from the backend.
-    String defaultQueueName = backend.getQueueName();
-    Queue queue = new Queue(backend, defaultQueueName, backend.getPrefix());
-    queue.connect();
-    queue.connectBlocking();
-    queues.put(defaultQueueName, queue);
-
-    return queues;
+  @ConditionalOnMissingBean
+  public SmartLifecycleRegistry bullMQLifecycleRegistry(
+      @Qualifier("bullMQQueues") Map<String, Queue> queues,
+      @Qualifier("bullMQQueueEvents") Map<String, QueueEvents> queueEvents,
+      @Qualifier("bullMQBackendMap") Map<String, IQueueBackend> backends,
+      BullMQProperties properties,
+      ObjectProvider<BullMQMetricsBinder> metricsProvider) {
+    return new SmartLifecycleRegistry(queues, queueEvents, backends, properties, metricsProvider);
   }
 
   @Bean
   @ConditionalOnMissingBean
-  public SmartLifecycleRegistry bullMQLifecycleRegistry(Map<String, Queue> queues) {
-    return new SmartLifecycleRegistry(queues);
-  }
-
-  /** SmartLifecycle registry for managing Queue and Worker lifecycle. */
-  public static class SmartLifecycleRegistry implements SmartLifecycle {
-
-    private final Map<String, Queue> queues;
-    private final Map<String, Worker> workers = new ConcurrentHashMap<>();
-    private volatile boolean running = false;
-
-    public SmartLifecycleRegistry(Map<String, Queue> queues) {
-      this.queues = queues;
-    }
-
-    public void registerWorker(String name, Worker worker) {
-      workers.put(name, worker);
-      if (running) {
-        worker.start();
-      }
-    }
-
-    public void registerQueue(String name, Queue queue) {
-      queues.put(name, queue);
-    }
-
-    @Override
-    public void start() {
-      // Start all queues
-      for (Queue queue : queues.values()) {
-        queue.connect();
-        queue.connectBlocking();
-      }
-
-      // Start all workers
-      for (Worker worker : workers.values()) {
-        if (!worker.isRunning()) {
-          worker.start();
-        }
-      }
-      running = true;
-    }
-
-    @Override
-    public void stop() {
-      // Stop all workers
-      for (Worker worker : workers.values()) {
-        if (worker.isRunning()) {
-          worker.close(Duration.ofSeconds(30)).toCompletableFuture().join();
-        }
-      }
-
-      // Close all queues
-      for (Queue queue : queues.values()) {
-        queue.close();
-      }
-      running = false;
-    }
-
-    @Override
-    public boolean isRunning() {
-      return running;
-    }
-
-    @Override
-    public int getPhase() {
-      return Integer.MAX_VALUE - 100; // Start late, stop early
-    }
-  }
-
-  /** Factory bean for creating Workers with SmartLifecycle integration. */
-  @Bean
-  public WorkerFactory bullMQWorkerFactory(SmartLifecycleRegistry registry) {
-    return new WorkerFactory(registry);
-  }
-
-  public static class WorkerFactory {
-    private final SmartLifecycleRegistry registry;
-
-    public WorkerFactory(SmartLifecycleRegistry registry) {
-      this.registry = registry;
-    }
-
-    public Worker createWorker(
-        String queueName,
-        QueueBaseOptions queueOptions,
-        Function<io.github.taskforcesh.bullmq.Job, java.util.concurrent.CompletionStage<String>>
-            processor) {
-      return createWorker(queueName, queueOptions, processor, WorkerOptions.builder().build());
-    }
-
-    public Worker createWorker(
-        String queueName,
-        QueueBaseOptions queueOptions,
-        Function<io.github.taskforcesh.bullmq.Job, java.util.concurrent.CompletionStage<String>>
-            processor,
-        WorkerOptions workerOptions) {
-      IQueueBackend backend =
-          queueOptions.getConnection() != null
-              ? io.github.taskforcesh.bullmq.backend.BackendBuilder.create(
-                      queueOptions.getConnection(), queueOptions)
-                  .buildAndWaitReady(
-                      java.time.Duration.ofSeconds(30), java.time.Duration.ofSeconds(1))
-              : null;
-      if (backend == null) {
-        throw new IllegalStateException("Cannot create worker without backend");
-      }
-      Queue queue =
-          new Queue(
-              backend,
-              queueName,
-              queueOptions.getPrefix() != null ? queueOptions.getPrefix() : backend.getPrefix());
-      Worker worker = Worker.create(queue, processor, workerOptions);
-      registry.registerWorker(queueName, worker);
-      return worker;
-    }
+  public WorkerFactory bullMQWorkerFactory(
+      SmartLifecycleRegistry registry,
+      BullMQComponentFactory factory,
+      ObjectProvider<BullMQTracer> tracerProvider,
+      ObjectProvider<BullMQMetricsBinder> metricsProvider) {
+    return new WorkerFactory(registry, factory, tracerProvider, metricsProvider);
   }
 }

@@ -2411,7 +2411,7 @@ public final class RedisBackend implements IQueueBackend {
         parseAttemptsMade(map),
         (int) parseLongField(attemptsFromOpts(map.get("opts")), 1L),
         map.get("progress"),
-        map.get("returnValue"),
+        map.get("returnvalue") != null ? map.get("returnvalue") : map.get("returnValue"),
         map.get("failedReason"),
         map.get("stacktrace") != null ? map.get("stacktrace") : map.get("stackTrace"),
         map.get("processedOn") != null ? Long.parseLong(map.get("processedOn")) : 0,

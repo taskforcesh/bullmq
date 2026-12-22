@@ -1,23 +1,24 @@
 package io.github.taskforcesh.bullmq.spring;
 
-import java.time.Duration;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
-import io.github.taskforcesh.bullmq.backend.BackendBuilder;
+import io.github.taskforcesh.bullmq.Queue;
+import io.github.taskforcesh.bullmq.QueueEvents;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
-import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
-import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 
 /**
- * BullMQ Spring Boot auto-configuration. Creates and configures IQueueBackend beans for each
- * configured queue.
+ * BullMQ Spring Boot auto-configuration. Creates a single backend per configured queue, the default
+ * {@link IQueueBackend} bean derived from that map, and {@link Queue}/{@link QueueEvents} beans
+ * reusing the per-queue backends.
  */
 @AutoConfiguration
 @EnableConfigurationProperties(BullMQProperties.class)
@@ -26,96 +27,73 @@ public class BullMQAutoConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  public IQueueBackend bullMQBackend(BullMQProperties properties) {
-    ConnectionOptions connOpts =
-        properties.getRedis() == null ? null : properties.getRedis().toConnectionOptions();
-    if (connOpts == null) {
-      connOpts =
-          new ConnectionOptions(
-              "localhost",
-              6379,
-              null,
-              0,
-              "bullmq-java",
-              Duration.ofSeconds(5),
-              false,
-              null,
-              null,
-              null,
-              true,
-              true,
-              3,
-              null);
-    }
-
-    // Build backend for default queue (first queue or default)
-    String defaultQueueName =
-        properties.getQueues().isEmpty()
-            ? "default"
-            : properties.getQueues().keySet().iterator().next();
-    QueueBaseOptions queueOpts =
-        buildQueueOptions(
-            defaultQueueName,
-            properties.getPrefix(),
-            connOpts,
-            properties.getQueues().get(defaultQueueName));
-
-    return BackendBuilder.create(connOpts, queueOpts)
-        .buildAndWaitReady(Duration.ofSeconds(30), Duration.ofSeconds(1));
+  @ConditionalOnProperty(
+      prefix = "bullmq",
+      name = "enabled",
+      havingValue = "true",
+      matchIfMissing = true)
+  public BullMQComponentFactory bullMQComponentFactory(BullMQProperties properties) {
+    return new BullMQComponentFactory(properties);
   }
 
   @Bean
   @ConditionalOnMissingBean(name = "bullMQBackendMap")
-  public Map<String, IQueueBackend> bullMQBackendMap(BullMQProperties properties) {
-    ConnectionOptions connOpts =
-        properties.getRedis() == null ? null : properties.getRedis().toConnectionOptions();
-    if (connOpts == null) {
-      connOpts =
-          new ConnectionOptions(
-              "localhost",
-              6379,
-              null,
-              0,
-              "bullmq-java",
-              Duration.ofSeconds(5),
-              false,
-              null,
-              null,
-              null,
-              true,
-              true,
-              3,
-              null);
-    }
-
-    Map<String, IQueueBackend> backends = new HashMap<>();
-    for (Map.Entry<String, BullMQProperties.QueueConfig> entry :
-        properties.getQueues().entrySet()) {
-      String queueName = entry.getKey();
-      QueueBaseOptions queueOpts =
-          buildQueueOptions(queueName, properties.getPrefix(), connOpts, entry.getValue());
-      IQueueBackend backend =
-          BackendBuilder.create(connOpts, queueOpts)
-              .buildAndWaitReady(Duration.ofSeconds(30), Duration.ofSeconds(1));
-      backends.put(queueName, backend);
-    }
-    return backends;
+  @ConditionalOnProperty(
+      prefix = "bullmq",
+      name = "enabled",
+      havingValue = "true",
+      matchIfMissing = true)
+  public Map<String, IQueueBackend> bullMQBackendMap(BullMQComponentFactory factory) {
+    return factory.createBackends();
   }
 
-  private QueueBaseOptions buildQueueOptions(
-      String name, String prefix, ConnectionOptions connOpts, BullMQProperties.QueueConfig config) {
-    QueueBaseOptions.Builder builder =
-        QueueBaseOptions.builder().name(name).prefix(prefix).connection(connOpts);
-
-    if (config != null) {
-      if (config.getDefaultJobOptions() != null) {
-        builder.defaultJobOptions(config.getDefaultJobOptions());
-      }
-      if (config.getSettings() != null) {
-        builder.settings(config.getSettings());
-      }
+  @Bean
+  @ConditionalOnMissingBean(IQueueBackend.class)
+  @ConditionalOnProperty(
+      prefix = "bullmq",
+      name = "enabled",
+      havingValue = "true",
+      matchIfMissing = true)
+  public IQueueBackend bullMQBackend(
+      @Qualifier("bullMQBackendMap") Map<String, IQueueBackend> backends) {
+    if (backends == null || backends.isEmpty()) {
+      throw new IllegalStateException("No BullMQ backends configured");
     }
+    return backends.values().iterator().next();
+  }
 
-    return builder.build();
+  @Bean
+  @ConditionalOnMissingBean(name = "bullMQQueues")
+  @ConditionalOnProperty(
+      prefix = "bullmq",
+      name = "enabled",
+      havingValue = "true",
+      matchIfMissing = true)
+  public Map<String, Queue> bullMQQueues(
+      @Qualifier("bullMQBackendMap") Map<String, IQueueBackend> backends,
+      BullMQComponentFactory factory) {
+    Map<String, Queue> queues = new LinkedHashMap<>();
+    for (Map.Entry<String, IQueueBackend> entry : backends.entrySet()) {
+      Queue queue = factory.createQueue(entry.getKey(), entry.getValue());
+      queue.connect();
+      queues.put(entry.getKey(), queue);
+    }
+    return queues;
+  }
+
+  @Bean
+  @ConditionalOnMissingBean(name = "bullMQQueueEvents")
+  @ConditionalOnProperty(
+      prefix = "bullmq",
+      name = "enabled",
+      havingValue = "true",
+      matchIfMissing = true)
+  public Map<String, QueueEvents> bullMQQueueEvents(
+      @Qualifier("bullMQQueues") Map<String, Queue> queues, BullMQComponentFactory factory) {
+    Map<String, QueueEvents> events = new LinkedHashMap<>();
+    for (Map.Entry<String, Queue> entry : queues.entrySet()) {
+      events.put(entry.getKey(), factory.createQueueEvents(entry.getValue()));
+    }
+    return events;
   }
 }

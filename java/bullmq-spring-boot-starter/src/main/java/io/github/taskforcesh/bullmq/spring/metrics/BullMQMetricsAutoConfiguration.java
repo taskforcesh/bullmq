@@ -1,5 +1,8 @@
 package io.github.taskforcesh.bullmq.spring.metrics;
 
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -12,7 +15,6 @@ import org.springframework.context.annotation.Bean;
 import io.github.taskforcesh.bullmq.Queue;
 import io.github.taskforcesh.bullmq.Worker;
 import io.github.taskforcesh.bullmq.backend.IQueueBackend;
-import io.github.taskforcesh.bullmq.backend.JobCounts;
 import io.github.taskforcesh.bullmq.spring.BullMQAutoConfiguration;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -21,8 +23,8 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.binder.MeterBinder;
 
 /**
- * Auto-configuration for BullMQ Micrometer metrics. Exposes queue, worker, and job metrics to
- * Micrometer.
+ * Auto-configuration for BullMQ Micrometer metrics. Exposes job counters, worker gauges and job
+ * duration timers with {@code queue} and {@code worker} tags.
  */
 @AutoConfiguration
 @AutoConfigureAfter(
@@ -39,10 +41,16 @@ public class BullMQMetricsAutoConfiguration {
     return new BullMQMetricsBinder(registry);
   }
 
-  /** MeterBinder for BullMQ metrics. */
+  /** MeterBinder and helper for BullMQ metrics. */
   public static class BullMQMetricsBinder implements MeterBinder {
 
     private final MeterRegistry registry;
+    private final Set<String> boundQueues = ConcurrentHashMap.newKeySet();
+    private final Set<String> boundWorkers = ConcurrentHashMap.newKeySet();
+    private final Map<String, Counter> enqueuedCounters = new ConcurrentHashMap<>();
+    private final Map<String, Counter> completedCounters = new ConcurrentHashMap<>();
+    private final Map<String, Counter> failedCounters = new ConcurrentHashMap<>();
+    private final Map<String, Timer> durationTimers = new ConcurrentHashMap<>();
 
     public BullMQMetricsBinder(MeterRegistry registry) {
       this.registry = registry;
@@ -50,107 +58,146 @@ public class BullMQMetricsAutoConfiguration {
 
     @Override
     public void bindTo(MeterRegistry registry) {
-      // Metrics will be registered dynamically when queues/workers are created
+      // Metrics are registered when queues and workers are bound by the lifecycle.
     }
 
-    /** Registers queue metrics. */
-    public void registerQueueMetrics(String queueName, Queue queue) {
-      String prefix = "bullmq.queue." + sanitize(queueName);
-
-      // Job counts by state
-      Gauge.builder(prefix + ".jobs.waiting", queue, q -> getCount(q, "waiting"))
-          .description("Number of waiting jobs")
-          .register(registry);
-
-      Gauge.builder(prefix + ".jobs.active", queue, q -> getCount(q, "active"))
-          .description("Number of active jobs")
-          .register(registry);
-
-      Gauge.builder(prefix + ".jobs.completed", queue, q -> getCount(q, "completed"))
-          .description("Number of completed jobs")
-          .register(registry);
-
-      Gauge.builder(prefix + ".jobs.failed", queue, q -> getCount(q, "failed"))
-          .description("Number of failed jobs")
-          .register(registry);
-
-      Gauge.builder(prefix + ".jobs.delayed", queue, q -> getCount(q, "delayed"))
-          .description("Number of delayed jobs")
-          .register(registry);
-
-      // Queue size
-      Gauge.builder(prefix + ".size", queue, q -> getSize(q))
-          .description("Total queue size")
-          .register(registry);
-
-      // Job counters
-      Counter.builder(prefix + ".jobs.added").description("Total jobs added").register(registry);
-
-      Counter.builder(prefix + ".jobs.completed.total")
-          .description("Total jobs completed")
-          .register(registry);
-
-      Counter.builder(prefix + ".jobs.failed.total")
-          .description("Total jobs failed")
-          .register(registry);
-
-      // Processing time
-      Timer.builder(prefix + ".processing.time")
-          .description("Job processing time")
-          .register(registry);
-    }
-
-    /** Registers worker metrics. */
-    public void registerWorkerMetrics(String workerName, Worker worker) {
-      String prefix = "bullmq.worker." + sanitize(workerName);
-
-      Gauge.builder(prefix + ".active", worker, Worker::getActiveJobCount)
-          .description("Number of active jobs in worker")
-          .register(registry);
-
-      Gauge.builder(prefix + ".running", worker, w -> w.isRunning() ? 1.0 : 0.0)
-          .description("Whether worker is running")
-          .register(registry);
-
-      Counter.builder(prefix + ".jobs.processed")
-          .description("Total jobs processed by worker")
-          .register(registry);
-
-      Counter.builder(prefix + ".jobs.failed")
-          .description("Total jobs failed in worker")
-          .register(registry);
-
-      Timer.builder(prefix + ".processing.time")
-          .description("Worker job processing time")
-          .register(registry);
-    }
-
-    private double getCount(Queue queue, String state) {
-      try {
-        JobCounts counts = queue.getJobCounts().toCompletableFuture().get(5, TimeUnit.SECONDS);
-        return switch (state) {
-          case "waiting" -> counts.waiting();
-          case "active" -> counts.active();
-          case "completed" -> counts.completed();
-          case "failed" -> counts.failed();
-          case "delayed" -> counts.delayed();
-          default -> 0;
-        };
-      } catch (Exception e) {
-        return 0;
+    /**
+     * Registers queue level metrics.
+     *
+     * @param queueName queue name
+     * @param queue queue instance
+     */
+    public void bindQueue(String queueName, Queue queue) {
+      if (!boundQueues.add(queueName)) {
+        return;
       }
+      enqueuedCounter(queueName);
+      completedCounter(queueName);
+      failedCounter(queueName);
+      Gauge.builder(
+              "bullmq.queue.paused",
+              queue,
+              q -> {
+                try {
+                  return Boolean.TRUE.equals(
+                          q.isPaused().toCompletableFuture().get(1, TimeUnit.SECONDS))
+                      ? 1.0
+                      : 0.0;
+                } catch (Exception e) {
+                  return 0.0;
+                }
+              })
+          .description("Whether the queue is paused")
+          .tag("queue", queueName)
+          .register(registry);
     }
 
-    private double getSize(Queue queue) {
-      try {
-        return queue.getSize().toCompletableFuture().get(5, TimeUnit.SECONDS);
-      } catch (Exception e) {
-        return 0;
+    /**
+     * Registers worker level metrics.
+     *
+     * @param workerId worker identifier
+     * @param queueName queue name
+     * @param worker worker instance
+     */
+    public void bindWorker(String workerId, String queueName, Worker worker) {
+      if (!boundWorkers.add(workerId)) {
+        return;
       }
+      Gauge.builder("bullmq.jobs.active", worker, Worker::getActiveJobCount)
+          .description("Number of jobs currently active in the worker")
+          .tag("queue", queueName)
+          .tag("worker", workerId)
+          .register(registry);
+      Gauge.builder("bullmq.worker.concurrency", worker, w -> w.getOptions().concurrency)
+          .description("Configured worker concurrency")
+          .tag("queue", queueName)
+          .tag("worker", workerId)
+          .register(registry);
+      Gauge.builder("bullmq.rate.limited", worker, w -> w.isRateLimited() ? 1.0 : 0.0)
+          .description("Whether the worker is currently rate limited")
+          .tag("queue", queueName)
+          .tag("worker", workerId)
+          .register(registry);
+      durationTimer(queueName, workerId);
     }
 
-    private String sanitize(String name) {
-      return name.replaceAll("[^a-zA-Z0-9]", "_");
+    /**
+     * Records an enqueued job event.
+     *
+     * @param queueName queue name
+     */
+    public void recordEnqueued(String queueName) {
+      enqueuedCounter(queueName).increment();
+    }
+
+    /**
+     * Records a completed job event.
+     *
+     * @param queueName queue name
+     */
+    public void recordCompleted(String queueName) {
+      completedCounter(queueName).increment();
+    }
+
+    /**
+     * Records a failed job event.
+     *
+     * @param queueName queue name
+     */
+    public void recordFailed(String queueName) {
+      failedCounter(queueName).increment();
+    }
+
+    /**
+     * Records the processing duration of a job.
+     *
+     * @param queueName queue name
+     * @param workerId worker identifier
+     * @param nanos duration in nanoseconds
+     */
+    public void recordDuration(String queueName, String workerId, long nanos) {
+      durationTimer(queueName, workerId).record(Math.max(0, nanos), TimeUnit.NANOSECONDS);
+    }
+
+    private Counter enqueuedCounter(String queueName) {
+      return enqueuedCounters.computeIfAbsent(
+          queueName,
+          name ->
+              Counter.builder("bullmq.jobs.enqueued")
+                  .description("Total jobs enqueued")
+                  .tag("queue", name)
+                  .register(registry));
+    }
+
+    private Counter completedCounter(String queueName) {
+      return completedCounters.computeIfAbsent(
+          queueName,
+          name ->
+              Counter.builder("bullmq.jobs.completed")
+                  .description("Total jobs completed")
+                  .tag("queue", name)
+                  .register(registry));
+    }
+
+    private Counter failedCounter(String queueName) {
+      return failedCounters.computeIfAbsent(
+          queueName,
+          name ->
+              Counter.builder("bullmq.jobs.failed")
+                  .description("Total jobs failed")
+                  .tag("queue", name)
+                  .register(registry));
+    }
+
+    private Timer durationTimer(String queueName, String workerId) {
+      return durationTimers.computeIfAbsent(
+          queueName + "|" + workerId,
+          key ->
+              Timer.builder("bullmq.job.duration")
+                  .description("Job processing duration")
+                  .tag("queue", queueName)
+                  .tag("worker", workerId)
+                  .register(registry));
     }
   }
 }

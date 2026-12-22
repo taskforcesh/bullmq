@@ -86,9 +86,9 @@ class M4StalledRecoveryIntegrationTest extends M3RedisTestSupport {
                 .lockRenewalInterval(0)
                 .build());
     original.start();
-    recovery.start();
     try {
-      assertThat(originalStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(originalStarted.await(10, TimeUnit.SECONDS)).isTrue();
+      recovery.start();
       long deadline = System.currentTimeMillis() + 15_000;
       while (await(queue.getState(job.getId())) != JobState.COMPLETED
           && System.currentTimeMillis() < deadline) {

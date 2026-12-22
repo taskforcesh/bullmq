@@ -345,8 +345,24 @@ Add the starter and configure Redis:
 </dependency>
 ```
 
+Auto-configuration is discovered automatically. You can also enable it explicitly on a
+configuration class with `@EnableBullMQ`. Set `bullmq.enabled=false` to disable all BullMQ
+beans while keeping the properties bound.
+
+```java
+import io.github.taskforcesh.bullmq.spring.annotation.EnableBullMQ;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+@EnableBullMQ
+public class BullMQConfiguration {}
+```
+
+### Configuration properties
+
 ```yaml
 bullmq:
+  enabled: true
   prefix: bull
   redis:
     host: localhost
@@ -356,44 +372,166 @@ bullmq:
     client-name: bullmq-java
     timeout: 5s
     use-ssl: false
+    enable-offline-queue: true
+    enable-ready-check: true
+    max-retries-per-request: 3
+    # sentinel-master: mymaster
+    # sentinel-nodes:
+    #   - host: localhost
+    #     port: 26379
+    # cluster-nodes:
+    #   - host: localhost
+    #     port: 7000
+  worker:
+    concurrency: 1
+    lock-duration: 30000
+    lock-renewal-interval: 10000
+    stalled-interval: 30000
+    max-stalled-count: 2
+    guard-interval: 5000
+    drain-delay: 5000
+    skip-stalled-check: false
+    autorun: true
+    maximum-rate-limit-delay: 30000
+    limiter:
+      max: 10
+      duration: 1000
+      group-key: default
+  events:
+    blocking-timeout: 10000
+    autorun: true
+    # last-event-id: 0-0
+  lifecycle:
+    shutdown-timeout: 30s
+    force-on-timeout: true
   queues:
     emails:
+      default-job-options:
+        attempts: 3
+        delay: 0
+        backoff: exponential
+        remove-on-complete: 100
+        remove-on-fail: 500
+      settings:
+        lock-duration: 30000
+        stalled-interval: 30000
+        max-stalled-count: 2
+        guard-interval: 5000
+      limiter:
+        max: 20
+        duration: 1000
 ```
 
-`BullMQAutoConfiguration` creates an `IQueueBackend` bean for the default queue and a
-`Map<String, IQueueBackend>` bean (`bullMQBackendMap`) for all configured queues.
-`BullMQLifecycleAutoConfiguration` manages queue/worker lifecycle, and the annotation processor
-starts workers and event listeners declared on Spring beans.
+| Property | Description |
+|----------|-------------|
+| `bullmq.enabled` | Enables the starter beans (default `true`) |
+| `bullmq.prefix` | Redis key prefix (default `bull`) |
+| `bullmq.redis.*` | Standalone, Sentinel and Cluster connection settings |
+| `bullmq.worker.*` | Default `WorkerOptions`; per-queue limiters act as a fallback |
+| `bullmq.events.*` | `QueueEvents` blocking timeout, autorun and resume position |
+| `bullmq.lifecycle.*` | Shutdown timeout and whether to force-close workers on timeout |
+| `bullmq.queues.<name>.*` | Default job options, queue settings and queue limiter per queue |
+
+`BullMQAutoConfiguration` creates one backend per configured queue in
+`bullMQBackendMap`, a default `IQueueBackend` derived from that map, and `Queue`/`QueueEvents`
+beans that reuse the same per-queue backends. `BullMQLifecycleAutoConfiguration` manages startup
+and shutdown of queues, event consumers and workers. All beans are conditional on
+`@ConditionalOnMissingBean`, so applications can replace them.
 
 ### Annotated workers and listeners
 
 ```java
 import io.github.taskforcesh.bullmq.Job;
 import io.github.taskforcesh.bullmq.model.EventEntry;
+import io.github.taskforcesh.bullmq.spring.CancellationToken;
 import io.github.taskforcesh.bullmq.spring.annotation.BullListener;
 import io.github.taskforcesh.bullmq.spring.annotation.BullWorker;
+import io.github.taskforcesh.bullmq.spring.annotation.JobData;
+import io.github.taskforcesh.bullmq.spring.annotation.JobId;
+import io.github.taskforcesh.bullmq.spring.annotation.OnCompleted;
+import io.github.taskforcesh.bullmq.spring.annotation.OnFailed;
+import io.github.taskforcesh.bullmq.spring.annotation.QueueName;
 import org.springframework.stereotype.Component;
 
 @Component
 public class EmailJobs {
 
-  @BullWorker(queue = "emails", concurrency = 5)
-  public String processEmail(Job job) {
-    return "sent:" + job.getDataString();
+  @BullWorker(queue = "emails", concurrency = 5, limiterMax = 10, limiterDuration = 1000)
+  public String processEmail(
+      @JobData String data,
+      @JobId String jobId,
+      @QueueName String queueName,
+      CancellationToken token) {
+    if (token.isCancellationRequested()) {
+      token.throwIfCancellationRequested();
+    }
+    return "sent:" + jobId;
   }
 
-  @BullListener(queue = "emails", events = {"completed", "failed"})
-  public void onEvent(EventEntry event) {
-    System.out.println(event.event + " " + event.jobId);
+  @OnCompleted(queue = "emails")
+  public void onCompleted(EventEntry event, @JobId String jobId) {
+    // called when a job completes
+  }
+
+  @OnFailed(queue = "emails")
+  public void onFailed(EventEntry event, @JobId String jobId) {
+    // called when a job fails
+  }
+
+  @BullListener(queue = "emails", events = {"added", "delayed"})
+  public void onEvents(EventEntry event) {
+    // filtered listener
+  }
+
+  @BullListener(queue = "emails", startFromBeginning = true)
+  public void onAllEvents(EventEntry event) {
+    // catch-all listener starting from the beginning of the event stream
   }
 }
 ```
 
-`@BullWorker` methods receive a `Job` and may return a `String` or `CompletionStage<String>`.
-`@BullListener` methods receive an `EventEntry`; an empty `events` array listens to all events.
+`@BullWorker` methods may declare parameters of type `Job`, `String` (raw job data),
+`Map<String, Object>`, a POJO deserialized from the JSON job data, `CancellationToken`, or
+parameters annotated with `@JobData`, `@JobId`, `@JobName` and `@QueueName`. Return values can be
+`void`, a simple value or a `CompletionStage<?>`; exceptions thrown by the method fail the job.
+Numeric attributes on the annotation override the `bullmq.worker.*` defaults when positive.
 
-The starter also provides `BullMQMetricsAutoConfiguration.BullMQMetricsBinder` for Micrometer
-queue/worker gauges and `BullMQTracingAutoConfiguration.BullMQTracer` for OpenTelemetry spans.
+`@BullListener` handles one or more event types; an empty `events` array receives all events.
+`@OnAdded`, `@OnWaiting`, `@OnActive`, `@OnDelayed`, `@OnCompleted`, `@OnFailed` and `@OnStalled`
+register handlers for the corresponding queue event. Listener methods support `EventEntry`,
+`@JobId`, `@JobName`, `@QueueName`, `@JobData`, `String` (job id) and `Map<String, Object>`.
+
+### Metrics, tracing and logging
+
+When a `MeterRegistry` bean is present, `BullMQMetricsAutoConfiguration` registers and updates
+Micrometer metrics with `queue` and `worker` tags: `bullmq.jobs.enqueued`,
+`bullmq.jobs.completed`, `bullmq.jobs.failed`, `bullmq.jobs.active`,
+`bullmq.worker.concurrency`, `bullmq.queue.paused`, `bullmq.rate.limited` and
+`bullmq.job.duration`.
+
+When an OpenTelemetry `Tracer` bean is present, `BullMQTracingAutoConfiguration` automatically
+wraps annotated and programmatic workers with `bullmq.job.process` spans carrying `bullmq.queue`,
+`bullmq.job.id`, `bullmq.job.name`, `bullmq.job.attempt`, `bullmq.job.duration` and
+`bullmq.job.result` attributes (and exception events on failure).
+
+All starter logs use SLF4J. During job processing and listener invocation the MDC contains
+`queue`, `jobId`, `workerId` and `attempt`; the previous values are restored afterwards. Add
+these fields to the Spring log pattern, for example:
+
+```yaml
+logging:
+  pattern:
+    level: "%5p [%X{queue:-} %X{jobId:-} %X{workerId:-} %X{attempt:-}]"
+```
+
+### Graceful shutdown
+
+On context close, `SmartLifecycleRegistry` stops workers first and waits up to
+`bullmq.lifecycle.shutdown-timeout` for in-flight jobs to finish. When the timeout elapses, the
+`CancellationToken` of active workers is cancelled; if `force-on-timeout` is `true` (default),
+workers are force-closed and active jobs are left for stalled recovery. Otherwise the registry
+keeps waiting until workers drain. Event consumers, queues and backends are closed afterwards in
+that order.
 
 ## Testing with Testcontainers
 

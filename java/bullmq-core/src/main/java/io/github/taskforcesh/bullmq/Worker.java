@@ -42,7 +42,10 @@ public final class Worker {
 
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean closing = new AtomicBoolean(false);
+  private final AtomicBoolean forceShutdownStarted = new AtomicBoolean(false);
+  private final AtomicBoolean terminated = new AtomicBoolean(false);
   private final AtomicLong activeJobs = new AtomicLong(0);
+  private volatile CompletableFuture<Void> closeFuture;
   private final AtomicLong limitUntil = new AtomicLong(0);
   private final LockManager lockManager;
   private final List<Consumer<List<String>>> lockRenewalFailedListeners =
@@ -743,40 +746,67 @@ public final class Worker {
    *     state for stalled recovery
    */
   public CompletionStage<Void> close(Duration timeout, boolean force) {
-    if (!running.compareAndSet(true, false)) {
-      return CompletableFuture.completedFuture(null);
+    if (force) {
+      if (!terminated.get() && (running.get() || closing.get())) {
+        forceShutdown();
+      }
+      CompletableFuture<Void> existing = closeFuture;
+      return existing != null ? existing : CompletableFuture.completedFuture(null);
     }
+    synchronized (this) {
+      if (closeFuture != null) {
+        return closeFuture;
+      }
+      if (!running.compareAndSet(true, false)) {
+        closeFuture = CompletableFuture.completedFuture(null);
+        return closeFuture;
+      }
+      closing.set(true);
+      cancelFuture(stalledCheckFuture);
+      cancelFuture(guardFuture);
+      lockManager.close();
+
+      CompletableFuture<Void> future = new CompletableFuture<>();
+      closeFuture = future;
+      CompletableFuture.runAsync(
+          () -> {
+            long deadline = System.currentTimeMillis() + Math.max(0, timeout.toMillis());
+            while (activeJobs.get() > 0
+                && !forceShutdownStarted.get()
+                && System.currentTimeMillis() < deadline) {
+              try {
+                Thread.sleep(50);
+              } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+              }
+            }
+            if (!forceShutdownStarted.get()) {
+              shutdown(false);
+              terminated.set(true);
+            }
+            future.complete(null);
+          });
+      return future;
+    }
+  }
+
+  private void forceShutdown() {
+    if (!forceShutdownStarted.compareAndSet(false, true)) {
+      return;
+    }
+    running.set(false);
     closing.set(true);
     cancelFuture(stalledCheckFuture);
     cancelFuture(guardFuture);
     lockManager.close();
-
-    if (force) {
-      if (backend instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
-        redisBackend.getConnection().closeBlocking();
-      }
-      shutdown(true);
-      return CompletableFuture.completedFuture(null);
+    if (backend instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
+      redisBackend.getConnection().closeBlocking();
     }
-
-    return CompletableFuture.runAsync(
-        () -> {
-          long deadline = System.currentTimeMillis() + Math.max(0, timeout.toMillis());
-          while (activeJobs.get() > 0 && System.currentTimeMillis() < deadline) {
-            try {
-              Thread.sleep(50);
-            } catch (InterruptedException e) {
-              Thread.currentThread().interrupt();
-              break;
-            }
-          }
-          if (backend
-              instanceof io.github.taskforcesh.bullmq.backend.redis.RedisBackend redisBackend) {
-            redisBackend.getConnection().closeBlocking();
-          }
-          shutdown(false);
-        },
-        fetchExecutor);
+    scheduler.shutdownNow();
+    fetchExecutor.shutdownNow();
+    jobExecutor.shutdownNow();
+    terminated.set(true);
   }
 
   private void cancelFuture(ScheduledFuture<?> future) {
@@ -791,9 +821,7 @@ public final class Worker {
     running.set(false);
     closing.set(true);
     if (force) {
-      scheduler.shutdownNow();
-      fetchExecutor.shutdownNow();
-      jobExecutor.shutdownNow();
+      forceShutdown();
       return;
     }
     scheduler.shutdown();
@@ -821,6 +849,15 @@ public final class Worker {
 
   public long getActiveJobCount() {
     return activeJobs.get();
+  }
+
+  /**
+   * Returns whether the worker is currently paused by a rate limit.
+   *
+   * @return true while the worker is waiting for the rate limit window to expire
+   */
+  public boolean isRateLimited() {
+    return limitUntil.get() > System.currentTimeMillis();
   }
 
   public Queue getQueue() {

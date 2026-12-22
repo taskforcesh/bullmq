@@ -1,13 +1,17 @@
 package io.github.taskforcesh.bullmq.spring.annotation;
 
+import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Annotation to mark a method as a BullMQ event listener. The method will be called for each event
- * from the specified queue.
+ * Marks a method as a BullMQ event listener. The method is called for each event from the specified
+ * queue.
+ *
+ * <p>Supported parameters: {@code EventEntry}, {@code String} (job id), {@link JobId}, {@link
+ * JobName}, {@link QueueName} and {@link JobData}.
  *
  * <p>Example:
  *
@@ -17,13 +21,14 @@ import java.lang.annotation.Target;
  *
  *     @BullListener(queue = "emails", events = {"completed", "failed"})
  *     public void onJobEvent(EventEntry event) {
- *         System.out.println("Event: " + event.getEvent() + " - Job: " + event.getJobId());
+ *         // handle event
  *     }
  * }
  * }</pre>
  */
 @Target(ElementType.METHOD)
 @Retention(RetentionPolicy.RUNTIME)
+@Documented
 public @interface BullListener {
 
   /**
