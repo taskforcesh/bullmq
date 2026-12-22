@@ -611,9 +611,13 @@ public abstract class QueueWorkerTestsBase
         await SetGlobalRateLimitAsync(queue, max: 1, duration: 1000);
 
         var calls = new BackendCallCounter();
-        var completedAt = new ConcurrentQueue<long>();
+        var claimedAt = new ConcurrentQueue<long>();
         var worker = new Worker(name, (_, _) => Task.FromResult<object?>(null), NewWorkerOptions(), calls.Wrap);
-        worker.Completed += (_, _) => completedAt.Enqueue(Environment.TickCount64);
+
+        // The limiter window starts at the claim timestamp (ProcessedOn). The time
+        // the Completed event is raised also includes the latency of the fetch and
+        // finish calls, so on a slow machine those can be less than a window apart.
+        worker.Completed += (job, _) => claimedAt.Enqueue(job.ProcessedOn.GetValueOrDefault());
 
         try
         {
@@ -632,22 +636,22 @@ public abstract class QueueWorkerTestsBase
             }
 
             var fetches = calls.Count(nameof(IQueueBackend.MoveToActiveAsync));
-            var completions = completedAt.ToArray();
+            var claims = claimedAt.ToArray();
 
             // One job per 1000 ms window over ~3 s, without the worker stalling.
-            Assert.InRange(completions.Length, 2, 4);
-            for (var i = 1; i < completions.Length; i++)
+            Assert.InRange(claims.Length, 2, 4);
+            for (var i = 1; i < claims.Length; i++)
             {
                 Assert.True(
-                    completions[i] - completions[i - 1] >= 900,
-                    $"jobs completed {completions[i] - completions[i - 1]} ms apart");
+                    claims[i] - claims[i - 1] >= 900,
+                    $"jobs claimed {claims[i] - claims[i - 1]} ms apart");
             }
 
             // About two fetches per window (one claims the job, one hits the
             // limit), instead of one per added job.
             Assert.True(
                 fetches <= 20,
-                $"{fetches} moveToActive calls to process {completions.Length} jobs while {added} were added");
+                $"{fetches} moveToActive calls to process {claims.Length} jobs while {added} were added");
         }
         finally
         {
