@@ -534,7 +534,7 @@ jobs:
 
       - name: Setup PHP
         if: env.should_run == 'true'
-        uses: shivammathur/setup-php@2.40.0
+        uses: shivammathur/setup-php@2.41.0
         with:
           php-version: ${{ matrix.php-version }}
           extensions: redis, msgpack
