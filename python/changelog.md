@@ -1,3 +1,9 @@
+# [3.8.0](https://github.com/taskforcesh/bullmq/compare/vpy3.7.2...vpy3.8.0) (2026-12-22)
+
+### Features
+
+* **queue:** add count and missing state count getters [python] ([#5357](https://github.com/taskforcesh/bullmq/issues/5357)) fixes [#5356](https://github.com/taskforcesh/bullmq/issues/5356) ([7e537c5](https://github.com/taskforcesh/bullmq/commit/7e537c52116ca4af7e3d95dce8ef627401e04bd2))
+
 ## [3.7.2](https://github.com/taskforcesh/bullmq/compare/vpy3.7.1...vpy3.7.2) (2026-12-19)
 
 ### Bug Fixes
