@@ -396,6 +396,12 @@ pub struct BackendCapabilities {
     pub can_block_for_1ms: bool,
     /// Largest meaningful blocking timeout (ms) for the blocking primitive.
     pub maximum_block_timeout_ms: u64,
+    /// The blocking primitive stays quiet while the queue is rate limited and
+    /// wakes when the limit is removed or a job is added, so a rate-limited
+    /// worker can wait on it for the limit's TTL. When `false`, the primitive
+    /// reports work that the limiter still holds back, and the worker waits
+    /// with a timer instead.
+    pub can_wait_through_rate_limit: bool,
 }
 
 impl Default for BackendCapabilities {
@@ -403,6 +409,7 @@ impl Default for BackendCapabilities {
         Self {
             can_block_for_1ms: true,
             maximum_block_timeout_ms: 10_000,
+            can_wait_through_rate_limit: true,
         }
     }
 }

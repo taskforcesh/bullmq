@@ -3064,3 +3064,83 @@ async fn fetch_next_chains_jobs_through_a_single_call() {
     assert_eq!(count(&b, "completed").await, 5);
     h.finish().await;
 }
+
+#[tokio::test]
+async fn a_resolved_dependency_is_not_detached() {
+    let h = Harness::new().await;
+    let b = h.queue().await;
+    let q = b.queue_name().to_string();
+    b.add_flow(&[
+        entry(&q, "parent", job("parent", json!({})), true),
+        entry(&q, "c1", child_of(&q, "parent", |_| {}), false),
+        entry(&q, "c2", child_of(&q, "parent", |_| {}), false),
+    ])
+    .await
+    .unwrap();
+
+    let done = fetch(&b, "tok").await.unwrap().id;
+    b.move_to_completed(&done, "null", &finish_opts("tok"))
+        .await
+        .unwrap();
+
+    // The completed child already resolved its dependency: nothing is removed,
+    // and the parent keeps waiting for the other child.
+    assert!(!b
+        .remove_child_dependency(&done, &format!("{q}:parent"))
+        .await
+        .unwrap());
+    let counts = b.get_dependency_counts("parent").await.unwrap();
+    assert_eq!((counts.processed, counts.unprocessed), (1, 1));
+    assert_eq!(state(&b, "parent").await, JobState::WaitingChildren);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn trim_events_keeps_the_newest_events() {
+    let h = Harness::new().await;
+    let b = h.queue().await;
+    for i in 0..5 {
+        b.add_job(&job(&format!("j{i}"), json!({}))).await.unwrap();
+    }
+    let all = b.read_events("0-0", 1_000).await.unwrap().len();
+    assert!(all >= 5);
+    let removed = b.trim_events(2).await.unwrap();
+    assert_eq!(removed as usize, all - 2);
+    assert_eq!(b.read_events("0-0", 1_000).await.unwrap().len(), 2);
+    assert_eq!(b.trim_events(2).await.unwrap(), 0);
+    h.finish().await;
+}
+
+#[tokio::test]
+async fn get_jobs_returns_the_jobs_in_range_order() {
+    let h = Harness::new().await;
+    let b = h.queue().await;
+    let mut ids = Vec::new();
+    for i in 0..5 {
+        ids.push(b.add_job(&job(&format!("j{i}"), json!({}))).await.unwrap());
+    }
+    let asc: Vec<String> = b
+        .get_jobs(&types(&["wait"]), 0, -1, true)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|j| j.id)
+        .collect();
+    let desc: Vec<String> = b
+        .get_jobs(&types(&["wait"]), 0, -1, false)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|j| j.id)
+        .collect();
+    assert_eq!(asc.len(), 5);
+    let mut reversed = asc.clone();
+    reversed.reverse();
+    assert_eq!(desc, reversed);
+    assert_eq!(
+        asc.iter().collect::<std::collections::HashSet<_>>().len(),
+        5
+    );
+    assert!(ids.iter().all(|id| asc.contains(id)));
+    h.finish().await;
+}

@@ -376,6 +376,7 @@ impl Backend for RedisBackend {
             can_block_for_1ms: true,
             // Redis blocks for as long as it is asked to; callers bound the wait.
             maximum_block_timeout_ms: u64::MAX,
+            can_wait_through_rate_limit: true,
         }
     }
 

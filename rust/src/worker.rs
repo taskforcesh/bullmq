@@ -773,12 +773,19 @@ impl Worker {
                 Ok(FetchOutcome::RateLimited(ttl_ms)) => {
                     drop(slot_guard);
                     // Rate limited — wait for the TTL (capped by maximumRateLimitDelay).
-                    // A timer, not the work-availability wait: a backend such
-                    // as PostgreSQL reports waiting jobs as available work
-                    // even while the limiter holds them back, which would make
-                    // the wait return at once and hammer the datastore.
                     let delay_ms = ttl_ms.min(ctx.opts.maximum_rate_limit_delay);
-                    Self::sleep_unless_closing(&ctx, delay_ms).await;
+                    if ctx.caps.can_wait_through_rate_limit {
+                        // As on Redis, the wait also ends when the limit is
+                        // removed or a job is added.
+                        Self::wait_for_marker(&ctx, delay_ms).await;
+                    } else {
+                        // A timer, not the work-availability wait: a backend
+                        // such as PostgreSQL reports waiting jobs as available
+                        // work even while the limiter holds them back, which
+                        // would make the wait return at once and hammer the
+                        // datastore.
+                        Self::sleep_unless_closing(&ctx, delay_ms).await;
+                    }
                 }
                 Ok(FetchOutcome::Empty) => {
                     drop(slot_guard);

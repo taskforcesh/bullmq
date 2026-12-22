@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures::stream::{self, StreamExt};
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgRow};
 use sqlx::{PgPool, Row};
@@ -51,6 +50,13 @@ const DEFAULT_LOCK_MILLIS: i64 = 30_000;
 const DEFAULT_DEPENDENCY_PAGE: u64 = 20;
 /// The most events read per round trip.
 const EVENT_READ_BATCH: i64 = 100;
+
+/// Job ids fetched per query by `get_jobs`.
+const GET_JOBS_BATCH: usize = 500;
+
+/// Longest a blocking event read sleeps between reads of the event table, so
+/// an event whose notification was coalesced away is still found.
+const EVENT_POLL_INTERVAL: Duration = Duration::from_secs(5);
 /// Largest meaningful blocking timeout (ms): PostgreSQL `LISTEN`/`NOTIFY` keeps
 /// its connection open and re-arms the wait to the next due delayed job, so
 /// there is no reason to cap it at 10 seconds as on Redis.
@@ -1076,6 +1082,9 @@ impl Backend for PostgresBackend {
         BackendCapabilities {
             can_block_for_1ms: true,
             maximum_block_timeout_ms: MAXIMUM_BLOCK_TIMEOUT_MS,
+            // Waiting jobs count as available work even while the limiter
+            // holds them back.
+            can_wait_through_rate_limit: false,
         }
     }
 
@@ -1851,16 +1860,26 @@ impl Backend for PostgresBackend {
         asc: bool,
     ) -> Result<Vec<JobRecord>, Error> {
         let ids = self.get_ranges(types, start, end, asc).await?;
-        let fetched: Vec<Result<Option<JobRecord>, Error>> = stream::iter(ids)
-            .map(|id| async move { self.fetch_job(&self.name, &id).await })
-            .buffered(8)
-            .collect()
-            .await;
-        let mut jobs = Vec::with_capacity(fetched.len());
-        for job in fetched {
-            jobs.extend(job?);
+        if ids.is_empty() {
+            return Ok(Vec::new());
         }
-        Ok(jobs)
+        // One query per page rather than one per job; the rows are put back in
+        // the order of `ids`, and a job removed in between is skipped.
+        let pool = self.ready().await?;
+        let mut by_id: HashMap<String, JobRecord> = HashMap::with_capacity(ids.len());
+        for chunk in ids.chunks(GET_JOBS_BATCH) {
+            let rows = sqlx::query("SELECT * FROM job WHERE queue = $1 AND id = ANY($2)")
+                .bind(&self.name)
+                .bind(chunk)
+                .fetch_all(pool)
+                .await
+                .map_err(map_sqlx)?;
+            for row in &rows {
+                let record = job_from_row(row)?;
+                by_id.insert(record.id.clone(), record);
+            }
+        }
+        Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
     }
 
     /// As with Redis, a paused queue keeps counting its jobs as waiting, and
@@ -2192,24 +2211,35 @@ impl Backend for PostgresBackend {
                 }
                 None => Duration::from_secs(3600),
             };
+            // `publish_event` coalesces its notifications, so read again at
+            // least every poll interval; the deadline is checked on each pass.
+            let remaining = remaining.min(EVENT_POLL_INTERVAL);
             tokio::select! {
-                _ = tokio::time::sleep(remaining) => {
-                    if deadline.is_some() {
-                        return Ok(Vec::new());
-                    }
-                }
+                _ = tokio::time::sleep(remaining) => {}
                 _ = signalled.changed() => {}
                 _ = closed.wait_for(|c| *c) => return Ok(Vec::new()),
             }
         }
     }
 
-    /// The shared SQL has no command to trim the event stream:
-    /// `publish_event` trims the events of a queue to its `opts.maxLenEvents`
-    /// as it adds them. This is a no-op that reports no removed events, as in
-    /// the Python port.
-    async fn trim_events(&self, _max_length: u64) -> Result<u64, Error> {
-        Ok(0)
+    /// The shared SQL has no command to trim the event stream on demand
+    /// (`publish_event` trims to `opts.maxLenEvents` as it adds events), so this
+    /// deletes all but the newest `max_length` events of the queue and returns
+    /// how many it removed.
+    async fn trim_events(&self, max_length: u64) -> Result<u64, Error> {
+        let pool = self.ready().await?;
+        let keep = i64::try_from(max_length).unwrap_or(i64::MAX);
+        let result = sqlx::query(
+            "DELETE FROM event WHERE queue = $1 AND id <= COALESCE(( \
+                 SELECT id FROM event WHERE queue = $1 \
+                 ORDER BY id DESC OFFSET $2 LIMIT 1), 0)",
+        )
+        .bind(&self.name)
+        .bind(keep)
+        .execute(pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(result.rows_affected())
     }
 
     /// `publish_event` trims the events of the queue to its `opts.maxLenEvents`
@@ -2550,6 +2580,23 @@ impl Backend for PostgresBackend {
         }
         // A missing job falls through so the function raises its usual error.
         if matches!(&stored, Some(Some(key)) if key != parent_key) {
+            return Ok(false);
+        }
+        // The shared SQL function does not look at the dependency's status. A
+        // child that already resolved its dependency (completed or failed) has
+        // nothing to remove, and removing it would release the parent early.
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT d.status::text FROM job j \
+             JOIN job_dependency d ON d.parent_queue = j.parent_queue \
+              AND d.parent_id = j.parent_id AND d.child_key = $1 || ':' || $2 \
+             WHERE j.queue = $1 AND j.id = $2 FOR UPDATE OF d",
+        )
+        .bind(&self.name)
+        .bind(job_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(map)?;
+        if matches!(&status, Some(status) if status != "pending") {
             return Ok(false);
         }
         let row = sqlx::query(cmd::REMOVE_CHILD_DEPENDENCY)
