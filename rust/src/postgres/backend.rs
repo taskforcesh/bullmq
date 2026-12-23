@@ -67,13 +67,30 @@ const METRICS_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// Signals that a backend (and the ones derived from it) was closed.
 struct Lifetime {
     closed: watch::Sender<bool>,
+    /// The backends derived with `for_queue`, closed along with this one.
+    children: std::sync::Mutex<Vec<std::sync::Weak<Lifetime>>>,
 }
 
 impl Lifetime {
     fn new() -> Self {
         Self {
             closed: watch::channel(false).0,
+            children: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// The lifetime of a backend derived from this one: closing it leaves this
+    /// one open, closing this one closes it.
+    fn child(&self) -> Arc<Lifetime> {
+        let child = Arc::new(Lifetime::new());
+        let mut children = self.children.lock().unwrap_or_else(|e| e.into_inner());
+        if self.is_closed() {
+            child.close();
+        } else {
+            children.retain(|c| c.strong_count() > 0);
+            children.push(Arc::downgrade(&child));
+        }
+        child
     }
 
     fn is_closed(&self) -> bool {
@@ -81,7 +98,14 @@ impl Lifetime {
     }
 
     fn close(&self) {
-        self.closed.send_replace(true);
+        let children = {
+            let mut children = self.children.lock().unwrap_or_else(|e| e.into_inner());
+            self.closed.send_replace(true);
+            std::mem::take(&mut *children)
+        };
+        for child in children.iter().filter_map(std::sync::Weak::upgrade) {
+            child.close();
+        }
     }
 
     fn subscribe(&self) -> watch::Receiver<bool> {
@@ -1049,9 +1073,7 @@ impl Backend for PostgresBackend {
     }
 
     async fn close(&self) -> Result<(), Error> {
-        if self.owns_pool_use {
-            self.life.close();
-        }
+        self.life.close();
         self.jobs.close().await;
         self.events.close().await;
         if self.owns_pool_use {
@@ -2328,8 +2350,19 @@ impl Backend for PostgresBackend {
             if wait.is_zero() {
                 return Ok(WaitResult::default());
             }
+            // Finishing a job without fetching the next one notifies the
+            // events channel only, so a queue held at its global concurrency
+            // limit is checked again every poll interval.
+            let polled = probe.held && wait > EVENT_POLL_INTERVAL;
+            if polled {
+                wait = EVENT_POLL_INTERVAL;
+                due_first = false;
+            }
             tokio::select! {
                 _ = tokio::time::sleep(wait) => {
+                    if polled {
+                        continue;
+                    }
                     return Ok(WaitResult { woken: due_first, next_delayed_at: 0 });
                 }
                 _ = signalled.changed() => {}
@@ -2341,8 +2374,9 @@ impl Backend for PostgresBackend {
     // ── Flows ────────────────────────────────────────────────────────────
 
     /// Returns a backend for another queue of the same schema that shares this
-    /// backend's query pool. Closing it only closes the `LISTEN` connections it
-    /// opened itself; it stops working once this backend is closed.
+    /// backend's query pool. Closing it ends its own waits and `LISTEN`
+    /// connections and leaves this backend and the pool alone; it also stops
+    /// working once this backend is closed.
     fn for_queue(&self, name: &str) -> Result<SharedBackend, Error> {
         let queue = bare_queue_name(name)?;
         validate_queue_name(&queue)?;
@@ -2352,7 +2386,7 @@ impl Backend for PostgresBackend {
             name: queue,
             hub: self.hub.clone(),
             pool: self.pool.clone(),
-            life: self.life.clone(),
+            life: self.life.child(),
             connect: self.connect.clone(),
             owns_pool_use: false,
             lease: self.lease.clone(),
@@ -2892,6 +2926,26 @@ mod tests {
         let _derived = root.for_queue("b").unwrap();
         root.close().await.unwrap();
         assert!(pool.is_closed(), "an explicit close closes the pool");
+    }
+
+    /// Closing a derived lifetime leaves its parent open and wakes its own
+    /// waiters; closing the parent closes the derived ones, even later ones.
+    #[test]
+    fn a_child_lifetime_closes_with_its_parent_only() {
+        let parent = Lifetime::new();
+        let child = parent.child();
+        let grandchild = child.child();
+        let mut waiter = grandchild.subscribe();
+        child.close();
+        assert!(child.is_closed());
+        assert!(grandchild.is_closed());
+        assert!(*waiter.borrow_and_update());
+        assert!(!parent.is_closed());
+
+        let sibling = parent.child();
+        parent.close();
+        assert!(sibling.is_closed());
+        assert!(parent.child().is_closed(), "derived after the close");
     }
 
     #[test]

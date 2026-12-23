@@ -2428,6 +2428,10 @@ async fn for_queue_shares_the_owners_pool() {
 
     // Closing the sibling leaves the owner's pool alone; closing the owner stops the sibling.
     sibling.close().await.unwrap();
+    assert!(matches!(
+        sibling.add_job(&job("s", json!({}))).await,
+        Err(Error::ConnectionClosed)
+    ));
     owner.add_job(&job("o", json!({}))).await.unwrap();
     let sibling2 = owner.for_queue("another").unwrap();
     owner.close().await.unwrap();
