@@ -13,6 +13,8 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createClient } from 'redis';
 import { createNodeRedisClient } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
+import { EventEmitter } from 'node:events';
+import { AddressInfo, connect, createServer, Socket } from 'node:net';
 import { Readable } from 'node:stream';
 
 // ---------------------------------------------------------------------------
@@ -71,6 +73,73 @@ describe('Adapter Conformance', () => {
       await dup.quit();
       // Original still works
       expect(client.status).toBe('ready');
+    });
+
+    it('should drop the connection when disconnecting during an unanswered quit', async () => {
+      // Forwards to Redis until frozen, then ignores everything it receives.
+      const sockets: Socket[] = [];
+      const server = createServer(downstream => {
+        const upstream = connect(redisPort, redisHost);
+        for (const socket of [downstream, upstream]) {
+          socket.on('error', () => {});
+          sockets.push(socket);
+        }
+        downstream.pipe(upstream);
+        upstream.pipe(downstream);
+      });
+      await new Promise<void>(resolve =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+
+      try {
+        const adapter = createNodeRedisClient(
+          createClient({ socket: { host: '127.0.0.1', port } }),
+        );
+        adapter.on('error', () => {});
+        await adapter.connect();
+
+        const [downstream, upstream] = sockets;
+        downstream.unpipe(upstream);
+        downstream.resume();
+        const dropped = new Promise(resolve =>
+          downstream.once('close', resolve),
+        );
+
+        const quitting = adapter.quit();
+        adapter.disconnect();
+
+        await dropped;
+        await quitting;
+      } finally {
+        sockets.forEach(socket => socket.destroy());
+        await new Promise(resolve => server.close(resolve));
+      }
+    });
+
+    it('should not keep the process alive when destroy() throws during quit', async () => {
+      // node-redis before 6.3.0 refuses to destroy a client that is quitting.
+      let unrefCalls = 0;
+      const raw = Object.assign(new EventEmitter(), {
+        isOpen: true,
+        isReady: true,
+        quit() {
+          raw.isOpen = false;
+          return new Promise(() => {});
+        },
+        destroy() {
+          throw new Error('The client is closed');
+        },
+        unref() {
+          unrefCalls++;
+        },
+      });
+      const adapter = createNodeRedisClient(raw as any);
+
+      void adapter.quit();
+      adapter.disconnect();
+
+      expect(unrefCalls).toBe(1);
     });
 
     it('should handle connectionName in duplicate options', async () => {
