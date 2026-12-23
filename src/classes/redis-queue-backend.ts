@@ -210,7 +210,11 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
   forQueue(queueName: string, prefix?: string): IQueueBackend {
     const resolvedPrefix = prefix ?? this.redisPrefix;
     const queueKeys = new QueueKeys(resolvedPrefix);
-    return new RedisQueueBackend(
+    // Instantiate the concrete class so that subclasses (e.g. extensions that
+    // override scripts or arguments) are preserved across a flow's queues.
+    // Subclasses must therefore keep this constructor signature.
+    const Backend = this.constructor as typeof RedisQueueBackend;
+    return new Backend(
       this.connection,
       queueName,
       queueKeys.getKeys(queueName),
@@ -222,6 +226,34 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       this.blockingConnection,
       false,
     );
+  }
+
+  /**
+   * Decodes a job hash, as stored in Redis, into its public {@link JobJson}
+   * form. Every job read by this backend goes through this method, so
+   * subclasses can override it to decode extra hash fields.
+   *
+   * @param raw - The job hash fields, as returned by HGETALL.
+   */
+  protected decodeJob(raw: Record<string, string>): JobJson {
+    return rawToJobJson(raw as unknown as JobJsonRaw);
+  }
+
+  /**
+   * Decodes the reply of the scripts that fetch the next job
+   * (`[rawJob, jobId, rateLimitDelay, delayUntil]`), decoding the job hash
+   * with {@link decodeJob}.
+   */
+  protected toNextJobData(raw: any[]): any[] {
+    if (!raw) {
+      return [];
+    }
+    return [
+      raw[0] ? this.decodeJob(array2obj(raw[0])) : null,
+      raw[1],
+      raw[2],
+      raw[3],
+    ];
   }
 
   /**
@@ -717,6 +749,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       jobId: string;
       parentKeyOpts?: ParentKeyOpts;
     }[],
+    onJobAdded?: (index: number, id: string) => void,
   ): Promise<string[]> {
     const client = await this.queue.client;
     const pipeline = client.pipeline();
@@ -732,14 +765,27 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       );
     }
 
-    const results = (await pipeline.exec()) as [null | Error, string][];
+    const results = (await pipeline.exec()) as [
+      null | Error,
+      string | number,
+    ][];
 
+    // A pipeline is not atomic, so report every stored job before failing.
     const ids: string[] = [];
-    for (const [err, id] of results) {
+    let firstError: Error | undefined;
+    results.forEach(([err, id], index) => {
       if (err) {
-        throw err;
+        firstError ??= err;
+        return;
       }
-      ids.push(id);
+      ids.push(id as string);
+      if (typeof id !== 'number') {
+        onJobAdded?.(index, id);
+      }
+    });
+
+    if (firstError) {
+      throw firstError;
     }
     return ids;
   }
@@ -1268,7 +1314,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       });
     } else {
       if (typeof result !== 'undefined') {
-        return raw2NextJobData(result);
+        return this.toNextJobData(result);
       }
     }
   }
@@ -1767,7 +1813,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
         state: 'active',
       });
     } else if (typeof result !== 'undefined') {
-      return raw2NextJobData(result);
+      return this.toNextJobData(result);
     }
   }
 
@@ -2123,7 +2169,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       (<(string | number | boolean | Buffer)[]>keys).concat(args),
     );
 
-    return raw2NextJobData(result);
+    return this.toNextJobData(result);
   }
 
   async promote(jobId: string): Promise<void> {
@@ -2315,9 +2361,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
 
       if (rawJobs && rawJobs.length) {
         jobs = jobs.concat(
-          rawJobs.map((rawJob: any) =>
-            rawToJobJson(array2obj(rawJob) as unknown as JobJsonRaw),
-          ),
+          rawJobs.map((rawJob: any) => this.decodeJob(array2obj(rawJob))),
         );
       }
 
@@ -2391,13 +2435,23 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     return this.execCommand(client, 'removeOrphanedJobs', args);
   }
 
+  /**
+   * The key suffixes (`"<prefix>:<queue>:<suffix>"`) that hold queue
+   * infrastructure instead of jobs. {@link removeOrphanedJobs} never treats
+   * these keys, nor their `"<suffix>:*"` sub-keys, as orphaned jobs.
+   * Subclasses that store extra keys should add their suffixes here.
+   */
+  protected getInfrastructureKeySuffixes(): Set<string> {
+    return new Set(Object.keys(this.queue.keys));
+  }
+
   async removeOrphanedJobs(count = 1000, limit = 0): Promise<number> {
     const client = await this.queue.client;
     const keys = this.queue.keys;
 
     // Derive infrastructure suffixes dynamically from the queue key map
     // so any future keys are automatically excluded without code changes.
-    const knownSuffixes = new Set(Object.keys(keys));
+    const knownSuffixes = this.getInfrastructureKeySuffixes();
 
     // State key suffixes (excluding '') — passed to the Lua script which
     // uses TYPE to decide whether a key is a list / zset / set.
@@ -2541,9 +2595,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
   async getJobData(jobId: string): Promise<JobJson | undefined> {
     const client = await this.queue.client;
     const jobData = await client.hgetall(this.queue.toKey(jobId));
-    return isEmpty(jobData)
-      ? undefined
-      : rawToJobJson(jobData as unknown as JobJsonRaw);
+    return isEmpty(jobData) ? undefined : this.decodeJob(jobData);
   }
 
   async getDeduplicationJobId(deduplicationId: string): Promise<string | null> {

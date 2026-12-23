@@ -1080,7 +1080,7 @@ export class Worker<
               ProgressType
             >>(
               () => {
-                this.lockManager.untrackJob(job.id);
+                this.lockManager.untrackJob(job.id, token);
                 return this.handleFailed(
                   new UnrecoverableError(unrecoverableErrorMessage),
                   job,
@@ -1108,7 +1108,7 @@ export class Worker<
             ProgressType
           >>(
             () => {
-              this.lockManager.untrackJob(job.id);
+              this.lockManager.untrackJob(job.id, token);
               return this.handleCompleted(
                 result,
                 job,
@@ -1127,7 +1127,7 @@ export class Worker<
             ProgressType
           >>(
             () => {
-              this.lockManager.untrackJob(job.id);
+              this.lockManager.untrackJob(job.id, token);
               return this.handleFailed(
                 <Error>err,
                 job,
@@ -1140,7 +1140,7 @@ export class Worker<
           );
           return failed;
         } finally {
-          this.lockManager.untrackJob(job.id);
+          this.lockManager.untrackJob(job.id, token);
           const now = Date.now();
 
           span?.setAttributes({

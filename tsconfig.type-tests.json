@@ -3,6 +3,7 @@
   "compilerOptions": {
     "noEmit": true,
     "incremental": false,
+    "rootDir": ".",
     "strictNullChecks": true,
     "skipLibCheck": true
   },

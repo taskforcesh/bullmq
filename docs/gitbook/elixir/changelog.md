@@ -1,3 +1,45 @@
+## [2.5.3](https://github.com/taskforcesh/bullmq/compare/vex2.5.2...vex2.5.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
+## [2.5.2](https://github.com/taskforcesh/bullmq/compare/vex2.5.1...vex2.5.2) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
+## [2.5.1](https://github.com/taskforcesh/bullmq/compare/vex2.5.0...vex2.5.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **deps:** update elixir dependencies [elixir] ([#5253](https://github.com/taskforcesh/bullmq/issues/5253)) ([5993498](https://github.com/taskforcesh/bullmq/commit/59934981ecb5b9c974d04c75f1f5f6a4d8b27b59))
+
+# [2.5.0](https://github.com/taskforcesh/bullmq/compare/vex2.4.3...vex2.5.0) (2026-11-26)
+
+
+### Features
+
+* **elixir:** add get_flow, manual rate limit and global limit setters [elixir] ([#5210](https://github.com/taskforcesh/bullmq/issues/5210)) ([06d7eee](https://github.com/taskforcesh/bullmq/commit/06d7eee476b920afff07c9cb43090c9c023b0d48))
+
+## [2.4.3](https://github.com/taskforcesh/bullmq/compare/vex2.4.2...vex2.4.3) (2026-11-24)
+
+
+### Bug Fixes
+
+* **postgres:** validate the lock token in move_active_to_wait (python) (elixir) (dotnet) ([#5215](https://github.com/taskforcesh/bullmq/issues/5215)) ([c105166](https://github.com/taskforcesh/bullmq/commit/c105166858ca2244d18130229befb920d1704927))
+
+## [2.4.2](https://github.com/taskforcesh/bullmq/compare/vex2.4.1...vex2.4.2) (2026-11-19)
+
+
+### Bug Fixes
+
+* **postgres:** don't report a claimable job while the queue is maxed (python)(elixir)(dotnet) ([#5163](https://github.com/taskforcesh/bullmq/issues/5163)) ([42745d5](https://github.com/taskforcesh/bullmq/commit/42745d5e29fae50bf5f255bf2285cde903c2497a))
+
 ## [2.4.1](https://github.com/taskforcesh/bullmq/compare/vex2.4.0...vex2.4.1) (2026-11-12)
 
 

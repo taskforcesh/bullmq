@@ -222,6 +222,11 @@ export interface IQueueBackend {
    * backend; the contract only requires that all jobs are added and their ids
    * returned in order.
    *
+   * @param onJobAdded - Optional callback invoked once for every job that was
+   * actually stored, with its index in `entries` and its id. Non-atomic
+   * backends invoke it for the stored entries even if the call eventually
+   * rejects. Backends that do not call it will not report `bullmq.jobs.added`
+   * metrics for bulk additions.
    * @returns The generated ids, in the same order as `entries`.
    */
   addJobs(
@@ -230,6 +235,7 @@ export interface IQueueBackend {
       jobId: string;
       parentKeyOpts?: ParentKeyOpts;
     }[],
+    onJobAdded?: (index: number, id: string) => void,
   ): Promise<string[]>;
 
   /**
