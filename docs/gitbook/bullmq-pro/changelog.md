@@ -1,3 +1,10 @@
+## [7.52.2](https://github.com/taskforcesh/bullmq-pro/compare/v7.52.1...v7.52.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **job-scheduler:** remove the waiting iteration of a grouped scheduler on upsert ([#611](https://github.com/taskforcesh/bullmq-pro/issues/611)) ([a503783](https://github.com/taskforcesh/bullmq-pro/commit/a503783133addd09e56aaf056905453ec9b035d9))
+
 ## [7.52.1](https://github.com/taskforcesh/bullmq-pro/compare/v7.52.0...v7.52.1) (2026-12-19)
 
 
