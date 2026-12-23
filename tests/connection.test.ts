@@ -260,10 +260,7 @@ describe('RedisConnection', () => {
         return cluster;
       }
 
-      async function startBlockingWait(cluster: any) {
-        // RedisConnection replaces cluster.bzpopmin with its wrapper, so keep
-        // a handle on the stub to assert on it.
-        const bzpopmin = cluster.bzpopmin;
+      async function createBackend(cluster: any) {
         const connection = new RedisConnection(cluster, {
           blocking: true,
           skipVersionCheck: true,
@@ -280,6 +277,15 @@ describe('RedisConnection', () => {
           false,
         );
 
+        return { connection, client, backend };
+      }
+
+      async function startBlockingWait(cluster: any) {
+        // RedisConnection replaces cluster.bzpopmin with its wrapper, so keep
+        // a handle on the stub to assert on it.
+        const bzpopmin = cluster.bzpopmin;
+        const { connection, client, backend } = await createBackend(cluster);
+
         const inFlight = (client as any).bzpopmin('marker', 1);
         inFlight.catch(() => {});
         // Let the patched bzpopmin reach the underlying command.
@@ -288,6 +294,48 @@ describe('RedisConnection', () => {
 
         return { connection, backend, inFlight };
       }
+
+      // Issues a new bzpopmin after the cut, while the cluster is still
+      // 'disconnecting', so only the check made before the command can re-dial.
+      async function waitForJobWhileDisconnecting(
+        cluster: any,
+        opts?: { closing?: boolean },
+      ) {
+        const { connection, client, backend } = await createBackend(cluster);
+
+        const cut = backend.disconnectBlocking(true, opts);
+        for (let i = 0; i < 100 && !cluster.disconnect.called; i++) {
+          await Promise.resolve();
+        }
+        expect(cluster.status).toBe('disconnecting');
+        (client as any).bzpopmin('marker', 1).catch(() => {});
+        await cut;
+
+        return connection;
+      }
+
+      it('does not re-dial for a bzpopmin issued while disconnecting on close', async () => {
+        const cluster = createClusterRejectingOnCut();
+        const connection = await waitForJobWhileDisconnecting(cluster, {
+          closing: true,
+        });
+
+        expect(cluster.disconnect.calledOnce).toBe(true);
+        expect(cluster.connect.called).toBe(false);
+        expect(cluster.status).toBe('end');
+
+        await connection.close(true);
+      });
+
+      it('still re-dials for a bzpopmin issued while disconnecting when not closing', async () => {
+        const cluster = createClusterRejectingOnCut();
+        const connection = await waitForJobWhileDisconnecting(cluster);
+
+        expect(cluster.disconnect.calledWith(false)).toBe(true);
+        expect(cluster.connect.calledOnce).toBe(true);
+
+        await connection.close(true);
+      });
 
       it('does not re-dial the cluster when the cut comes from close', async () => {
         const cluster = createClusterRejectingOnCut();
