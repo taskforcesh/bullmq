@@ -92,13 +92,47 @@ pub struct RedisBackend {
     /// Dedicated blocking connection, opened eagerly when the backend was built
     /// with [`BackendOptions::with_blocking_connection`], otherwise on first use.
     blocking: Mutex<Option<BlockingRedisConnection>>,
+    /// This backend's own lifecycle, set by [`Backend::close`].
+    life: Arc<Lifecycle>,
+    /// The lifecycles of the backends this one was derived from with
+    /// [`Backend::for_queue`]: closing any of them stops this backend too.
+    ancestors: Vec<Arc<Lifecycle>>,
+    owns_connection: bool,
+}
+
+/// The closed state of a backend.
+#[derive(Debug)]
+struct Lifecycle {
     /// Set by [`Backend::close`]: the blocking connection is released and not
     /// opened again.
     closed: AtomicBool,
     /// Flips to `true` in [`Backend::close`] so blocking reads already in
     /// flight stop waiting and report [`Error::ConnectionClosed`].
-    close_signal: tokio::sync::watch::Sender<bool>,
-    owns_connection: bool,
+    signal: tokio::sync::watch::Sender<bool>,
+}
+
+impl Lifecycle {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            closed: AtomicBool::new(false),
+            signal: tokio::sync::watch::channel(false).0,
+        })
+    }
+
+    fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.signal.send_replace(true);
+    }
+
+    async fn wait_closed(&self) {
+        let mut closed = self.signal.subscribe();
+        // The sender lives as long as `self`, so this only returns on close.
+        let _ = closed.wait_for(|closed| *closed).await;
+    }
 }
 
 impl std::fmt::Debug for RedisBackend {
@@ -154,8 +188,8 @@ impl RedisBackend {
             keys: QueueKeys::new(name, Some(prefix)),
             conn,
             blocking: Mutex::new(None),
-            closed: AtomicBool::new(false),
-            close_signal: tokio::sync::watch::channel(false).0,
+            life: Lifecycle::new(),
+            ancestors: Vec::new(),
             owns_connection,
         };
         if opts.with_blocking_connection {
@@ -171,8 +205,8 @@ impl RedisBackend {
             keys,
             conn,
             blocking: Mutex::new(None),
-            closed: AtomicBool::new(false),
-            close_signal: tokio::sync::watch::channel(false).0,
+            life: Lifecycle::new(),
+            ancestors: Vec::new(),
             owns_connection: false,
         }
     }
@@ -206,7 +240,7 @@ impl RedisBackend {
     /// The dedicated blocking connection, opened on first use.
     async fn blocking(&self) -> Result<BlockingRedisConnection, Error> {
         let mut slot = self.blocking.lock().await;
-        if self.closed.load(Ordering::Acquire) {
+        if self.is_closed() {
             return Err(Error::ConnectionClosed);
         }
         if let Some(conn) = slot.as_ref() {
@@ -224,11 +258,23 @@ impl RedisBackend {
         &self,
         read: impl std::future::Future<Output = Result<T, Error>>,
     ) -> Result<T, Error> {
-        let mut closed = self.close_signal.subscribe();
         tokio::select! {
             result = read => result,
-            _ = closed.wait_for(|closed| *closed) => Err(Error::ConnectionClosed),
+            _ = self.wait_closed() => Err(Error::ConnectionClosed),
         }
+    }
+
+    /// Whether this backend, or one it was derived from, was closed.
+    fn is_closed(&self) -> bool {
+        self.life.is_closed() || self.ancestors.iter().any(|life| life.is_closed())
+    }
+
+    /// Resolves once this backend, or one it was derived from, is closed.
+    async fn wait_closed(&self) {
+        let waits = std::iter::once(&self.life)
+            .chain(self.ancestors.iter())
+            .map(|life| Box::pin(life.wait_closed()));
+        futures::future::select_all(waits).await;
     }
 
     fn script(&self, name: &str) -> Result<&LuaScript, Error> {
@@ -371,8 +417,7 @@ impl Backend for RedisBackend {
         // The dedicated blocking connection belongs to this backend even when
         // the regular connection was supplied by the caller. Dropping it here
         // releases its socket instead of waiting for the backend to be dropped.
-        self.closed.store(true, Ordering::Release);
-        self.close_signal.send_replace(true);
+        self.life.close();
         self.blocking.lock().await.take();
         if self.owns_connection {
             self.conn.close().await;
@@ -705,8 +750,13 @@ impl Backend for RedisBackend {
             keys,
             conn: self.conn.clone(),
             blocking: Mutex::new(None),
-            closed: AtomicBool::new(false),
-            close_signal: tokio::sync::watch::channel(false).0,
+            life: Lifecycle::new(),
+            ancestors: self
+                .ancestors
+                .iter()
+                .chain(std::iter::once(&self.life))
+                .cloned()
+                .collect(),
             owns_connection: false,
         }))
     }
