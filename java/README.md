@@ -438,6 +438,137 @@ beans that reuse the same per-queue backends. `BullMQLifecycleAutoConfiguration`
 and shutdown of queues, event consumers and workers. All beans are conditional on
 `@ConditionalOnMissingBean`, so applications can replace them.
 
+### Complete example: backend, queue and worker
+
+The starter builds one Redis backend per configured queue and exposes them together with
+`Queue` and `QueueEvents` beans. The example below is a working Spring Boot application that
+produces jobs, consumes them with a programmatic worker and observes completion events.
+
+**1. Maven dependency:**
+
+```xml
+<dependency>
+  <groupId>io.github.taskforcesh.bullmq</groupId>
+  <artifactId>bullmq-spring-boot-starter</artifactId>
+</dependency>
+```
+
+**2. `application.yml`** — the Redis connection (`bullmq.redis.*`) is the backend
+configuration; each entry under `bullmq.queues` declares one queue and therefore one backend:
+
+```yaml
+bullmq:
+  prefix: bull
+  redis:
+    host: localhost
+    port: 6379
+    timeout: 5s
+  lifecycle:
+    shutdown-timeout: 30s
+    force-on-timeout: true
+  queues:
+    emails:
+      default-job-options:
+        attempts: 3
+        backoff: exponential
+        remove-on-complete: 100
+        remove-on-fail: 500
+    reports:
+      default-job-options:
+        attempts: 1
+```
+
+**3. Producer** — inject the `Queue` bean for the queue you want to publish to (backends are
+shared: `queue.getBackend()` returns the same `IQueueBackend` as the `bullMQBackendMap` entry):
+
+```java
+import io.github.taskforcesh.bullmq.Job;
+import io.github.taskforcesh.bullmq.Queue;
+import java.util.Map;
+import java.util.concurrent.CompletionStage;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Service;
+
+@Service
+public class EmailProducer {
+
+  private final Queue emails;
+
+  public EmailProducer(@Qualifier("bullMQQueues") Map<String, Queue> queues) {
+    this.emails = queues.get("emails");
+  }
+
+  public CompletionStage<Job> sendWelcomeEmail(String userId) {
+    return emails.add(
+        "welcome-email",
+        "{\"userId\":\"" + userId + "\"}");
+  }
+}
+```
+
+Default job options from `bullmq.queues.emails.default-job-options` are applied
+automatically; pass a `JobsOptions` argument to `add(...)` to override them per job.
+
+**4. Worker** — use `WorkerFactory` to create a programmatic worker. It reuses the queue's
+backend (no extra Redis connections), applies metrics/tracing/MDC decoration, and registers
+the worker with the lifecycle registry so it starts and stops with the application context:
+
+```java
+import io.github.taskforcesh.bullmq.Worker;
+import io.github.taskforcesh.bullmq.spring.lifecycle.WorkerFactory;
+import java.util.concurrent.CompletableFuture;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class WorkerConfig {
+
+  @Bean
+  Worker emailWorker(WorkerFactory workerFactory) {
+    return workerFactory.createWorker(
+        "emails",
+        null,
+        job -> CompletableFuture.completedFuture("sent:" + job.getId()));
+  }
+}
+```
+
+Pass `null` for queue options to use `bullmq.worker.*` defaults, or supply explicit
+`WorkerOptions` as the fourth argument. The worker is started when the context starts and
+closed gracefully on shutdown (see *Graceful shutdown* below).
+
+**5. Consume results** — the `QueueEvents` bean for the queue delivers typed events:
+
+```java
+import io.github.taskforcesh.bullmq.QueueEvents;
+import java.util.Map;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.stereotype.Component;
+
+@Component
+public class EmailEventWatcher {
+
+  public EmailEventWatcher(@Qualifier("bullMQQueueEvents") Map<String, QueueEvents> events) {
+    QueueEvents emails = events.get("emails");
+    emails.on("completed", entry ->
+        System.out.println("job " + entry.jobId + " completed"));
+    emails.start();
+  }
+}
+```
+
+Instead of steps 4–5 you can declare an annotated worker/listener (next section); both styles
+can coexist on different queues. The beans available for injection are:
+
+| Bean | Type | Description |
+|------|------|-------------|
+| `bullMQBackendMap` | `Map<String, IQueueBackend>` | One backend per configured queue |
+| *(default)* | `IQueueBackend` | Backend of the first configured queue |
+| `bullMQQueues` | `Map<String, Queue>` | One `Queue` per configured queue, connected |
+| `bullMQQueueEvents` | `Map<String, QueueEvents>` | One `QueueEvents` per configured queue |
+| `bullMQWorkerFactory` | `WorkerFactory` | Creates lifecycle-managed workers |
+| `bullMQLifecycleRegistry` | `SmartLifecycleRegistry` | Queues, events and workers in one place |
+
 ### Annotated workers and listeners
 
 ```java
