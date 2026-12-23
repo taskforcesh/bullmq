@@ -2284,11 +2284,19 @@ async fn dependencies_are_paged() {
         .await
         .unwrap();
     assert_eq!(first.unprocessed.as_ref().unwrap().len(), 2);
-    assert_eq!(first.next_unprocessed_cursor, 2);
+    // The cursor is a position among all the children: c2 and c3 are the
+    // third and fourth.
+    assert_eq!(first.next_unprocessed_cursor, 4);
     assert_eq!(first.processed.as_ref().unwrap().len(), 2);
     assert_eq!(first.next_processed_cursor, 0);
     assert!(first.ignored.is_none() && first.failed.is_none());
 
+    // A child finishing between two pages does not make the next one skip a
+    // child that is still pending.
+    fetch(&b, "t").await.unwrap();
+    b.move_to_completed("c2", "2", &finish_opts("t"))
+        .await
+        .unwrap();
     let second = b
         .get_dependencies(
             "parent",

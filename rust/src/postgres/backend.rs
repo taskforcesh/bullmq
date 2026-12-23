@@ -1001,26 +1001,40 @@ impl PostgresBackend {
         } else {
             DEFAULT_DEPENDENCY_PAGE
         };
-        let rows = sqlx::query(cmd::GET_DEPENDENCIES_PAGE)
-            .bind(&self.name)
-            .bind(job_id)
-            .bind(status)
-            .bind(to_i64(page.cursor))
-            .bind(to_i64(size))
-            .fetch_all(pool)
-            .await
-            .map_err(map_sqlx)?;
+        // The cursor is a position among all the children of the parent, not
+        // among those in `status`: a child changing status between two pages
+        // does not shift the children that follow it, so none is skipped.
+        let rows = sqlx::query(
+            "SELECT child_key, value, pos FROM (
+                 SELECT child_key, value, status,
+                        ROW_NUMBER() OVER (ORDER BY child_key) - 1 AS pos
+                 FROM job_dependency
+                 WHERE parent_queue = $1 AND parent_id = $2
+             ) children
+             WHERE status = $3::dep_status AND pos >= $4
+             ORDER BY pos
+             LIMIT $5",
+        )
+        .bind(&self.name)
+        .bind(job_id)
+        .bind(status)
+        .bind(to_i64(page.cursor))
+        .bind(to_i64(size))
+        .fetch_all(pool)
+        .await
+        .map_err(map_sqlx)?;
         let mut out = Vec::with_capacity(rows.len());
+        let mut next = 0;
         for row in &rows {
             let key: String = row.try_get(0).map_err(map_sqlx)?;
             let value: Option<Value> = row.try_get(1).map_err(map_sqlx)?;
+            let pos: i64 = row.try_get(2).map_err(map_sqlx)?;
+            next = to_u64(pos).saturating_add(1);
             out.push((key, value));
         }
-        let next = if out.len() as u64 == size {
-            page.cursor.saturating_add(size)
-        } else {
-            0
-        };
+        if (out.len() as u64) < size {
+            next = 0;
+        }
         Ok((out, next))
     }
 }
@@ -2434,7 +2448,7 @@ impl Backend for PostgresBackend {
         }
     }
 
-    /// Cursors are offsets.
+    /// Cursors are positions among the children of the parent.
     async fn get_dependencies(
         &self,
         job_id: &str,
