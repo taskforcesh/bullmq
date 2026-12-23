@@ -211,7 +211,7 @@ impl RedisBackend {
         end: i64,
         asc: bool,
     ) -> Result<Vec<JobSchedulerNext>, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let results: Vec<(String, f64)> = redis::cmd(if asc { "ZRANGE" } else { "ZREVRANGE" })
             .arg(self.keys.repeat())
             .arg(start)
@@ -229,7 +229,7 @@ impl RedisBackend {
     }
 
     pub(super) async fn get_job_schedulers_count_impl(&self) -> Result<u64, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         Ok(redis::cmd("ZCARD")
             .arg(self.keys.repeat())
             .query_async(&mut conn)
@@ -239,7 +239,7 @@ impl RedisBackend {
     /// Only job schedulers store an iteration count, unlike legacy repeatable
     /// jobs.
     pub(super) async fn is_job_scheduler_impl(&self, id: &str) -> Result<bool, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         Ok(redis::cmd("HEXISTS")
             .arg(format!("{}:{}", self.keys.repeat(), id))
             .arg("ic")

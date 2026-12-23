@@ -279,6 +279,23 @@ async fn closing_the_backend_interrupts_a_blocking_event_read() {
 }
 
 #[tokio::test]
+async fn operations_are_rejected_after_the_backend_is_closed() {
+    let name = test_queue_name();
+    let backend = backend_for(&name).await;
+    assert!(!backend.is_paused().await.unwrap());
+    backend.close().await.unwrap();
+
+    assert!(matches!(
+        backend.is_paused().await,
+        Err(Error::ConnectionClosed)
+    ));
+    assert!(matches!(
+        backend.last_event_id().await,
+        Err(Error::ConnectionClosed)
+    ));
+}
+
+#[tokio::test]
 async fn closing_the_parent_interrupts_a_derived_backend_read() {
     let name = test_queue_name();
     let backend = backend_for(&name).await;

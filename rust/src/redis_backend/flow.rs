@@ -202,7 +202,7 @@ impl RedisBackend {
             }
         }
 
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         self.conn
             .scripts()
             .ensure_loaded(

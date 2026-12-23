@@ -157,7 +157,7 @@ impl RedisBackend {
         });
         let argv2 = serde_json::to_string(&job.data)?.into_bytes();
         let argv3 = pack::pack_job_opts(opts);
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
 
         Ok(async move {
             let args: Vec<&[u8]> = vec![&argv1, &argv2, &argv3];
@@ -219,7 +219,7 @@ impl RedisBackend {
     }
 
     pub(super) async fn is_paused_impl(&self) -> Result<bool, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let paused: Option<String> = redis::cmd("HGET")
             .arg(self.keys.meta())
             .arg("paused")
@@ -573,7 +573,7 @@ impl RedisBackend {
 
     /// `HGETALL key` as a map.
     pub(super) async fn hash_of(&self, key: &str) -> Result<HashMap<String, String>, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         Ok(redis::cmd("HGETALL")
             .arg(key)
             .query_async(&mut conn)
@@ -650,7 +650,7 @@ impl RedisBackend {
     }
 
     pub(super) async fn set_rate_limit_impl(&self, ttl: u64) -> Result<(), Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         redis::cmd("SET")
             .arg(self.keys.limiter())
             .arg(MAX_SAFE_INTEGER)
@@ -662,7 +662,7 @@ impl RedisBackend {
     }
 
     pub(super) async fn remove_rate_limit_impl(&self) -> Result<bool, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let removed: u32 = redis::cmd("DEL")
             .arg(self.keys.limiter())
             .query_async(&mut conn)
@@ -721,7 +721,7 @@ impl RedisBackend {
         if values.is_empty() {
             return Ok(());
         }
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let mut cmd = redis::cmd("HSET");
         cmd.arg(self.keys.meta());
         for (field, value) in values {
@@ -735,7 +735,7 @@ impl RedisBackend {
         &self,
         field: &str,
     ) -> Result<Option<String>, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         Ok(redis::cmd("HGET")
             .arg(self.keys.meta())
             .arg(field)
@@ -751,7 +751,7 @@ impl RedisBackend {
         if fields.is_empty() {
             return Ok(());
         }
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let mut cmd = redis::cmd("HDEL");
         cmd.arg(self.keys.meta());
         for field in fields {
@@ -765,7 +765,7 @@ impl RedisBackend {
         &self,
         dedup_id: &str,
     ) -> Result<Option<String>, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let result: redis::Value = redis::cmd("GET")
             .arg(self.dedup_key(dedup_id))
             .query_async(&mut conn)
@@ -789,7 +789,7 @@ impl RedisBackend {
         &self,
         dedup_id: &str,
     ) -> Result<bool, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let deleted: u64 = redis::cmd("DEL")
             .arg(self.dedup_key(dedup_id))
             .query_async(&mut conn)

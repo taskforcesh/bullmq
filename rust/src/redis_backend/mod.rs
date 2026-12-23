@@ -285,6 +285,16 @@ impl RedisBackend {
     }
 
     /// Run the script `name` with `keys` and `args` on the managed connection.
+    /// A handle on the command connection, or [`Error::ConnectionClosed`] once
+    /// this backend (or the one it derives from) is closed, even when the
+    /// connection was supplied by the caller and so is left open.
+    fn live_connection(&self) -> Result<crate::redis_connection::AnyConnection, Error> {
+        if self.is_closed() {
+            return Err(Error::ConnectionClosed);
+        }
+        Ok(self.conn.connection())
+    }
+
     async fn run(
         &self,
         name: &str,
@@ -292,7 +302,7 @@ impl RedisBackend {
         args: &[&[u8]],
     ) -> Result<redis::Value, Error> {
         let script = self.script(name)?;
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         script.execute(&mut conn, keys, args).await
     }
 

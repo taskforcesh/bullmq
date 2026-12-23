@@ -9,7 +9,7 @@ use crate::error::Error;
 
 impl RedisBackend {
     pub(super) async fn last_event_id_impl(&self) -> Result<String, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let reply: redis::Value = redis::cmd("XREVRANGE")
             .arg(self.keys.events())
             .arg("+")
@@ -46,7 +46,7 @@ impl RedisBackend {
     }
 
     pub(super) async fn trim_events_impl(&self, max_length: u64) -> Result<u64, Error> {
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         Ok(redis::cmd("XTRIM")
             .arg(self.keys.events())
             .arg("MAXLEN")
@@ -77,7 +77,7 @@ impl RedisBackend {
             cmd.arg(name).arg(&fields[name]);
         }
 
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         Ok(cmd.query_async(&mut conn).await?)
     }
 }

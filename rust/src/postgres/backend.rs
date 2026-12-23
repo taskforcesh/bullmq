@@ -1253,7 +1253,7 @@ impl Backend for PostgresBackend {
             .execute(pool)
             .await
             .map_err(|e| for_job(map_sqlx(e), job_id, "active"))?;
-        if !opts.fetch_next || token_arg == "0" {
+        if !opts.fetch_next {
             return Ok(None);
         }
         let next = self

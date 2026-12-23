@@ -1267,6 +1267,32 @@ async fn move_to_delayed_fetches_the_next_job() {
 }
 
 #[tokio::test]
+async fn move_to_delayed_fetches_the_next_job_with_the_empty_token() {
+    let h = Harness::new().await;
+    let b = h.queue().await;
+    let first = b.add_job(&job("a", json!({}))).await.unwrap();
+    let second = b.add_job(&job("b", json!({}))).await.unwrap();
+    fetch(&b, "tok").await.unwrap();
+
+    // The empty token skips the lock check but still fetches, as on Redis.
+    let res = b
+        .move_to_delayed(
+            &first,
+            "",
+            60_000,
+            &MoveToDelayedOptions {
+                fetch_next: true,
+                lock_duration: 30_000,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.unwrap().job.unwrap().id, second);
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn move_job_from_active_to_wait_releases_the_job() {
     let h = Harness::new().await;
     let b = h.queue().await;

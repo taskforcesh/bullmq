@@ -119,7 +119,7 @@ impl RedisBackend {
         keep_logs: Option<u32>,
     ) -> Result<(), Error> {
         let logs_key = format!("{}:logs", self.job_key(job_id));
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         match keep_logs {
             Some(n) if n > 0 => {
                 redis::cmd("LTRIM")
@@ -146,7 +146,7 @@ impl RedisBackend {
         end: i64,
     ) -> Result<(Vec<String>, u64), Error> {
         let logs_key = format!("{}:logs", self.job_key(job_id));
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let (logs, count): (Vec<String>, u64) = redis::pipe()
             .cmd("LRANGE")
             .arg(&logs_key)
@@ -318,7 +318,7 @@ impl RedisBackend {
         job_id: &str,
     ) -> Result<DependenciesCount, Error> {
         let job_key = self.job_key(job_id);
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
         let (processed, unprocessed, ignored, failed): (u64, u64, u64, u64) = redis::pipe()
             .cmd("HLEN")
             .arg(format!("{job_key}:processed"))
@@ -349,7 +349,7 @@ impl RedisBackend {
         let pending_key = format!("{job_key}:dependencies");
         let ignored_key = format!("{job_key}:failed");
         let failed_key = format!("{job_key}:unsuccessful");
-        let mut conn = self.conn.connection();
+        let mut conn = self.live_connection()?;
 
         let Some(opts) = opts else {
             let (processed, unprocessed, ignored, failed): AllDependencies = redis::pipe()
