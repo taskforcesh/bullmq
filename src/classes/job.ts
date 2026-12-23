@@ -714,7 +714,7 @@ export class Job<
   private async shouldRetryJob(err: Error): Promise<[boolean, number]> {
     const opts = this.queue.opts;
     const isUnrecoverable =
-      err instanceof UnrecoverableError || err.name == 'UnrecoverableError';
+      err instanceof UnrecoverableError || err?.name == 'UnrecoverableError';
     // A job that has been started as many times as `maxStartedAttempts` allows
     // must not be retried again, regardless of its remaining attempts.
     const hasReachedMaxStartedAttempts =
@@ -753,7 +753,7 @@ export class Job<
     token: string,
     fetchNext = false,
   ): Promise<void | any[]> {
-    this.failedReason = err?.message;
+    this.failedReason = err?.message ?? String(err);
 
     // Check if an automatic retry should be performed
     const [shouldRetry, retryDelay] = await this.shouldRetryJob(err);

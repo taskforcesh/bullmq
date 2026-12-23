@@ -429,6 +429,31 @@ describe('workers', () => {
     await worker.close();
   });
 
+  it('fails a job whose processor rejects with a value that is not an Error', async () => {
+    const worker = new Worker(
+      queueName,
+      async job => {
+        throw job.data.thrown;
+      },
+      { connection, prefix },
+    );
+    const failedReasons: string[] = [];
+    worker.on('failed', job => failedReasons.push(job!.failedReason));
+
+    const failed = new Promise<void>(resolve =>
+      worker.on(
+        'failed',
+        after(2, () => resolve()),
+      ),
+    );
+    await queue.add('test', { thrown: null });
+    await queue.add('test', { thrown: 'boom' });
+    await failed;
+
+    expect(failedReasons.sort()).toEqual(['boom', 'null']);
+    await worker.close();
+  }, 5000);
+
   it('process a job that returning data returnvalue gets stored in the database', async () => {
     const worker = new Worker(
       queueName,
