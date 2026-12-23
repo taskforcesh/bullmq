@@ -94,6 +94,19 @@ await using var worker = new Worker("emails", async (job, ct) => "sent",
     new WorkerOptions { Postgres = pg, Concurrency = 5 });
 ```
 
+On startup, the backend reads the migration ledger. A current, compatible
+schema requires database `CONNECT`, schema `USAGE` and ledger `SELECT` for
+this check, including `SELECT` on the legacy `bullmq_migration` table if it exists.
+To migrate during deployment, open a `PostgresConnection` as a role that has
+database `CREATE` and owns the migration objects, then await `WaitUntilReadyAsync()`.
+Set `SkipMigrations = true` on the application's `PostgresOptions` to make
+startup fail if migrations or a ledger upgrade are pending.
+
+Queue operations also need table DML privileges, `EXECUTE` on the functions
+they call and `USAGE` on the sequences they advance. Generating an automatic
+job ID for a queue whose sequence does not yet exist requires `CREATE` on the
+BullMQ schema.
+
 ## Retrying failed jobs
 
 Set `Attempts` to retry a job whose processor throws, and optionally a `Backoff`
@@ -332,7 +345,8 @@ cd dotnet
 ```
 
 Set `BULLMQ_TEST_REDIS` and/or `BULLMQ_TEST_POSTGRES` to point the integration
-tests at different servers.
+tests at different servers. The PostgreSQL migration tests create a temporary
+login and require a test account with `CREATEROLE` or superuser privileges.
 
 ## License
 

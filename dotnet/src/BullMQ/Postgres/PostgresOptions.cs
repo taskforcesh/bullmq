@@ -18,6 +18,12 @@ public sealed class PostgresOptions
     public bool SkipVersionCheck { get; set; }
 
     /// <summary>
+    /// Require a current, compatible schema on startup. When true, pending
+    /// migrations or ledger upgrades must be applied separately by the migration owner.
+    /// </summary>
+    public bool SkipMigrations { get; set; }
+
+    /// <summary>
     /// The <see cref="PoolSize"/> used when neither it nor the connection string
     /// sets one. Larger than node-postgres' per-pool default (10) because this
     /// pool is shared by the whole process rather than owned by each
