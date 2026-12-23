@@ -410,6 +410,33 @@ async fn a_schema_requiring_a_newer_client_is_refused() {
 }
 
 #[tokio::test]
+async fn a_legacy_ledger_newer_than_this_build_is_refused() {
+    let h = Harness::new().await;
+    let options = PostgresOptions::new(pg_url()).schema(&h.schema);
+    for stmt in [
+        format!("CREATE SCHEMA IF NOT EXISTS \"{}\"", h.schema),
+        format!(
+            "CREATE TABLE \"{}\".bullmq_migration (version integer PRIMARY KEY, name text NOT NULL, \
+             applied_at timestamptz NOT NULL DEFAULT now())",
+            h.schema
+        ),
+        format!(
+            "INSERT INTO \"{}\".bullmq_migration (version, name) VALUES (999, '0999_future')",
+            h.schema
+        ),
+    ] {
+        sqlx::query(&stmt).execute(&h.admin).await.unwrap();
+    }
+
+    let err = migrate(&options).await.unwrap_err();
+    assert!(
+        matches!(err, Error::InvalidConfig(ref m) if m.contains("legacy migration version 999")),
+        "{err:?}"
+    );
+    h.finish().await;
+}
+
+#[tokio::test]
 async fn skip_migrations_requires_a_migrated_schema() {
     let h = Harness::with_options(|o| o.skip_migrations(true)).await;
     let b = h.backend(&Harness::queue_name()).await;

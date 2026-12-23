@@ -259,6 +259,22 @@ async fn apply_migrations_inner(pool: &PgPool, schema: &str) -> Result<(), Error
         .await
         .map_err(map_sqlx)?;
     if has_legacy {
+        // The legacy ledger records no client version, so a version this build
+        // does not bundle means a newer runtime changed the schema: refuse it
+        // rather than adopt it as applied.
+        let latest = MIGRATIONS.last().map(|m| m.version).unwrap_or(0);
+        let newest = format!("SELECT COALESCE(MAX(version), 0)::int FROM {LEGACY_LEDGER_TABLE}");
+        let legacy_max: i32 = sqlx::query_scalar(&newest)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+        if legacy_max > latest {
+            return Err(Error::InvalidConfig(format!(
+                "PostgreSQL schema {schema:?} has legacy migration version {legacy_max}, but \
+                 this client bundles migrations up to version {latest}; upgrade the client \
+                 to use this schema"
+            )));
+        }
         let adopt = format!(
             "INSERT INTO migration (version, name, min_client_version, applied_at) \
              SELECT version, name, $1, applied_at FROM {LEGACY_LEDGER_TABLE} \
