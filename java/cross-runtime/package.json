@@ -10,8 +10,8 @@
     "golden": "node generate-golden.js"
   },
   "dependencies": {
-    "bullmq": "^6.9.0",
-    "ioredis": "^5.4.1",
-    "msgpackr": "^2.1.4"
+    "bullmq": "6.9.0",
+    "ioredis": "5.11.1",
+    "msgpackr": "2.1.4"
   }
 }
