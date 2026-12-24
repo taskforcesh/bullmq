@@ -594,7 +594,7 @@ impl Worker {
         }
 
         // Let the main loop finish naturally so any in-flight processing tasks
-        // tracked by its JoinSet can complete and persist final job state.
+        // tracked by the driver's JoinSet can complete and persist final job state.
         if let Some(mut handle) = self.main_loop_handle.lock().await.take() {
             let now = tokio::time::Instant::now();
             if now < deadline {
@@ -702,7 +702,14 @@ impl Worker {
     /// the concurrency gate, giving parallel processing without waking many idle
     /// fetchers per job. This mirrors the Node.js single-driver `mainLoop`.
     async fn run_main_driver(ctx: Arc<LoopContext>) {
+        // The processing tasks live in the driver's own set, so aborting the
+        // driver (when `close` times out) aborts them too instead of leaving
+        // detached tasks running against a backend that is about to close.
+        let mut processing: tokio::task::JoinSet<()> = tokio::task::JoinSet::new();
         loop {
+            // Drop the handles of tasks that already finished.
+            while processing.try_join_next().is_some() {}
+
             if ctx.closing.load(Ordering::Relaxed) {
                 break;
             }
@@ -748,7 +755,7 @@ impl Worker {
                     // immediately to fetch the next job, so fetching stays
                     // single-threaded while processing runs in parallel.
                     let task_ctx = ctx.clone();
-                    tokio::spawn(async move {
+                    processing.spawn(async move {
                         let _slot = slot_guard;
                         let mut next = Some(*job);
                         while let Some(current) = next.take() {
@@ -794,6 +801,18 @@ impl Worker {
                     // the queue signals work or drain_delay elapses.
                     Self::wait_for_marker(&ctx, ctx.opts.drain_delay.saturating_mul(1000)).await;
                 }
+                Err(Error::ConnectionClosed) => {
+                    drop(slot_guard);
+                    // The backend was closed under this worker (for example the
+                    // queue it shares a connection with was closed). That never
+                    // recovers, so stop fetching instead of retrying forever.
+                    error!("backend closed, stopping the worker's fetch loop");
+                    let _ = ctx
+                        .event_tx
+                        .send(WorkerEvent::Error(Error::ConnectionClosed.to_string()));
+                    ctx.closing.store(true, Ordering::Release);
+                    break;
+                }
                 Err(e) => {
                     drop(slot_guard);
                     // The connection auto-reconnects in the background, so keep
@@ -811,6 +830,10 @@ impl Worker {
                 }
             };
         }
+
+        // Closing: let in-flight processing finish and persist its final state.
+        // `close` aborts this driver, and with it the set, once its timeout expires.
+        while processing.join_next().await.is_some() {}
     }
 
     /// Sleeps for `delay_ms`, in short slices so a closing worker stops waiting
