@@ -27,7 +27,7 @@ import io.github.taskforcesh.bullmq.model.JobData;
 import io.github.taskforcesh.bullmq.model.JobState;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
-/** SA6-02: jobs produced by Node.js bullmq are processed by a Java Worker. */
+/** Jobs produced by Node.js bullmq are processed by a Java Worker. */
 class NodeProducerJavaWorkerIT extends CrossRuntimeTestSupport {
 
   private static final ObjectMapper JSON = new ObjectMapper();

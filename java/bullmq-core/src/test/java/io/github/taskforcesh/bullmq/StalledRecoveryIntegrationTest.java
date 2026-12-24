@@ -22,9 +22,9 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /** Integration tests for stalled recovery and the maximum stalled count. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class M4StalledRecoveryIntegrationTest extends M3RedisTestSupport {
+class StalledRecoveryIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m4-stalled-test";
+  private static final String QUEUE_NAME = "stalled-test";
 
   private RedisBackend backend;
   private Queue queue;

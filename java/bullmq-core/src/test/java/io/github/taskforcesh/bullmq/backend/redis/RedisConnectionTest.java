@@ -11,9 +11,9 @@ import io.github.taskforcesh.bullmq.test.RedisTestBase;
 import io.lettuce.core.RedisURI;
 
 /**
- * Covers the M4 connection helpers: cluster construction, dedicated blocking connections and close.
+ * Covers the connection helpers: cluster construction, dedicated blocking connections and close.
  */
-class M4RedisConnectionTest extends RedisTestBase {
+class RedisConnectionTest extends RedisTestBase {
 
   @Test
   void clusterConnectionTracksClosedState() {
@@ -42,10 +42,10 @@ class M4RedisConnectionTest extends RedisTestBase {
       dedicated = connection.newDedicatedConnection(null);
       dedicated.connect();
       assertThat(dedicated.isClosed()).isFalse();
-      byte[] key = "m4:dedicated".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      byte[] key = "dedicated".getBytes(java.nio.charset.StandardCharsets.UTF_8);
       assertThat(dedicated.strings().set(key, "ok".getBytes())).isEqualTo("OK");
       assertThat(dedicated.strings().get(key)).isEqualTo("ok".getBytes());
-      byte[] zset = "m4:blocking-zset".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+      byte[] zset = "blocking-zset".getBytes(java.nio.charset.StandardCharsets.UTF_8);
       dedicated.blockingZsets().zadd(zset, 1, "member".getBytes());
       assertThat(dedicated.blockingZsets().zcard(zset)).isEqualTo(1);
     } finally {

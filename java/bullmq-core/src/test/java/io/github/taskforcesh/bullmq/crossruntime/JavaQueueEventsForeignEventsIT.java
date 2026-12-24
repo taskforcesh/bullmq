@@ -25,7 +25,7 @@ import io.github.taskforcesh.bullmq.backend.redis.RedisBackend;
 import io.github.taskforcesh.bullmq.model.EventEntry;
 import io.github.taskforcesh.bullmq.opts.QueueEventsOptions;
 
-/** SA6-04: Java QueueEvents receives added/delayed/completed/failed events emitted by Node.js. */
+/** Java QueueEvents receives added/delayed/completed/failed events emitted by Node.js. */
 class JavaQueueEventsForeignEventsIT extends CrossRuntimeTestSupport {
 
   private static final ObjectMapper JSON = new ObjectMapper();

@@ -34,15 +34,15 @@ import io.github.taskforcesh.bullmq.spring.annotation.BullWorker;
 import io.github.taskforcesh.bullmq.spring.lifecycle.SmartLifecycleRegistry;
 
 /**
- * M6 graceful shutdown acceptance tests: in-flight jobs drain within the configured timeout, and
+ * Graceful shutdown acceptance tests: in-flight jobs drain within the configured timeout, and
  * forcing shutdown after a timeout cancels the worker token while leaving the active job
  * recoverable by another worker.
  */
-class M6GracefulShutdownIntegrationTest extends SpringTestSupport {
+class GracefulShutdownIntegrationTest extends SpringTestSupport {
 
   @Test
   void gracefulShutdownDrainsInFlightJobWithinTimeout() throws Exception {
-    String prefix = "m6-graceful-" + UUID.randomUUID();
+    String prefix = "graceful-shutdown-" + UUID.randomUUID();
     Map<String, Object> properties = baseProperties(prefix);
     properties.put("bullmq.lifecycle.shutdown-timeout", "10s");
     properties.put("bullmq.lifecycle.force-on-timeout", "true");
@@ -112,7 +112,7 @@ class M6GracefulShutdownIntegrationTest extends SpringTestSupport {
 
   @Test
   void forcedShutdownCancelsWorkerAndLeavesJobForStalledRecovery() throws Exception {
-    String prefix = "m6-forced-" + UUID.randomUUID();
+    String prefix = "forced-shutdown-" + UUID.randomUUID();
     Map<String, Object> properties = baseProperties(prefix);
     properties.put("bullmq.lifecycle.shutdown-timeout", "300ms");
     properties.put("bullmq.lifecycle.force-on-timeout", "true");

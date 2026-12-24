@@ -23,9 +23,9 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /** Verifies that the dedicated lock manager keeps long-running jobs out of stalled recovery. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class M4LockRenewalIntegrationTest extends M3RedisTestSupport {
+class LockRenewalIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m4-lock-renewal-test";
+  private static final String QUEUE_NAME = "lock-renewal-test";
 
   private RedisBackend backend;
   private Queue queue;
@@ -76,7 +76,7 @@ class M4LockRenewalIntegrationTest extends M3RedisTestSupport {
                           result.completeExceptionally(e);
                         }
                       },
-                      "m4-long-processor");
+                      "long-processor");
               processor.setDaemon(true);
               processor.start();
               return result;

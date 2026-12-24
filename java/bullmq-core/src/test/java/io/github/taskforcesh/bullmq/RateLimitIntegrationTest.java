@@ -24,9 +24,9 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /** Integration tests for manual and limiter-based rate limiting. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class M4RateLimitIntegrationTest extends M3RedisTestSupport {
+class RateLimitIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m4-rate-limit-test";
+  private static final String QUEUE_NAME = "rate-limit-test";
 
   private RedisBackend backend;
   private Queue queue;

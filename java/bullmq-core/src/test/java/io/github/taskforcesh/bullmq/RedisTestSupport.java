@@ -10,8 +10,8 @@ import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
 import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 import io.github.taskforcesh.bullmq.test.RedisTestBase;
 
-/** Shared setup helpers for the M3 integration tests. */
-abstract class M3RedisTestSupport extends RedisTestBase {
+/** Shared setup helpers for the integration tests. */
+abstract class RedisTestSupport extends RedisTestBase {
 
   protected static final String PREFIX = "bull";
 

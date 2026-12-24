@@ -23,18 +23,19 @@ import io.github.taskforcesh.bullmq.backend.redis.RedisBackend;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /**
- * M6 stress integration test: 10,000 jobs processed by 50 workers without loss, failures or stalls.
+ * Stress integration test: 10,000 jobs processed by 50 workers without loss, failures or stalls.
  *
  * <p>System properties:
  *
  * <ul>
- *   <li>{@code m6.stress.timeoutSeconds} - overall deadline in seconds (default 180)
- *   <li>{@code m6.stress.p99LatencyMs} - maximum allowed p99 processing latency in ms (default 100)
- *   <li>{@code m6.stress.workerConcurrency} - concurrency per worker (default 4)
- *   <li>{@code m6.stress.workMs} - simulated processing work per job in ms (default 1)
+ *   <li>{@code bullmq.stress.timeoutSeconds} - overall deadline in seconds (default 180)
+ *   <li>{@code bullmq.stress.p99LatencyMs} - maximum allowed p99 processing latency in ms (default
+ *       100)
+ *   <li>{@code bullmq.stress.workerConcurrency} - concurrency per worker (default 4)
+ *   <li>{@code bullmq.stress.workMs} - simulated processing work per job in ms (default 1)
  * </ul>
  */
-class M6StressIntegrationTest extends M3RedisTestSupport {
+class StressIntegrationTest extends RedisTestSupport {
 
   private static final int JOB_COUNT = 10_000;
   private static final int WORKER_COUNT = 50;
@@ -42,13 +43,13 @@ class M6StressIntegrationTest extends M3RedisTestSupport {
 
   @Test
   void processesTenThousandJobsAcrossFiftyWorkers() throws Exception {
-    int workerConcurrency = Math.max(1, Integer.getInteger("m6.stress.workerConcurrency", 4));
-    long p99ThresholdMs = Math.max(0L, Long.getLong("m6.stress.p99LatencyMs", 100L));
-    long timeoutSeconds = Math.max(1L, Long.getLong("m6.stress.timeoutSeconds", 180L));
-    long workMs = Math.max(0L, Long.getLong("m6.stress.workMs", 1L));
+    int workerConcurrency = Math.max(1, Integer.getInteger("bullmq.stress.workerConcurrency", 4));
+    long p99ThresholdMs = Math.max(0L, Long.getLong("bullmq.stress.p99LatencyMs", 100L));
+    long timeoutSeconds = Math.max(1L, Long.getLong("bullmq.stress.timeoutSeconds", 180L));
+    long workMs = Math.max(0L, Long.getLong("bullmq.stress.workMs", 1L));
     long workNanos = TimeUnit.MILLISECONDS.toNanos(workMs);
 
-    String queueName = "m6-stress-" + UUID.randomUUID();
+    String queueName = "stress-" + UUID.randomUUID();
     RedisBackend backend = createBackend(queueName);
     Queue queue = new Queue(backend, queueName, PREFIX);
     List<Worker> workers = new ArrayList<>();
@@ -153,7 +154,7 @@ class M6StressIntegrationTest extends M3RedisTestSupport {
 
       System.out.printf(
           Locale.ROOT,
-          "M6 stress summary: jobs=%d workers=%d concurrency=%d processed=%d completed=%d"
+          "Stress summary: jobs=%d workers=%d concurrency=%d processed=%d completed=%d"
               + " failed=%d elapsedMs=%d throughputJobsPerSec=%.1f p50Ms=%.3f p95Ms=%.3f"
               + " p99Ms=%.3f maxMs=%.3f p99ThresholdMs=%d workerErrors=%d%n",
           JOB_COUNT,
@@ -173,14 +174,14 @@ class M6StressIntegrationTest extends M3RedisTestSupport {
       Throwable workerError = firstWorkerError.get();
       if (workerError != null) {
         System.err.println(
-            "M6 stress first worker error: "
+            "Stress first worker error: "
                 + workerError.getClass().getName()
                 + ": "
                 + workerError.getMessage());
       }
 
       assertThat(p99Ms)
-          .as("p99 job processing latency in ms (override with -Dm6.stress.p99LatencyMs=...)")
+          .as("p99 job processing latency in ms (override with -Dbullmq.stress.p99LatencyMs=...)")
           .isLessThanOrEqualTo((double) p99ThresholdMs);
     } finally {
       for (Worker worker : workers) {

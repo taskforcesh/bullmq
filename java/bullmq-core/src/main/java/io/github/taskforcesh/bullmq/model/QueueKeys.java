@@ -240,7 +240,7 @@ public final class QueueKeys {
     return toKey(stateToKeyType(state));
   }
 
-  // Legacy helpers retained for the non-M2 backend stubs. Prefer the job-scoped overloads.
+  // Legacy helpers retained for backend compatibility. Prefer the job-scoped overloads.
 
   /**
    * @deprecated Use {@link #getBaseKey()} for queue base keys or {@link #getJobKey(String)} for a

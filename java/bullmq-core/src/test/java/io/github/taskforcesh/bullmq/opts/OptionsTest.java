@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
 
-/** Tests for the options introduced by the M4 worker/events engine. */
-class M4OptionsTest {
+/** Tests for the worker/events engine options. */
+class OptionsTest {
 
   @Test
   void workerOptionsDefaultMaximumRateLimitDelayAndKeepBuilderValue() {

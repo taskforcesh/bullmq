@@ -17,8 +17,8 @@ import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.opts.RepeatOptions;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
-/** Unit tests for the M3 model/value types and their builders. */
-class M3ModelsTest {
+/** Unit tests for the model/value types and their builders. */
+class ModelsTest {
 
   @Test
   void flowJobConstructorsBuilderAndWithChildren() {

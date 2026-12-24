@@ -21,9 +21,9 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /** Integration tests for worker failure handling, backoff retries and unrecoverable errors. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class WorkerFailureIntegrationTest extends M3RedisTestSupport {
+class WorkerFailureIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m3-worker-failure-test";
+  private static final String QUEUE_NAME = "worker-failure-test";
 
   private RedisBackend backend;
   private Queue queue;

@@ -25,14 +25,14 @@ import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 import io.github.taskforcesh.bullmq.test.RedisTestBase;
 
 /**
- * Integration tests for the M2 Redis/Lua protocol engine against a real Redis 7.2 container:
+ * Integration tests for the Redis/Lua protocol engine against a real Redis 7.2 container:
  * connection lifecycle, script loading, EVALSHA execution with NOSCRIPT fallback, typed reply
  * decoding and {@link BackendBuilder} wiring.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RedisProtocolIntegrationTest extends RedisTestBase {
 
-  private static final String QUEUE_NAME = "m2-protocol-test";
+  private static final String QUEUE_NAME = "protocol-test";
   private static final String PREFIX = "bull";
   private static final String BASE_KEY = PREFIX + ":" + QUEUE_NAME + ":";
 
@@ -60,7 +60,7 @@ class RedisProtocolIntegrationTest extends RedisTestBase {
         RedisConnection.builder()
             .host(getRedisHost())
             .port(getRedisPort())
-            .clientName("m2-protocol-test")
+            .clientName("protocol-test")
             .timeout(Duration.ofSeconds(5))
             .build();
     connection.connect();

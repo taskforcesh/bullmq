@@ -122,9 +122,6 @@ abstract class CrossRuntimeTestSupport extends RedisTestBase {
   /** Locates the java/cross-runtime harness directory from the current Maven/module directory. */
   protected static Path findCrossRuntimeDir() {
     String configured = System.getProperty("bullmq.crossruntime.dir");
-    if (configured == null || configured.isBlank()) {
-      configured = System.getProperty("m6.crossRuntimeDir");
-    }
     if (configured != null && !configured.isBlank()) {
       Path path = Path.of(configured).toAbsolutePath().normalize();
       return Files.isDirectory(path) ? path : null;

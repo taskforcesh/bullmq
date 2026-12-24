@@ -8,8 +8,8 @@ import io.github.taskforcesh.bullmq.exception.DelayedException;
 import io.github.taskforcesh.bullmq.exception.RateLimitException;
 import io.github.taskforcesh.bullmq.opts.QueueEventsOptions;
 
-/** Covers the public API surface introduced by M4 (exceptions, options and convenience methods). */
-class M4ApiSurfaceTest {
+/** Covers the public API surface (exceptions, options and convenience methods). */
+class ApiSurfaceTest {
 
   @Test
   void controlFlowExceptionsExposeDefaultAndCustomMessages() {

@@ -25,9 +25,9 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
 /** Integration tests for QueueEvents consumption, immediate close and lastEventId resume. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class M4QueueEventsIntegrationTest extends M3RedisTestSupport {
+class QueueEventsIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m4-queue-events-test";
+  private static final String QUEUE_NAME = "queue-events-test";
 
   private RedisBackend backend;
   private Queue queue;

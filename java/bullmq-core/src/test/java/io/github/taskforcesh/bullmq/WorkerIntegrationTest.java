@@ -26,11 +26,11 @@ import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.opts.QueueEventsOptions;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
-/** Integration tests for the M4 worker loop, delayed promotion, concurrency and shutdown. */
+/** Integration tests for the worker loop, delayed promotion, concurrency and shutdown. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class M4WorkerIntegrationTest extends M3RedisTestSupport {
+class WorkerIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m4-worker-test";
+  private static final String QUEUE_NAME = "worker-test";
 
   private RedisBackend backend;
   private Queue queue;

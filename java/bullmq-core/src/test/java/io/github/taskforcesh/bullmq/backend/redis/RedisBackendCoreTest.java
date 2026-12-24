@@ -23,13 +23,13 @@ import io.github.taskforcesh.bullmq.opts.QueueBaseOptions;
 import io.github.taskforcesh.bullmq.test.RedisTestBase;
 
 /**
- * Integration tests for the M2 core {@link RedisBackend} operations against a real Redis 7.2
+ * Integration tests for the core {@link RedisBackend} operations against a real Redis 7.2
  * container: addJob routing, getJob/getJobs, getState, getJobCounts and getJobsByState.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RedisBackendCoreTest extends RedisTestBase {
 
-  private static final String QUEUE_NAME = "m2-core-test";
+  private static final String QUEUE_NAME = "core-test";
   private static final String PREFIX = "bull";
 
   private RedisBackend backend;

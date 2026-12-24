@@ -23,11 +23,11 @@ import io.github.taskforcesh.bullmq.model.SchedulerData;
 import io.github.taskforcesh.bullmq.model.SchedulerResult;
 import io.github.taskforcesh.bullmq.opts.RepeatOptions;
 
-/** Integration tests for the M3 {@link JobScheduler} API against a real Redis. */
+/** Integration tests for the {@link JobScheduler} API against a real Redis. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class JobSchedulerIntegrationTest extends M3RedisTestSupport {
+class JobSchedulerIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m3-scheduler-test";
+  private static final String QUEUE_NAME = "scheduler-test";
 
   private RedisBackend backend;
   private Queue queue;

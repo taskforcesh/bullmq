@@ -15,14 +15,14 @@ import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.serialization.OptsCodec;
 
 /**
- * Verifies backward and forward compatibility of job option serialization (SA6-09).
+ * Verifies backward and forward compatibility of job option serialization.
  *
  * <p>Covers: unknown fields ignored during decode, known fields preserved, v1 opts (long names)
  * accepted alongside v2 opts (short names).
  */
-class M6SchemaEvolutionIntegrationTest extends M3RedisTestSupport {
+class SchemaEvolutionIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m6-schema-evolution";
+  private static final String QUEUE_NAME = "schema-evolution";
   private static final OptsCodec CODEC = new OptsCodec();
 
   private RedisBackend backend;

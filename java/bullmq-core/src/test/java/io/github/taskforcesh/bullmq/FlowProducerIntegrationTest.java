@@ -24,12 +24,12 @@ import io.github.taskforcesh.bullmq.opts.DeduplicationOptions;
 import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.opts.ParentOptions;
 
-/** Integration tests for the M3 {@link FlowProducer} API against a real Redis. */
+/** Integration tests for the {@link FlowProducer} API against a real Redis. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class FlowProducerIntegrationTest extends M3RedisTestSupport {
+class FlowProducerIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m3-flow-test";
-  private static final String OTHER_QUEUE = "m3-flow-other";
+  private static final String QUEUE_NAME = "flow-test";
+  private static final String OTHER_QUEUE = "flow-other";
 
   private RedisBackend backend;
   private FlowProducer producer;

@@ -20,11 +20,11 @@ import io.github.taskforcesh.bullmq.backend.redis.RedisBackend;
 import io.github.taskforcesh.bullmq.exception.DelayedException;
 import io.github.taskforcesh.bullmq.opts.WorkerOptions;
 
-/** Covers M4 worker API helpers and the manual-delayed control-flow exception. */
+/** Covers worker API helpers and the manual-delayed control-flow exception. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class M4WorkerApiIntegrationTest extends M3RedisTestSupport {
+class WorkerApiIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m4-worker-api-test";
+  private static final String QUEUE_NAME = "worker-api-test";
 
   private RedisBackend backend;
   private Queue queue;

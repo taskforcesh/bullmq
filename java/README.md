@@ -1007,7 +1007,7 @@ programmatically; it exposes `getRedisHost()`, `getRedisPort()` and `getRedisUri
 
 ## Stress and performance
 
-`M6StressIntegrationTest` enqueues 10,000 jobs and processes them with 50 workers (concurrency 4
+`StressIntegrationTest` enqueues 10,000 jobs and processes them with 50 workers (concurrency 4
 per worker) against a Testcontainers `redis:7.2-alpine` instance with AOF enabled (measured
 locally on JDK 17):
 
@@ -1024,7 +1024,7 @@ locally on JDK 17):
 | Latency max | 24.187 ms |
 
 No job loss, duplicate failure or stalled job was observed. The test runs as a Failsafe
-integration test (`M6StressIntegrationTest`) when `verify` is executed with `-DskipITs=false`.
+integration test (`StressIntegrationTest`) when `verify` is executed with `-DskipITs=false`.
 
 ## Limitations and follow-ups
 

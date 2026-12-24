@@ -21,11 +21,11 @@ import io.github.taskforcesh.bullmq.opts.DeduplicationOptions;
 import io.github.taskforcesh.bullmq.opts.JobsOptions;
 import io.github.taskforcesh.bullmq.opts.ParentOptions;
 
-/** Integration tests for the M3 {@link Job} API against a real Redis. */
+/** Integration tests for the {@link Job} API against a real Redis. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class JobIntegrationTest extends M3RedisTestSupport {
+class JobIntegrationTest extends RedisTestSupport {
 
-  private static final String QUEUE_NAME = "m3-job-test";
+  private static final String QUEUE_NAME = "job-test";
 
   private RedisBackend backend;
   private Queue queue;
