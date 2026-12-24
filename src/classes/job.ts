@@ -729,7 +729,7 @@ export class Job<
       const delay = await Backoffs.calculate(
         <BackoffOptions>this.opts.backoff,
         this.attemptsMade + 1,
-        err,
+        err ?? new Error(String(err)),
         this,
         opts.settings && opts.settings.backoffStrategy,
       );

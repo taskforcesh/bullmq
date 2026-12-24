@@ -1235,7 +1235,7 @@ export class Worker<
 
       this.emit('failed', job, err, 'active');
 
-      span?.recordException(err);
+      span?.recordException(err ?? String(err));
       span?.addEvent('job failed', {
         [TelemetryAttributes.JobFailedReason]: err?.message ?? String(err),
       });

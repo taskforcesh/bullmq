@@ -454,6 +454,36 @@ describe('workers', () => {
     await worker.close();
   }, 5000);
 
+  it('passes an Error to a custom backoff strategy when the processor rejects with null', async () => {
+    const worker = new Worker(
+      queueName,
+      async job => {
+        if (job.attemptsMade === 0) {
+          throw job.data.thrown;
+        }
+      },
+      {
+        connection,
+        prefix,
+        settings: {
+          backoffStrategy: (_attemptsMade, _type, err) =>
+            err!.message === 'null' ? 1 : 0,
+        },
+      },
+    );
+    const completed = new Promise<void>(resolve =>
+      worker.once('completed', () => resolve()),
+    );
+
+    await queue.add(
+      'test',
+      { thrown: null },
+      { attempts: 2, backoff: { type: 'custom' } },
+    );
+    await completed;
+    await worker.close();
+  }, 5000);
+
   it('process a job that returning data returnvalue gets stored in the database', async () => {
     const worker = new Worker(
       queueName,
