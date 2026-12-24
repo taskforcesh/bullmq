@@ -9,7 +9,15 @@
  *
  * To test a different adapter, change the `createTestClient()` factory below.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import {
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  vi,
+} from 'vitest';
 import { createClient } from 'redis';
 import { createNodeRedisClient } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
@@ -145,6 +153,41 @@ describe('Adapter Conformance', () => {
       expect(() =>
         raw.emit('error', new Error('read ECONNRESET')),
       ).not.toThrow();
+    });
+
+    it('should emit connection errors when connecting again after a disconnect', async () => {
+      const server = createServer(downstream => {
+        const upstream = connect(redisPort, redisHost);
+        downstream.on('error', () => {}).pipe(upstream);
+        upstream.on('error', () => {}).pipe(downstream);
+      });
+      await new Promise<void>(resolve =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      const { port } = server.address() as AddressInfo;
+
+      const errors: Error[] = [];
+      const adapter = createNodeRedisClient(
+        createClient({ socket: { host: '127.0.0.1', port } }),
+      );
+      adapter.on('error', (err: Error) => errors.push(err));
+      await adapter.connect();
+
+      // RedisConnection.reconnect() calls connect() after a disconnect()
+      adapter.disconnect();
+      await new Promise(resolve => server.close(resolve));
+      const connecting = adapter.connect().catch(() => {});
+
+      try {
+        await vi.waitFor(() =>
+          expect(errors).toContainEqual(
+            expect.objectContaining({ code: 'ECONNREFUSED' }),
+          ),
+        );
+      } finally {
+        adapter.disconnect();
+        await connecting;
+      }
     });
 
     it('should handle connectionName in duplicate options', async () => {

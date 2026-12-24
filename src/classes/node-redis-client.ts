@@ -268,12 +268,7 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
     raw.on('error', (err: Error) => {
       // Suppress the expected DisconnectsClientError that node-redis emits
       // when destroy() is called intentionally (e.g. during close/disconnect).
-      // After disconnect() nobody listens anymore, but a socket that could not be
-      // destroyed (see destroyQuittingClient()) can still fail.
-      if (
-        this.destroying &&
-        (this.statusOverride === 'end' || isConnectionClosedError(err))
-      ) {
+      if (this.destroying && isConnectionClosedError(err)) {
         return;
       }
       this.emit('error', err);
@@ -411,6 +406,9 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
       // Before 6.3.0, destroy() throws here and leaves the socket open. It is
       // not reachable from outside, so only stop it from blocking the exit.
       this.raw.unref?.();
+      // It can still cause an 'error' event after close() (a reset, or a late
+      // reply to QUIT), which would be thrown because nobody listens anymore.
+      this.on('error', () => {});
     }
   }
 
