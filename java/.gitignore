@@ -2,6 +2,9 @@
 target/
 *.class
 
+# Node.js cross-runtime harness dependencies
+cross-runtime/node_modules/
+
 # IDE
 .classpath
 .settings/

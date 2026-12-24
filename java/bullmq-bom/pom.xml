@@ -35,6 +35,12 @@
                 <version>${project.version}</version>
                 <scope>test</scope>
             </dependency>
+            <dependency>
+                <groupId>io.github.taskforcesh.bullmq</groupId>
+                <artifactId>bullmq-test-fixtures</artifactId>
+                <version>${project.version}</version>
+                <scope>test</scope>
+            </dependency>
 
             <!-- Lettuce Redis Client -->
             <dependency>

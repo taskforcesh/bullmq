@@ -40,6 +40,9 @@
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
         <jacoco-maven-plugin.version>0.8.11</jacoco-maven-plugin.version>
         <versions-maven-plugin.version>2.16.2</versions-maven-plugin.version>
+
+        <!-- Cross-runtime (Node.js) parity tests; enabled/failed by the cross-runtime profile -->
+        <bullmq.crossruntime.required>false</bullmq.crossruntime.required>
     </properties>
 
     <dependencyManagement>
@@ -251,6 +254,9 @@
                             <include>**/*IT.java</include>
                             <include>**/*IntegrationTest.java</include>
                         </includes>
+                        <systemPropertyVariables>
+                            <bullmq.crossruntime.required>${bullmq.crossruntime.required}</bullmq.crossruntime.required>
+                        </systemPropertyVariables>
                     </configuration>
                     <executions>
                         <execution>
@@ -343,7 +349,7 @@
                                             <limit>
                                                 <counter>LINE</counter>
                                                 <value>COVEREDRATIO</value>
-                                                <minimum>0.80</minimum>
+                                                <minimum>0.90</minimum>
                                             </limit>
                                             <limit>
                                                 <counter>BRANCH</counter>
@@ -421,10 +427,17 @@
                 </plugins>
             </build>
         </profile>
+        <profile>
+            <id>cross-runtime</id>
+            <properties>
+                <bullmq.crossruntime.required>true</bullmq.crossruntime.required>
+            </properties>
+        </profile>
     </profiles>
 
     <modules>
         <module>bullmq-core</module>
+        <module>bullmq-test-fixtures</module>
         <module>bullmq-spring-boot-starter</module>
         <module>bullmq-test-support</module>
         <module>bullmq-bom</module>
