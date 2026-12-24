@@ -59,7 +59,9 @@ mvn -o -f java/pom.xml -pl bullmq-core -am verify -DskipITs=false \
 - The `-o` flag runs Maven offline; omit it if dependencies need to be downloaded.
 - JaCoCo reports are generated under `target/site/jacoco/index.html` per module (for example
   `java/bullmq-core/target/site/jacoco/index.html`). The build configures coverage limits of
-  90% lines and 70% branches (informational, `haltOnFailure=false`).
+  90% lines and 70% branches (informational, `haltOnFailure=false`). See
+  [Stress and performance](#stress-and-performance) for benchmark results and
+  [Limitations and follow-ups](#limitations-and-follow-ups) for current caveats.
 
 ### Code quality
 
@@ -102,7 +104,9 @@ cd java/cross-runtime && npm run golden
 
 Without `-Pcross-runtime`, the cross-runtime tests run when `node` and the installed harness are
 available and skip via JUnit assumptions otherwise. `GoldenFileParityTest` verifies the golden
-fixtures independently of Node.js.
+fixtures independently of Node.js. See [Stress and performance](#stress-and-performance) for the
+stress benchmark and [Limitations and follow-ups](#limitations-and-follow-ups) for current
+parity and coverage caveats.
 
 ## Test fixtures
 
@@ -377,6 +381,243 @@ events.close(Duration.ofSeconds(10)).toCompletableFuture().join();
 queue's command connection. `blockingTimeout` (default 10 s) controls how long `XREAD BLOCK`
 waits; closing interrupts an in-flight read immediately. To resume after a restart, pass the last
 processed id via `QueueEventsOptions.builder().lastEventId(events.getLastEventId())`.
+
+## Core API guide
+
+### Queue operations
+
+A `Queue` is a lightweight handle over an `IQueueBackend`. Most operations return a
+`CompletionStage`, so they can be composed asynchronously or joined with
+`.toCompletableFuture().join()`.
+
+| Area | Main methods | Behavior |
+|------|--------------|----------|
+| Add jobs | `add`, `addJob`, `addJobs`, `addBulk`, `addBulkJobs` | `add` and `addBulkJobs` return hydrated `Job` objects; `addBulk` and `addJobs` accept low-level `AddJobOptions` and return job IDs |
+| Fetch jobs | `getJob`, `getJobAsJob`, `getJobFromAnyState`, `getJobs`, `getState`, `getJobsByState`, `getJobsByStatePaginated` | `getJob` returns `JobData` (or `null`); `getJobAsJob` returns a `Job`; state listing supports state filters, index ranges and ascending/descending order |
+| Counts | `getJobCounts`, `getJobCountsPerPriority`, `getSize`, `getWaitingCount`, `getActiveCount`, `getCompletedCount`, `getFailedCount`, `getDelayedCount` | `JobCounts` reports waiting, active, completed, failed, delayed and paused totals |
+| Queue control | `pause`, `resume`, `isPaused`, `clean`, `drain`, `obliterate`, `remove` | `clean` deletes jobs older than a grace period; `drain` removes waiting and prioritized jobs (`drain(true)` also removes delayed); `obliterate` pauses and deletes the queue in batched loops |
+| Retry / promote | `retryJobs`, `promoteJobs` | `retryJobs` moves failed jobs (or another finished state) back to wait in pages; `promoteJobs` moves delayed jobs back to wait in pages |
+| Job mutations | `updateJobData`, `updateJobProgress`, `changeJobPriority`, `promoteJob`, `retryJob`, `removeJob`, `changeDelay`, `moveToDelayed` | Convenience shortcuts that operate by job ID; the same operations are available on `Job` |
+| Logs | `addLog`, `getLogs`, `keepLogs` | Append, read (`start = 0` is the first entry, `end = -1` the last) and trim job logs |
+| Rate limiting | `rateLimit`, `removeRateLimitKey`, `getRateLimitTtl`, `isRateLimited` | Set or clear a manual queue-wide rate limit window and inspect limiter state |
+| Observability | `getMetrics`, `addEvent` | Read queue metrics and emit custom stream events |
+| Lifecycle | `createWorker`, `createQueueEvents`, `connect`, `waitUntilReady`, `ping`, `close` | Build workers/event consumers and manage backend readiness |
+
+```java
+import io.github.taskforcesh.bullmq.Job;
+import io.github.taskforcesh.bullmq.Queue;
+import io.github.taskforcesh.bullmq.backend.GetJobsOptions;
+import io.github.taskforcesh.bullmq.backend.JobCounts;
+import io.github.taskforcesh.bullmq.model.JobData;
+import io.github.taskforcesh.bullmq.opts.JobsOptions;
+import java.util.List;
+
+Queue emails = new Queue(backend, "emails", "bull");
+
+// Batch add: addBulkJobs returns hydrated Job objects
+List<Job> jobs = emails.addBulkJobs(List.of(
+        new Queue.BulkJob("welcome-email", "{\"userId\":\"42\"}", null),
+        new Queue.BulkJob("digest-email", "{\"userId\":\"42\"}",
+            JobsOptions.builder().priority(5).build())))
+    .toCompletableFuture().join();
+
+// Fetch, count and paginate
+Job job = emails.getJobAsJob(jobs.get(0).getId()).toCompletableFuture().join();
+JobCounts counts = emails.getJobCounts().toCompletableFuture().join();
+List<JobData> waiting = emails
+    .getJobsByState(new GetJobsOptions(new String[] {"waiting", "prioritized"}, 0, 9, true))
+    .toCompletableFuture().join();
+
+// Queue maintenance
+emails.pause().toCompletableFuture().join();
+long removed = emails.clean(86_400_000L, 1_000, "completed").toCompletableFuture().join();
+emails.retryJobs();   // failed -> wait, in pages of 1000
+emails.promoteJobs(); // delayed -> wait, in pages of 1000
+```
+
+Notes:
+
+- `addBulkJobs` validates every job before adding any; `addBulk` is the equivalent for
+  `AddJobOptions`.
+- Custom `jobId` values cannot be `0` or start with `0:` (both `add` and bulk APIs fail with an
+  `IllegalArgumentException` wrapped by the returned stage).
+- `clean(grace, limit, type)` defaults the state to `completed` when `type` is null or empty and
+  maps `waiting` to `wait`; `limit` of `0` means unlimited.
+- `drain()` leaves delayed jobs untouched unless `drain(true)` is used.
+- `obliterate()` pauses the queue first and repeats batches until Redis reports cursor `0`. Stop
+  workers or pass `obliterate(true, count)` only when forced deletion is intended.
+- `retryJobs(state, count, timestamp)` and `promoteJobs(count)` control page size and the cutoff
+  timestamp used when moving jobs back to wait.
+- Low-level worker methods (`moveToActive`, `moveStalledJobsToWait`, `extendLock`, `extendLocks`,
+  `releaseLock`, `moveToFinished`) are also public on `Queue` for custom worker implementations.
+
+### Job lifecycle and mutations
+
+`JobState` exposes `WAITING`, `ACTIVE`, `COMPLETED`, `FAILED`, `DELAYED`, and `UNKNOWN`. The stored
+reference states `prioritized` and `waiting-children` are reported as `WAITING` by `JobState`.
+
+A `Job` is hydrated from Redis with `Queue.getJobAsJob(id)` or
+`Job.fromId(backend, queueName, jobId)`. In addition to its getters (`getId()`, `getName()`,
+`getDataString()`, `getDataJson()`, `getOpts()`, `getDeduplicationId()`, `getRepeat()`), it
+provides lifecycle operations:
+
+| Method | Effect |
+|--------|--------|
+| `getState()` | Reads the current state from Redis |
+| `updateData(String json)` | Replaces the job payload (JSON string) |
+| `updateProgress(Object progress)` | Stores progress; non-string values are JSON-serialized |
+| `changePriority(int priority)` | Reorders the job; lower values run first |
+| `promote()` | Moves a delayed job to wait immediately |
+| `retry()` / `retry(String state)` | Moves a failed job (or the given finished state, e.g. `completed`) back to wait |
+| `retry(int maxJobs)` | Legacy active-job retry path for a failed job |
+| `remove()` / `remove(boolean removeChildren)` | Removes the job; `remove()` also removes children by default |
+| `moveToWait()` / `moveToWait(String token)` | Moves an active job back to wait |
+| `moveToWaitingChildren(token[, childKey])` | Moves an active parent to `waiting-children` while dependencies remain |
+| `moveToDelayed(token, delay, skipAttempt, fetchNext, failedReason, stackTrace)` | Moves an active job to delayed with an explicit lock token |
+| `complete(...)` / `fail(...)` | Manually finishes a job (advanced worker/backend use) |
+| `log(String row)` / `getLogs(start, end)` | Appends a log row honoring `keepLogs`, and reads log entries |
+| `getChildrenValues()` | Returns processed child results keyed by child key, parsed from JSON |
+| `getIgnoredChildrenFailures()` / `removeUnprocessedChildren()` | Inspects ignored child failures and removes pending children |
+| `removeDeduplicationKey()` | Removes the deduplication key only if this job still owns it |
+| `reprocess(String newJobId)` | Creates a new job with the same data/options |
+
+```java
+Job job = emails.getJobAsJob(jobId).toCompletableFuture().join();
+
+job.updateProgress(50).toCompletableFuture().join();
+job.updateData("{\"userId\":\"42\",\"step\":2}").toCompletableFuture().join();
+job.changePriority(1).toCompletableFuture().join();
+job.log("halfway done").toCompletableFuture().join();
+
+List<String> logs = job.getLogs(0, -1).toCompletableFuture().join();
+Map<String, Object> childResults = job.getChildrenValues().toCompletableFuture().join();
+```
+
+Typical transitions:
+
+- Delayed -> waiting: `job.promote()` or `queue.promoteJobs()`.
+- Failed/completed -> waiting: `job.retry()` / `job.retry("completed")`.
+- Active -> waiting without consuming an attempt: throw `RateLimitException` in the processor (see
+  also `worker.rateLimitAndThrow(ms)`).
+- Active -> delayed: `queue.moveToDelayed(jobId, timestamp, null)` for a job by ID, or throw
+  `DelayedException` after calling `Job.moveToDelayed(...)` with the active lock token inside an
+  advanced processor.
+
+### Deduplication
+
+Attach `DeduplicationOptions` through `JobsOptions.deduplication(...)` to reject duplicate jobs
+within a window or while a job is still in flight:
+
+```java
+import io.github.taskforcesh.bullmq.Job;
+import io.github.taskforcesh.bullmq.opts.DeduplicationOptions;
+import io.github.taskforcesh.bullmq.opts.JobsOptions;
+
+JobsOptions dedupOpts = JobsOptions.builder()
+    .deduplication(DeduplicationOptions.builder()
+        .id("welcome-email:user-42")
+        .ttl(60_000L)   // throttle duplicates for 60 seconds
+        .extend(true)   // refresh the TTL when a duplicate is added
+        .build())
+    .build();
+
+Job first = emails.add("welcome-email", "{\"userId\":\"42\"}", dedupOpts)
+    .toCompletableFuture().join();
+Job duplicate = emails.add("welcome-email", "{\"userId\":\"42\"}", dedupOpts)
+    .toCompletableFuture().join();
+
+assert duplicate.getId().equals(first.getId());
+assert first.getDeduplicationId().equals("welcome-email:user-42");
+```
+
+While the deduplication key is active, adding another job with the same `id` returns the existing
+job instead of enqueuing a new one, and emits a `deduplicated` event on the queue event stream.
+
+| Option | Description |
+|--------|-------------|
+| `id` | Deduplication identifier stored in the deduplication key |
+| `ttl` | Time-to-live of the deduplication key in milliseconds; without it the key is kept until the job completes or fails |
+| `extend` | With `ttl`, refreshes the key's TTL when another job with the same id is added |
+| `replace` | Replaces the existing deduplicated job; while the current job is active the shared script defers replacement until it finishes |
+| `reschedule` | Applies the incoming job's delay to an existing delayed job with the same id, preserving its original id, data and options |
+| `keepLastIfActive` | While a job is active, keeps the latest incoming payload and enqueues it after the active job finishes (debounce/at-least-once-after-active semantics); keeps the deduplication key without expiry until the job finalizes |
+
+Validation and cleanup:
+
+- Deduplication cannot be combined with a `parent` option.
+- `FlowProducer` rejects deduplication on nodes that have children or a parent, and rejects
+  `replace: true` in flows.
+- `job.removeDeduplicationKey()` removes the key only if the job still owns it;
+  `queue.removeDeduplicationKey(deduplicationId)` removes it unconditionally.
+- A duplicate add that also carries `delay` and `reschedule: true` keeps the original job and
+  updates its delay; if the original job is no longer delayed, the reschedule has no effect.
+
+### Error handling
+
+The core exception hierarchy lives in `io.github.taskforcesh.bullmq.exception`:
+
+| Exception | Behavior |
+|-----------|----------|
+| `BullMQException` | Base runtime exception with optional `getCode()`; factories produce codes from `FinishedErrors`: `JOB_NOT_FOUND`, `JOB_LOCKED`, `JOB_NOT_ACTIVE`, `JOB_ALREADY_FINISHED`, `PARENT_NOT_FOUND`, `INVALID_JOB_STATE` |
+| `UnrecoverableException` | Marks a failure that must not be retried; factories include `scriptLoadFailed`, `connectionFailed`, `serializationFailed` and `configurationError`. The legacy marker `Worker.UnrecoverableException` is also recognized as non-retryable |
+| `RateLimitException` | Thrown by a processor after manually rate limiting the queue (for example via `Worker.rateLimitAndThrow(ms)`); the worker moves the job back to wait without consuming an attempt and sleeps until the limit lifts |
+| `DelayedException` | Control-flow exception thrown after a processor explicitly moved the active job to delayed; suppresses automatic failure handling |
+| `JsonSerializer.SerializationException`, `MessagePackSerializer.SerializationException`, `OptsCodec.SerializationException` | Runtime failures while encoding or decoding wire payloads |
+
+Processor failure semantics:
+
+- A synchronous throw or a failed/rejected `CompletionStage` returned by a processor marks the
+  attempt as failed and records `failedReason` and the stack trace.
+- If `attemptsMade + 1 >= attempts`, or the failure is an `UnrecoverableException`, the job moves
+  to `failed`.
+- Otherwise the worker computes the delay from the job's `backoff` option (`fixed`, `exponential`,
+  or custom resolved by `WorkerOptions.backoffStrategy`): `0` retries immediately, a positive value
+  moves the job to `delayed`, and a negative value fails the job immediately.
+- `RateLimitException` and `DelayedException` do not consume an attempt and are not treated as
+  failures.
+- `worker.setErrorHandler(...)` receives infrastructure errors surfaced while completing jobs,
+  promoting delayed jobs, or interacting with Redis; processor failures are handled through the
+  job lifecycle.
+- Invalid options fail early: `IllegalArgumentException` is thrown directly by
+  `Job.validateOptions(...)` and returned as a failed stage by `Queue.add`/bulk methods. Examples
+  include a `jobId` of `0` or starting with `0:`, deduplication combined with `parent`, more than
+  one parent-dependency failure flag, and backoff jitter outside `[0, 1]`.
+
+Serialization failures are wrapped in a `SerializationException` and are not swallowed. Check
+`e.getCause()` when a `CompletionException` wraps one of these exceptions from `.join()`.
+
+### Serialization and payloads
+
+The Java port stores data in the same wire format as the Node.js and C# runtimes:
+
+| Data | Encoding |
+|------|----------|
+| Job `data` | JSON string provided by the caller; `null` defaults to `{}`. `Queue.add` and `Job.updateData` do not reformat it and callers should pass valid JSON |
+| `progress` | String values are stored as-is; other objects are serialized as JSON by `JsonSerializer` |
+| `returnValue` | Stored verbatim as a string. Programmatic processors return `CompletionStage<String>` and annotated `@BullWorker` methods convert non-null returns with `String.valueOf`; serialize structured results to JSON explicitly |
+| `failedReason`, `stackTrace`, `parent` | Strings; parent descriptors are JSON objects |
+| Job `opts` | MessagePack bytes encoded by `OptsCodec` using the shared short names (`de`, `fpof`, `cpof`, `idof`, `rdof`, `kl`) and long names for all other fields. Map headers use the canonical `map16`/`map32` framing of Node `msgpackr` with `useRecords: false` |
+| Job hash fields | Exact names shared with the Lua scripts and C# spec; see `QueueKeys`, `JobData` and the parity fixtures |
+
+Helpers and extension points:
+
+- `JsonSerializer` wraps a configured Jackson `ObjectMapper` (Java time, JDK8 and parameter-name
+  modules; dates as timestamps) with `serialize`, `serializeToBytes`, `deserialize(String/byte[],
+  Class)` and `deserializeToMap`; `getMapper()` exposes the underlying mapper for advanced use.
+- `OptsCodec` converts between `JobsOptions` and stored MessagePack (`encodeJobOpts`,
+  `decodeJobOpts`, `toStorageMap`, `encodeJson`/`decodeJson`). `attempts` and `delay` are always
+  present in the storage map; the decoder accepts both long and short field names and ignores
+  unknown fields.
+- `MessagePackSerializer` handles maps, lists, arrays, strings, booleans and numbers; it can also
+  be used directly with `serialize`/`deserialize`.
+- In Spring Boot, `@BullWorker` and `@BullListener` deserialize JSON job data with the
+  application's `ObjectMapper` bean (falling back to a module-registered mapper) into POJOs or
+  `Map<String, Object>`; `String` parameters receive the raw JSON payload and `@JobData String` the
+  raw job data.
+- Golden fixtures under `bullmq-core/src/test/resources/parity/` verify byte-for-byte parity with
+  Node.js for JSON job fields and MessagePack options. Known limitation: integer option values
+  above `2^32` are still encoded with different numeric widths by Node `msgpackr` and Java; see
+  [Limitations and follow-ups](#limitations-and-follow-ups) for details.
 
 ## Spring Boot starter
 
@@ -763,6 +1004,46 @@ class MyQueueIntegrationTest extends RedisTestBase {
 
 `RedisTestContainer` can also be used directly as a `@Container` field or instantiated
 programmatically; it exposes `getRedisHost()`, `getRedisPort()` and `getRedisUri()`.
+
+## Stress and performance
+
+`M6StressIntegrationTest` enqueues 10,000 jobs and processes them with 50 workers (concurrency 4
+per worker) against a Testcontainers `redis:7.2-alpine` instance with AOF enabled (measured
+locally on JDK 17):
+
+| Metric | Value |
+|--------|-------|
+| Jobs enqueued / processed / completed | 10,000 / 10,000 / 10,000 |
+| Failed jobs | 0 |
+| Worker errors | 0 |
+| Elapsed | 17,666 ms |
+| Throughput | 566.0 jobs/s |
+| Latency p50 | 1.133 ms |
+| Latency p95 | 2.207 ms |
+| Latency p99 | 6.689 ms (threshold 100 ms) |
+| Latency max | 24.187 ms |
+
+No job loss, duplicate failure or stalled job was observed. The test runs as a Failsafe
+integration test (`M6StressIntegrationTest`) when `verify` is executed with `-DskipITs=false`.
+
+## Limitations and follow-ups
+
+- **MessagePack integer width:** for integer values larger than `2^32`, `msgpackr` (Node) emits
+  IEEE-754 float64 while the Java serializer emits uint64/integer widths. Values within the
+  JavaScript safe integer range and all BullMQ option fields used today round-trip identically;
+  this edge remains a known wire-level difference.
+- **.NET runtime execution:** the C# SDK is not installed in the local environment and the .NET
+  interop test was not run. Key names and hash fields are covered by fixtures derived from the C#
+  `QueueKeys` source; binary opts/JSON compatibility is verified against Node.js (the source of
+  the shared format).
+- **Cross-runtime tests skip when prerequisites are missing:** regular `verify` runs skip the Node
+  tests if `node` or `java/cross-runtime/node_modules` is absent. The `-Pcross-runtime` profile
+  sets `bullmq.crossruntime.required=true`, turning missing prerequisites into failures; CI uses
+  this profile in the `cross-runtime` job.
+- **Coverage check is informational:** `haltOnFailure=false` is kept so coverage remains visible
+  without blocking unrelated dependency builds; the line minimum is 0.90.
+- **Distributed Redis modes:** Sentinel/Cluster connection configuration is covered by unit tests
+  and builder validation but not against live Sentinel/Cluster topologies.
 
 ## IDE setup
 
