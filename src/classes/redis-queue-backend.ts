@@ -1055,7 +1055,15 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
 
     const queueKeys = this.queue.keys;
 
-    const keys = [queueKeys.repeat, queueKeys.delayed, queueKeys.events];
+    const keys = [
+      queueKeys.repeat,
+      queueKeys.delayed,
+      queueKeys.wait,
+      queueKeys.paused,
+      queueKeys.meta,
+      queueKeys.prioritized,
+      queueKeys.events,
+    ];
 
     const args = [jobSchedulerId, queueKeys['']];
 
