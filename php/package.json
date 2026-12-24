@@ -12,12 +12,12 @@
     "semantic-release:debug": "semantic-release --no-ci --dry-run --debug"
   },
   "devDependencies": {
-    "@semantic-release/changelog": "7.0.0",
-    "@semantic-release/commit-analyzer": "13.0.1",
-    "@semantic-release/exec": "7.1.0",
-    "@semantic-release/git": "11.0.1",
-    "@semantic-release/github": "12.0.11",
-    "@semantic-release/release-notes-generator": "14.1.1",
+    "@semantic-release/changelog": "8.0.0",
+    "@semantic-release/commit-analyzer": "14.0.0",
+    "@semantic-release/exec": "8.0.1",
+    "@semantic-release/git": "12.0.0",
+    "@semantic-release/github": "13.0.2",
+    "@semantic-release/release-notes-generator": "15.0.1",
     "semantic-release": "26.0.2"
   },
   "release": {
@@ -67,11 +67,11 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "ajv": "8.20.0",
-    "brace-expansion": "5.0.12",
+    "brace-expansion": "5.1.6",
     "fast-uri": "3.1.9",
-    "minimatch": "11.0.10",
+    "minimatch": "11.0.19",
     "picomatch": "4.0.7",
-    "tar": "8.0.2",
-    "**/npm/glob": "14.0.7"
+    "tar": "8.1.10",
+    "**/npm/glob": "14.0.9"
   }
 }
