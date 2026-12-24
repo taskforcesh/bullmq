@@ -140,6 +140,11 @@ describe('Adapter Conformance', () => {
       adapter.disconnect();
 
       expect(unrefCalls).toBe(1);
+
+      // The socket is still open, so it can fail later, when nobody listens.
+      expect(() =>
+        raw.emit('error', new Error('read ECONNRESET')),
+      ).not.toThrow();
     });
 
     it('should handle connectionName in duplicate options', async () => {
