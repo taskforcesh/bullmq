@@ -429,6 +429,61 @@ describe('workers', () => {
     await worker.close();
   });
 
+  it('fails a job whose processor rejects with a value that is not an Error', async () => {
+    const worker = new Worker(
+      queueName,
+      async job => {
+        throw job.data.thrown;
+      },
+      { connection, prefix },
+    );
+    const failedReasons: string[] = [];
+    worker.on('failed', job => failedReasons.push(job!.failedReason));
+
+    const failed = new Promise<void>(resolve =>
+      worker.on(
+        'failed',
+        after(2, () => resolve()),
+      ),
+    );
+    await queue.add('test', { thrown: null });
+    await queue.add('test', { thrown: 'boom' });
+    await failed;
+
+    expect(failedReasons.sort()).toEqual(['boom', 'null']);
+    await worker.close();
+  }, 5000);
+
+  it('passes an Error to a custom backoff strategy when the processor rejects with null', async () => {
+    const worker = new Worker(
+      queueName,
+      async job => {
+        if (job.attemptsMade === 0) {
+          throw job.data.thrown;
+        }
+      },
+      {
+        connection,
+        prefix,
+        settings: {
+          backoffStrategy: (_attemptsMade, _type, err) =>
+            err!.message === 'null' ? 1 : 0,
+        },
+      },
+    );
+    const completed = new Promise<void>(resolve =>
+      worker.once('completed', () => resolve()),
+    );
+
+    await queue.add(
+      'test',
+      { thrown: null },
+      { attempts: 2, backoff: { type: 'custom' } },
+    );
+    await completed;
+    await worker.close();
+  }, 5000);
+
   it('process a job that returning data returnvalue gets stored in the database', async () => {
     const worker = new Worker(
       queueName,

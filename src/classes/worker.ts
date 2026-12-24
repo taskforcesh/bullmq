@@ -1209,7 +1209,7 @@ export class Worker<
   ) {
     if (!this.backend.closing) {
       // Check if the job was manually rate-limited
-      if (err.message === RATE_LIMIT_ERROR) {
+      if (err?.message === RATE_LIMIT_ERROR) {
         const rateLimitTtl = await this.moveLimitedBackToWait(job, token);
         this.limitUntil = rateLimitTtl > 0 ? Date.now() + rateLimitTtl : 0;
         return;
@@ -1218,11 +1218,11 @@ export class Worker<
       const fetchNext = fetchNextCallback() && !(this.closing || this.paused);
       if (
         err instanceof DelayedError ||
-        err.name == 'DelayedError' ||
+        err?.name == 'DelayedError' ||
         err instanceof WaitingError ||
-        err.name == 'WaitingError' ||
+        err?.name == 'WaitingError' ||
         err instanceof WaitingChildrenError ||
-        err.name == 'WaitingChildrenError'
+        err?.name == 'WaitingChildrenError'
       ) {
         if (!fetchNext) {
           return;
@@ -1235,9 +1235,9 @@ export class Worker<
 
       this.emit('failed', job, err, 'active');
 
-      span?.recordException(err);
+      span?.recordException(err ?? String(err));
       span?.addEvent('job failed', {
-        [TelemetryAttributes.JobFailedReason]: err.message,
+        [TelemetryAttributes.JobFailedReason]: err?.message ?? String(err),
       });
       span?.setAttributes({
         [TelemetryAttributes.JobAttemptsMade]: job.attemptsMade,
