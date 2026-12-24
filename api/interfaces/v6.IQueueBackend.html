@@ -1,5 +1,5 @@
-<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>IQueueBackend | bullmq - v6.8.0</title><meta name="description" content="Documentation for bullmq"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
-<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">bullmq - v6.8.0</a>
+<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>IQueueBackend | bullmq - v6.9.1</title><meta name="description" content="Documentation for bullmq"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">bullmq - v6.9.1</a>
 <div id="tsd-toolbar-links"></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
 <ul role="listbox" id="tsd-search-results"></ul>
 <div id="tsd-search-status" aria-live="polite" aria-atomic="true">
@@ -49,7 +49,7 @@ thread a connection or transaction through an operation.</p>
 <li><a href="../classes/v6.PostgresQueueBackend.html" class="tsd-signature-type tsd-kind-class">PostgresQueueBackend</a></li>
 <li><a href="../classes/v6.RedisQueueBackend.html" class="tsd-signature-type tsd-kind-class">RedisQueueBackend</a></li></ul></section><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L61">interfaces/queue-backend.ts:61</a></li></ul></aside>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L61">interfaces/queue-backend.ts:61</a></li></ul></aside>
 <section class="tsd-panel-group tsd-index-group">
 <section class="tsd-panel tsd-index-panel">
 <details class="tsd-index-content tsd-accordion" open><summary class="tsd-accordion-summary tsd-index-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
@@ -163,7 +163,7 @@ datastore operations (e.g. completing the current job) while the
 higher-level instance is shutting down.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L91">interfaces/queue-backend.ts:91</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L91">interfaces/queue-backend.ts:91</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="keys"><code class="tsd-tag">Readonly</code><span>keys</span><a href="#keys" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">keys</span><span class="tsd-signature-symbol">:</span> <a href="../types/v6.KeysMap.html" class="tsd-signature-type tsd-kind-type-alias">KeysMap</a></div>
@@ -172,7 +172,7 @@ the concrete Redis keys; backends that don't address jobs by key may return
 an empty map.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L178">interfaces/queue-backend.ts:178</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L178">interfaces/queue-backend.ts:178</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="maximumblocktimeout"><code class="tsd-tag">Optional</code> <code class="tsd-tag">Readonly</code><span>maximum<wbr/>Block<wbr/>Timeout</span><a href="#maximumblocktimeout" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">maximumBlockTimeout</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span></div>
@@ -186,7 +186,7 @@ the next due job (e.g. PostgreSQL <code>LISTEN</code>/<code>NOTIFY</code>) can r
 larger value so an idle worker stops re-polling.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L121">interfaces/queue-backend.ts:121</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L121">interfaces/queue-backend.ts:121</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="minimumblocktimeout"><code class="tsd-tag">Readonly</code><span>minimum<wbr/>Block<wbr/>Timeout</span><a href="#minimumblocktimeout" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">minimumBlockTimeout</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span></div>
@@ -194,7 +194,7 @@ larger value so an idle worker stops re-polling.</p>
 blocking primitive. Used by workers to bound <code>waitForJob</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L108">interfaces/queue-backend.ts:108</a></li></ul></aside></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L108">interfaces/queue-backend.ts:108</a></li></ul></aside></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="qualifiedname"><code class="tsd-tag">Readonly</code><span>qualified<wbr/>Name</span><a href="#qualifiedname" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <div class="tsd-signature"><span class="tsd-kind-property">qualifiedName</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span></div>
@@ -202,7 +202,7 @@ blocking primitive. Used by workers to bound <code>waitForJob</code>.</p>
 e.g. as a flow parent reference). Redis: <code>&quot;&lt;prefix&gt;:&lt;queue&gt;&quot;</code>.</p>
 </div><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L171">interfaces/queue-backend.ts:171</a></li></ul></aside></section></section></details>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L171">interfaces/queue-backend.ts:171</a></li></ul></aside></section></section></details>
 <details class="tsd-panel-group tsd-member-group tsd-accordion" open><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
 <h2 class="tsd-anchor-link" id="methods-1">Methods<a href="#methods-1" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h2></summary>
 <section>
@@ -225,7 +225,7 @@ single transaction.</p>
 <li><span><span class="tsd-kind-parameter">entries</span>: <span class="tsd-signature-symbol">{</span><br/>    <span class="tsd-kind-property">jobData</span><span class="tsd-signature-symbol">:</span> <a href="v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">jobId</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">parentKeyOpts</span><span class="tsd-signature-symbol">:</span> <a href="../types/v6.ParentKeyOpts.html" class="tsd-signature-type tsd-kind-type-alias">ParentKeyOpts</a><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">prefix</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-kind-property">queueName</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/><span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">Error</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L250">interfaces/queue-backend.ts:250</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L250">interfaces/queue-backend.ts:250</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addjob"><span>add<wbr/>Job</span><a href="#addjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -244,7 +244,7 @@ single transaction.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">parentKeyOpts</span>: <a href="../types/v6.ParentKeyOpts.html" class="tsd-signature-type tsd-kind-type-alias">ParentKeyOpts</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L211">interfaces/queue-backend.ts:211</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L211">interfaces/queue-backend.ts:211</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addjobs"><span>add<wbr/>Jobs</span><a href="#addjobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -271,7 +271,7 @@ metrics for bulk additions.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The generated ids, in the same order as <code>entries</code>.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L232">interfaces/queue-backend.ts:232</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L232">interfaces/queue-backend.ts:232</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addjobscheduler"><span>add<wbr/>Job<wbr/>Scheduler</span><a href="#addjobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -301,7 +301,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><p>A tuple of <code>[jobId, delay]</code> for the next iteration.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L272">interfaces/queue-backend.ts:272</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L272">interfaces/queue-backend.ts:272</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="addlog"><span>add<wbr/>Log</span><a href="#addlog" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -319,7 +319,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The total number of log entries.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L470">interfaces/queue-backend.ts:470</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L470">interfaces/queue-backend.ts:470</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="changedelay"><span>change<wbr/>Delay</span><a href="#changedelay" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -335,7 +335,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <li><span><span class="tsd-kind-parameter">delay</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L480">interfaces/queue-backend.ts:480</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L480">interfaces/queue-backend.ts:480</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="changepriority"><span>change<wbr/>Priority</span><a href="#changepriority" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -352,7 +352,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">lifo</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L485">interfaces/queue-backend.ts:485</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L485">interfaces/queue-backend.ts:485</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="cleanjobsbystate"><span>clean<wbr/>Jobs<wbr/>By<wbr/>State</span><a href="#cleanjobsbystate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -370,7 +370,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The ids of the removed jobs.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L411">interfaces/queue-backend.ts:411</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L411">interfaces/queue-backend.ts:411</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="clearlogs"><span>clear<wbr/>Logs</span><a href="#clearlogs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -386,7 +386,7 @@ job created right now: the template plus this iteration's <code>jobId</code>,
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">keepLogs</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L475">interfaces/queue-backend.ts:475</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L475">interfaces/queue-backend.ts:475</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="clientname"><span>client<wbr/>Name</span><a href="#clientname" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -403,7 +403,7 @@ client-name concept may return any stable string.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">suffix</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L199">interfaces/queue-backend.ts:199</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L199">interfaces/queue-backend.ts:199</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="close"><span>close</span><a href="#close" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -422,7 +422,7 @@ waiting for in-flight (e.g. blocking) commands to finish.</p>
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L83">interfaces/queue-backend.ts:83</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L83">interfaces/queue-backend.ts:83</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="deletededuplicationkey"><span>delete<wbr/>Deduplication<wbr/>Key</span><a href="#deletededuplicationkey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -438,7 +438,7 @@ waiting for in-flight (e.g. blocking) commands to finish.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The number of keys removed.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L521">interfaces/queue-backend.ts:521</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L521">interfaces/queue-backend.ts:521</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="disconnect"><span>disconnect</span><a href="#disconnect" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -449,7 +449,7 @@ waiting for in-flight (e.g. blocking) commands to finish.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L96">interfaces/queue-backend.ts:96</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L96">interfaces/queue-backend.ts:96</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="disconnectblocking"><span>disconnect<wbr/>Blocking</span><a href="#disconnectblocking" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -465,7 +465,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">wait</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L786">interfaces/queue-backend.ts:786</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L786">interfaces/queue-backend.ts:786</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="drain"><span>drain</span><a href="#drain" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -480,7 +480,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <li><span><span class="tsd-kind-parameter">delayed</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L405">interfaces/queue-backend.ts:405</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L405">interfaces/queue-backend.ts:405</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="extendlock"><span>extend<wbr/>Lock</span><a href="#extendlock" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -497,7 +497,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <li><span><span class="tsd-kind-parameter">duration</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L437">interfaces/queue-backend.ts:437</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L437">interfaces/queue-backend.ts:437</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="extendlocks"><span>extend<wbr/>Locks</span><a href="#extendlocks" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -515,7 +515,7 @@ recover). No-op for backends without a dedicated blocking connection.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The ids of the jobs whose lock could not be extended.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L443">interfaces/queue-backend.ts:443</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L443">interfaces/queue-backend.ts:443</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="forqueue"><span>for<wbr/>Queue</span><a href="#forqueue" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -544,7 +544,7 @@ is used.</p>
 </div></li></ul></div>
 <h4 class="tsd-returns-title">Returns <a href="" class="tsd-signature-type tsd-kind-interface">IQueueBackend</a></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L153">interfaces/queue-backend.ts:153</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L153">interfaces/queue-backend.ts:153</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getclientlist"><span>get<wbr/>Client<wbr/>List</span><a href="#getclientlist" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -558,7 +558,7 @@ may return an empty array.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L672">interfaces/queue-backend.ts:672</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L672">interfaces/queue-backend.ts:672</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getcounts"><span>get<wbr/>Counts</span><a href="#getcounts" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -575,7 +575,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">delayedTimestamp</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L620">interfaces/queue-backend.ts:620</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L620">interfaces/queue-backend.ts:620</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getcountsperpriority"><span>get<wbr/>Counts<wbr/>Per<wbr/>Priority</span><a href="#getcountsperpriority" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -588,7 +588,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">priorities</span>: <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L622">interfaces/queue-backend.ts:622</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L622">interfaces/queue-backend.ts:622</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdeduplicationjobid"><span>get<wbr/>Deduplication<wbr/>Job<wbr/>Id</span><a href="#getdeduplicationjobid" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -603,7 +603,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">deduplicationId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L599">interfaces/queue-backend.ts:599</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L599">interfaces/queue-backend.ts:599</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdependencies"><span>get<wbr/>Dependencies</span><a href="#getdependencies" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -619,7 +619,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">opts</span>: <a href="v6.DependenciesOpts.html" class="tsd-signature-type tsd-kind-interface">DependenciesOpts</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><br/>    <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">failed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">ignored</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextFailedCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextIgnoredCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextProcessedCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">nextUnprocessedCursor</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">processed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">unprocessed</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L636">interfaces/queue-backend.ts:636</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L636">interfaces/queue-backend.ts:636</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getdependencycounts"><span>get<wbr/>Dependency<wbr/>Counts</span><a href="#getdependencycounts" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -633,7 +633,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">types</span>: <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L631">interfaces/queue-backend.ts:631</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L631">interfaces/queue-backend.ts:631</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getignoredchildrenfailures"><span>get<wbr/>Ignored<wbr/>Children<wbr/>Failures</span><a href="#getignoredchildrenfailures" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -648,7 +648,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L658">interfaces/queue-backend.ts:658</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L658">interfaces/queue-backend.ts:658</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobdata"><span>get<wbr/>Job<wbr/>Data</span><a href="#getjobdata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -663,7 +663,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L594">interfaces/queue-backend.ts:594</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L594">interfaces/queue-backend.ts:594</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjoblogs"><span>get<wbr/>Job<wbr/>Logs</span><a href="#getjoblogs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -681,7 +681,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">asc</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">count</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">logs</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L604">interfaces/queue-backend.ts:604</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L604">interfaces/queue-backend.ts:604</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobscheduler"><span>get<wbr/>Job<wbr/>Scheduler</span><a href="#getjobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -694,7 +694,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">id</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L537">interfaces/queue-backend.ts:537</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L537">interfaces/queue-backend.ts:537</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobschedulerdata"><span>get<wbr/>Job<wbr/>Scheduler<wbr/>Data</span><a href="#getjobschedulerdata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -709,7 +709,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">key</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L547">interfaces/queue-backend.ts:547</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L547">interfaces/queue-backend.ts:547</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobschedulerscount"><span>get<wbr/>Job<wbr/>Schedulers<wbr/>Count</span><a href="#getjobschedulerscount" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -720,7 +720,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L562">interfaces/queue-backend.ts:562</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L562">interfaces/queue-backend.ts:562</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getjobschedulersrange"><span>get<wbr/>Job<wbr/>Schedulers<wbr/>Range</span><a href="#getjobschedulersrange" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -738,7 +738,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">asc</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L553">interfaces/queue-backend.ts:553</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L553">interfaces/queue-backend.ts:553</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getmetrics"><span>get<wbr/>Metrics</span><a href="#getmetrics" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -753,7 +753,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">end</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L660">interfaces/queue-backend.ts:660</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L660">interfaces/queue-backend.ts:660</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getprocessedchildrenvalues"><span>get<wbr/>Processed<wbr/>Children<wbr/>Values</span><a href="#getprocessedchildrenvalues" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -768,7 +768,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L653">interfaces/queue-backend.ts:653</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L653">interfaces/queue-backend.ts:653</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getqueuemeta"><span>get<wbr/>Queue<wbr/>Meta</span><a href="#getqueuemeta" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -779,7 +779,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L709">interfaces/queue-backend.ts:709</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L709">interfaces/queue-backend.ts:709</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getqueuemetafield"><span>get<wbr/>Queue<wbr/>Meta<wbr/>Field</span><a href="#getqueuemetafield" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -794,7 +794,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">field</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L699">interfaces/queue-backend.ts:699</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L699">interfaces/queue-backend.ts:699</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getqueuemetafields"><span>get<wbr/>Queue<wbr/>Meta<wbr/>Fields</span><a href="#getqueuemetafields" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -809,7 +809,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">fields</span>: <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L704">interfaces/queue-backend.ts:704</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L704">interfaces/queue-backend.ts:704</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getranges"><span>get<wbr/>Ranges</span><a href="#getranges" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -825,7 +825,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">asc</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L624">interfaces/queue-backend.ts:624</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L624">interfaces/queue-backend.ts:624</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getratelimitttl"><span>get<wbr/>Rate<wbr/>Limit<wbr/>Ttl</span><a href="#getratelimitttl" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -840,7 +840,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">maxJobs</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L614">interfaces/queue-backend.ts:614</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L614">interfaces/queue-backend.ts:614</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="getstate"><span>get<wbr/>State</span><a href="#getstate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -855,7 +855,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">&quot;unknown&quot;</span> <span class="tsd-signature-symbol">|</span> <a href="../types/v6.JobState.html" class="tsd-signature-type tsd-kind-type-alias">JobState</a><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L571">interfaces/queue-backend.ts:571</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L571">interfaces/queue-backend.ts:571</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="hasqueuemetafield"><span>has<wbr/>Queue<wbr/>Meta<wbr/>Field</span><a href="#hasqueuemetafield" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -870,7 +870,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">field</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L719">interfaces/queue-backend.ts:719</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L719">interfaces/queue-backend.ts:719</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isfinished"><span>is<wbr/>Finished</span><a href="#isfinished" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -886,7 +886,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">returnValue</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L576">interfaces/queue-backend.ts:576</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L576">interfaces/queue-backend.ts:576</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isjobinstate"><span>is<wbr/>Job<wbr/>In<wbr/>State</span><a href="#isjobinstate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -902,7 +902,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L589">interfaces/queue-backend.ts:589</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L589">interfaces/queue-backend.ts:589</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="isjobscheduler"><span>is<wbr/>Job<wbr/>Scheduler</span><a href="#isjobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -917,7 +917,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><span class="tsd-kind-parameter">id</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L542">interfaces/queue-backend.ts:542</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L542">interfaces/queue-backend.ts:542</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="ismaxed"><span>is<wbr/>Maxed</span><a href="#ismaxed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -928,7 +928,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L584">interfaces/queue-backend.ts:584</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L584">interfaces/queue-backend.ts:584</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movejobfromactivetowait"><span>move<wbr/>Job<wbr/>From<wbr/>Active<wbr/>To<wbr/>Wait</span><a href="#movejobfromactivetowait" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -944,7 +944,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">token</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L345">interfaces/queue-backend.ts:345</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L345">interfaces/queue-backend.ts:345</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movestalledjobstowait"><span>move<wbr/>Stalled<wbr/>Jobs<wbr/>To<wbr/>Wait</span><a href="#movestalledjobstowait" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -956,7 +956,7 @@ jobs to those scheduled strictly before that Unix timestamp (milliseconds).</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The ids of the jobs that were moved.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L375">interfaces/queue-backend.ts:375</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L375">interfaces/queue-backend.ts:375</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetoactive"><span>move<wbr/>To<wbr/>Active</span><a href="#movetoactive" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -973,7 +973,7 @@ returning its data (or the delay/rate-limit signals when none is ready).</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">name</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L290">interfaces/queue-backend.ts:290</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L290">interfaces/queue-backend.ts:290</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetocompleted"><span>move<wbr/>To<wbr/>Completed</span><a href="#movetocompleted" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1001,7 +1001,7 @@ next job to process.</p>
 <code>finishedOn</code> timestamp that was recorded.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L298">interfaces/queue-backend.ts:298</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L298">interfaces/queue-backend.ts:298</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetodelayed"><span>move<wbr/>To<wbr/>Delayed</span><a href="#movetodelayed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1020,7 +1020,7 @@ next job to process.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <a href="v6.MoveToDelayedOpts.html" class="tsd-signature-type tsd-kind-interface">MoveToDelayedOpts</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L324">interfaces/queue-backend.ts:324</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L324">interfaces/queue-backend.ts:324</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetofailed"><span>move<wbr/>To<wbr/>Failed</span><a href="#movetofailed" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1049,7 +1049,7 @@ job to process.</p>
 <code>finishedOn</code> timestamp that was recorded.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L312">interfaces/queue-backend.ts:312</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L312">interfaces/queue-backend.ts:312</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="movetowaitingchildren"><span>move<wbr/>To<wbr/>Waiting<wbr/>Children</span><a href="#movetowaitingchildren" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1067,7 +1067,7 @@ job to process.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><p><code>true</code> if moved, <code>false</code> if there are pending dependencies.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L336">interfaces/queue-backend.ts:336</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L336">interfaces/queue-backend.ts:336</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="obliterate"><span>obliterate</span><a href="#obliterate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1083,7 +1083,7 @@ job to process.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>A cursor; <code>0</code> when obliteration is complete.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L421">interfaces/queue-backend.ts:421</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L421">interfaces/queue-backend.ts:421</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="on"><span>on</span><a href="#on" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1100,7 +1100,7 @@ job to process.</p>
 <li><span><span class="tsd-kind-parameter">listener</span>: <span class="tsd-signature-symbol">(</span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L127">interfaces/queue-backend.ts:127</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L127">interfaces/queue-backend.ts:127</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="once"><span>once</span><a href="#once" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1114,7 +1114,7 @@ job to process.</p>
 <li><span><span class="tsd-kind-parameter">listener</span>: <span class="tsd-signature-symbol">(</span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L131">interfaces/queue-backend.ts:131</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L131">interfaces/queue-backend.ts:131</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="paginate"><span>paginate</span><a href="#paginate" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1130,7 +1130,7 @@ job to process.</p>
 <li><span><span class="tsd-kind-parameter">opts</span>: <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">end</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">fetchJobs</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">start</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">}</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><br/>    <span class="tsd-signature-symbol">{</span><br/>        <span class="tsd-kind-property">cursor</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">items</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">err</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">id</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">v</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">any</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">jobs</span><span class="tsd-signature-symbol">?:</span> <a href="v6.JobJson.html" class="tsd-signature-type tsd-kind-interface">JobJson</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">;</span><br/>        <span class="tsd-kind-property">total</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">;</span><br/>    <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L677">interfaces/queue-backend.ts:677</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L677">interfaces/queue-backend.ts:677</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="parsenodekey"><span>parse<wbr/>Node<wbr/>Key</span><a href="#parsenodekey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1148,7 +1148,7 @@ backend's key format; used when walking a flow tree.</p>
 <li><span><span class="tsd-kind-parameter">key</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">id</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">prefix</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">queueName</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">}</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L192">interfaces/queue-backend.ts:192</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L192">interfaces/queue-backend.ts:192</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="pause"><span>pause</span><a href="#pause" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1163,7 +1163,7 @@ backend's key format; used when walking a flow tree.</p>
 <li><span><span class="tsd-kind-parameter">pause</span>: <span class="tsd-signature-type">boolean</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L400">interfaces/queue-backend.ts:400</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L400">interfaces/queue-backend.ts:400</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="promote"><span>promote</span><a href="#promote" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1178,7 +1178,7 @@ backend's key format; used when walking a flow tree.</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L369">interfaces/queue-backend.ts:369</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L369">interfaces/queue-backend.ts:369</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="promotejobs"><span>promote<wbr/>Jobs</span><a href="#promotejobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1194,7 +1194,7 @@ backend's key format; used when walking a flow tree.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>A cursor; <code>0</code> when there are no more jobs to promote.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L395">interfaces/queue-backend.ts:395</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L395">interfaces/queue-backend.ts:395</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="publishevent"><span>publish<wbr/>Event</span><a href="#publishevent" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1211,7 +1211,7 @@ backend's key format; used when walking a flow tree.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The id of the appended event entry.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L752">interfaces/queue-backend.ts:752</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L752">interfaces/queue-backend.ts:752</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="readevents"><span>read<wbr/>Events</span><a href="#readevents" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1229,7 +1229,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <li><span><span class="tsd-kind-parameter">blockTimeout</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">[</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <a href="../types/v6.EntryRaw.html" class="tsd-signature-type tsd-kind-type-alias">EntryRaw</a><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">]</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L762">interfaces/queue-backend.ts:762</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L762">interfaces/queue-backend.ts:762</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="reconnectblocking"><span>reconnect<wbr/>Blocking</span><a href="#reconnectblocking" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1240,7 +1240,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L791">interfaces/queue-backend.ts:791</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L791">interfaces/queue-backend.ts:791</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="remove"><span>remove</span><a href="#remove" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1257,7 +1257,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p><code>1</code> if removed, <code>0</code> if it (or a dependency) was locked.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L495">interfaces/queue-backend.ts:495</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L495">interfaces/queue-backend.ts:495</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removechilddependency"><span>remove<wbr/>Child<wbr/>Dependency</span><a href="#removechilddependency" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1274,7 +1274,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">boolean</span><span class="tsd-signature-symbol">&gt;</span></h4><p><code>true</code> if the dependency existed and was removed.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L506">interfaces/queue-backend.ts:506</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L506">interfaces/queue-backend.ts:506</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removededuplicationkey"><span>remove<wbr/>Deduplication<wbr/>Key</span><a href="#removededuplicationkey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1291,7 +1291,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p><code>1</code> if removed, <code>0</code> otherwise.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L512">interfaces/queue-backend.ts:512</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L512">interfaces/queue-backend.ts:512</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removedeprecatedprioritykey"><span>remove<wbr/>Deprecated<wbr/>Priority<wbr/>Key</span><a href="#removedeprecatedprioritykey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1303,7 +1303,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The number of keys removed.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L736">interfaces/queue-backend.ts:736</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L736">interfaces/queue-backend.ts:736</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removejobscheduler"><span>remove<wbr/>Job<wbr/>Scheduler</span><a href="#removejobscheduler" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1316,7 +1316,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <li><span><span class="tsd-kind-parameter">jobSchedulerId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L535">interfaces/queue-backend.ts:535</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L535">interfaces/queue-backend.ts:535</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removelistener"><span>remove<wbr/>Listener</span><a href="#removelistener" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1330,7 +1330,7 @@ on timeout). For the Redis adapter this is an <code>XREAD ... BLOCK</code>.</p>
 <li><span><span class="tsd-kind-parameter">listener</span>: <span class="tsd-signature-symbol">(</span><span class="tsd-signature-symbol">...</span><span class="tsd-kind-parameter">args</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">any</span><span class="tsd-signature-symbol">[]</span><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">void</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">this</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L135">interfaces/queue-backend.ts:135</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L135">interfaces/queue-backend.ts:135</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removeorphanedjobs"><span>remove<wbr/>Orphaned<wbr/>Jobs</span><a href="#removeorphanedjobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1348,7 +1348,7 @@ referenced by any queue state set.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The total number of orphaned jobs removed.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L428">interfaces/queue-backend.ts:428</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L428">interfaces/queue-backend.ts:428</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removequeuemetafields"><span>remove<wbr/>Queue<wbr/>Meta<wbr/>Fields</span><a href="#removequeuemetafields" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1363,7 +1363,7 @@ referenced by any queue state set.</p>
 <li><span><span class="tsd-kind-parameter">fields</span>: <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">[]</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L714">interfaces/queue-backend.ts:714</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L714">interfaces/queue-backend.ts:714</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removeratelimitkey"><span>remove<wbr/>Rate<wbr/>Limit<wbr/>Key</span><a href="#removeratelimitkey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1375,7 +1375,7 @@ referenced by any queue state set.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The number of keys removed.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L730">interfaces/queue-backend.ts:730</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L730">interfaces/queue-backend.ts:730</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="removeunprocessedchildren"><span>remove<wbr/>Unprocessed<wbr/>Children</span><a href="#removeunprocessedchildren" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1390,7 +1390,7 @@ referenced by any queue state set.</p>
 <li><span><span class="tsd-kind-parameter">jobId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L500">interfaces/queue-backend.ts:500</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L500">interfaces/queue-backend.ts:500</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="retryfinishedjob"><span>retry<wbr/>Finished<wbr/>Job</span><a href="#retryfinishedjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1413,7 +1413,7 @@ referenced by any queue state set.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <a href="v6.RetryOptions.html" class="tsd-signature-type tsd-kind-interface">RetryOptions</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L360">interfaces/queue-backend.ts:360</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L360">interfaces/queue-backend.ts:360</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="retryfinishedjobs"><span>retry<wbr/>Finished<wbr/>Jobs</span><a href="#retryfinishedjobs" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1431,7 +1431,7 @@ referenced by any queue state set.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>A cursor; <code>0</code> when there are no more jobs to move.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L385">interfaces/queue-backend.ts:385</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L385">interfaces/queue-backend.ts:385</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="retryjob"><span>retry<wbr/>Job</span><a href="#retryjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1449,7 +1449,7 @@ referenced by any queue state set.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">opts</span>: <a href="v6.RetryJobOpts.html" class="tsd-signature-type tsd-kind-interface">RetryJobOpts</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L350">interfaces/queue-backend.ts:350</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L350">interfaces/queue-backend.ts:350</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="setname"><span>set<wbr/>Name</span><a href="#setname" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1465,7 +1465,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><span class="tsd-kind-parameter">name</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L102">interfaces/queue-backend.ts:102</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L102">interfaces/queue-backend.ts:102</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="setqueuemeta"><span>set<wbr/>Queue<wbr/>Meta</span><a href="#setqueuemeta" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1480,7 +1480,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><span class="tsd-kind-parameter">values</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L694">interfaces/queue-backend.ts:694</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L694">interfaces/queue-backend.ts:694</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="setratelimit"><span>set<wbr/>Rate<wbr/>Limit</span><a href="#setratelimit" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1495,7 +1495,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><span class="tsd-kind-parameter">expireTimeMs</span>: <span class="tsd-signature-type">number</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L724">interfaces/queue-backend.ts:724</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L724">interfaces/queue-backend.ts:724</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="tokey"><span>to<wbr/>Key</span><a href="#tokey" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1511,7 +1511,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><span class="tsd-kind-parameter">type</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L184">interfaces/queue-backend.ts:184</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L184">interfaces/queue-backend.ts:184</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="trimevents"><span>trim<wbr/>Events</span><a href="#trimevents" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1527,7 +1527,7 @@ observability). No-op for backends that have no such concept.</p>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">number</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The number of entries removed.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L742">interfaces/queue-backend.ts:742</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L742">interfaces/queue-backend.ts:742</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="updatedata"><span>update<wbr/>Data</span><a href="#updatedata" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1549,7 +1549,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><span class="tsd-kind-parameter">data</span>: <a class="tsd-signature-type tsd-kind-type-parameter" href="#updatedatat">T</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L456">interfaces/queue-backend.ts:456</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L456">interfaces/queue-backend.ts:456</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="updatejobschedulernextmillis"><span>update<wbr/>Job<wbr/>Scheduler<wbr/>Next<wbr/>Millis</span><a href="#updatejobschedulernextmillis" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1566,7 +1566,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><code class="tsd-tag">Optional</code><span class="tsd-kind-parameter">producerId</span>: <span class="tsd-signature-type">string</span></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L527">interfaces/queue-backend.ts:527</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L527">interfaces/queue-backend.ts:527</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="updateprogress"><span>update<wbr/>Progress</span><a href="#updateprogress" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1582,7 +1582,7 @@ observability). No-op for backends that have no such concept.</p>
 <li><span><span class="tsd-kind-parameter">progress</span>: <a href="../types/v6.JobProgress.html" class="tsd-signature-type tsd-kind-type-alias">JobProgress</a></span></li></ul></div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L464">interfaces/queue-backend.ts:464</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L464">interfaces/queue-backend.ts:464</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="waitforjob"><span>wait<wbr/>For<wbr/>Job</span><a href="#waitforjob" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1602,7 +1602,7 @@ implement it via <code>LISTEN</code>/<code>NOTIFY</code>, change-data-capture or
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">member</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">;</span> <span class="tsd-kind-property">score</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">&gt;</span></h4><p>The marker member/score on success, or <code>null</code> on timeout.</p>
 <aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L778">interfaces/queue-backend.ts:778</a></li></ul></aside></div></li></ul></section>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L778">interfaces/queue-backend.ts:778</a></li></ul></aside></div></li></ul></section>
 <section class="tsd-panel tsd-member">
 <h3 class="tsd-anchor-link" id="waituntilready"><span>wait<wbr/>Until<wbr/>Ready</span><a href="#waituntilready" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h3>
 <ul class="tsd-signatures">
@@ -1614,7 +1614,7 @@ operations.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">void</span><span class="tsd-signature-symbol">&gt;</span></h4><aside class="tsd-sources">
 <ul>
-<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/625282e8c4ce657f72b566708e4f53fa2144ec38/src/interfaces/queue-backend.ts#L74">interfaces/queue-backend.ts:74</a></li></ul></aside></div></li></ul></section></section></details></div>
+<li>Defined in <a href="https://github.com/taskforcesh/bullmq/blob/7c58ef60b07ff5ce4eaf6d05dc90a3997479820d/src/interfaces/queue-backend.ts#L74">interfaces/queue-backend.ts:74</a></li></ul></aside></div></li></ul></section></section></details></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
@@ -1633,7 +1633,7 @@ operations.</p>
 <details open class="tsd-accordion tsd-page-navigation-section"><summary class="tsd-accordion-summary" data-key="section-Methods"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>Methods</summary>
 <div><a href="#addflow"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Flow</span></a><a href="#addjob"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Job</span></a><a href="#addjobs"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Jobs</span></a><a href="#addjobscheduler"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Job<wbr/>Scheduler</span></a><a href="#addlog"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>add<wbr/>Log</span></a><a href="#changedelay"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>change<wbr/>Delay</span></a><a href="#changepriority"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>change<wbr/>Priority</span></a><a href="#cleanjobsbystate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>clean<wbr/>Jobs<wbr/>By<wbr/>State</span></a><a href="#clearlogs"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>clear<wbr/>Logs</span></a><a href="#clientname"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>client<wbr/>Name</span></a><a href="#close"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>close</span></a><a href="#deletededuplicationkey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>delete<wbr/>Deduplication<wbr/>Key</span></a><a href="#disconnect"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>disconnect</span></a><a href="#disconnectblocking"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>disconnect<wbr/>Blocking</span></a><a href="#drain"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>drain</span></a><a href="#extendlock"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>extend<wbr/>Lock</span></a><a href="#extendlocks"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>extend<wbr/>Locks</span></a><a href="#forqueue"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>for<wbr/>Queue</span></a><a href="#getclientlist"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Client<wbr/>List</span></a><a href="#getcounts"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Counts</span></a><a href="#getcountsperpriority"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Counts<wbr/>Per<wbr/>Priority</span></a><a href="#getdeduplicationjobid"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Deduplication<wbr/>Job<wbr/>Id</span></a><a href="#getdependencies"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Dependencies</span></a><a href="#getdependencycounts"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Dependency<wbr/>Counts</span></a><a href="#getignoredchildrenfailures"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Ignored<wbr/>Children<wbr/>Failures</span></a><a href="#getjobdata"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Job<wbr/>Data</span></a><a href="#getjoblogs"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Job<wbr/>Logs</span></a><a href="#getjobscheduler"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Job<wbr/>Scheduler</span></a><a href="#getjobschedulerdata"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Job<wbr/>Scheduler<wbr/>Data</span></a><a href="#getjobschedulerscount"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Job<wbr/>Schedulers<wbr/>Count</span></a><a href="#getjobschedulersrange"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Job<wbr/>Schedulers<wbr/>Range</span></a><a href="#getmetrics"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Metrics</span></a><a href="#getprocessedchildrenvalues"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Processed<wbr/>Children<wbr/>Values</span></a><a href="#getqueuemeta"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Queue<wbr/>Meta</span></a><a href="#getqueuemetafield"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Queue<wbr/>Meta<wbr/>Field</span></a><a href="#getqueuemetafields"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Queue<wbr/>Meta<wbr/>Fields</span></a><a href="#getranges"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Ranges</span></a><a href="#getratelimitttl"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>Rate<wbr/>Limit<wbr/>Ttl</span></a><a href="#getstate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>get<wbr/>State</span></a><a href="#hasqueuemetafield"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>has<wbr/>Queue<wbr/>Meta<wbr/>Field</span></a><a href="#isfinished"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Finished</span></a><a href="#isjobinstate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Job<wbr/>In<wbr/>State</span></a><a href="#isjobscheduler"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Job<wbr/>Scheduler</span></a><a href="#ismaxed"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>is<wbr/>Maxed</span></a><a href="#movejobfromactivetowait"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>Job<wbr/>From<wbr/>Active<wbr/>To<wbr/>Wait</span></a><a href="#movestalledjobstowait"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>Stalled<wbr/>Jobs<wbr/>To<wbr/>Wait</span></a><a href="#movetoactive"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>To<wbr/>Active</span></a><a href="#movetocompleted"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>To<wbr/>Completed</span></a><a href="#movetodelayed"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>To<wbr/>Delayed</span></a><a href="#movetofailed"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>To<wbr/>Failed</span></a><a href="#movetowaitingchildren"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>move<wbr/>To<wbr/>Waiting<wbr/>Children</span></a><a href="#obliterate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>obliterate</span></a><a href="#on"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>on</span></a><a href="#once"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>once</span></a><a href="#paginate"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>paginate</span></a><a href="#parsenodekey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>parse<wbr/>Node<wbr/>Key</span></a><a href="#pause"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>pause</span></a><a href="#promote"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>promote</span></a><a href="#promotejobs"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>promote<wbr/>Jobs</span></a><a href="#publishevent"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>publish<wbr/>Event</span></a><a href="#readevents"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>read<wbr/>Events</span></a><a href="#reconnectblocking"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>reconnect<wbr/>Blocking</span></a><a href="#remove"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove</span></a><a href="#removechilddependency"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Child<wbr/>Dependency</span></a><a href="#removededuplicationkey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Deduplication<wbr/>Key</span></a><a href="#removedeprecatedprioritykey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Deprecated<wbr/>Priority<wbr/>Key</span></a><a href="#removejobscheduler"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Job<wbr/>Scheduler</span></a><a href="#removelistener"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Listener</span></a><a href="#removeorphanedjobs"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Orphaned<wbr/>Jobs</span></a><a href="#removequeuemetafields"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Queue<wbr/>Meta<wbr/>Fields</span></a><a href="#removeratelimitkey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Rate<wbr/>Limit<wbr/>Key</span></a><a href="#removeunprocessedchildren"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>remove<wbr/>Unprocessed<wbr/>Children</span></a><a href="#retryfinishedjob"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>retry<wbr/>Finished<wbr/>Job</span></a><a href="#retryfinishedjobs"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>retry<wbr/>Finished<wbr/>Jobs</span></a><a href="#retryjob"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>retry<wbr/>Job</span></a><a href="#setname"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>set<wbr/>Name</span></a><a href="#setqueuemeta"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>set<wbr/>Queue<wbr/>Meta</span></a><a href="#setratelimit"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>set<wbr/>Rate<wbr/>Limit</span></a><a href="#tokey"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>to<wbr/>Key</span></a><a href="#trimevents"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>trim<wbr/>Events</span></a><a href="#updatedata"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>update<wbr/>Data</span></a><a href="#updatejobschedulernextmillis"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>update<wbr/>Job<wbr/>Scheduler<wbr/>Next<wbr/>Millis</span></a><a href="#updateprogress"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>update<wbr/>Progress</span></a><a href="#waitforjob"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>wait<wbr/>For<wbr/>Job</span></a><a href="#waituntilready"><svg class="tsd-kind-icon" viewBox="0 0 24 24" aria-label="Method"><use href="../assets/icons.svg#icon-2048"></use></svg><span>wait<wbr/>Until<wbr/>Ready</span></a></div></details></div></details></div>
 <div class="site-menu">
-<nav class="tsd-navigation"><a href="../modules.html">bullmq - v6.8.0</a>
+<nav class="tsd-navigation"><a href="../modules.html">bullmq - v6.9.1</a>
 <ul class="tsd-small-nested-navigation" id="tsd-nav-container">
 <li>Loading...</li></ul></nav></div></div></div><footer>
 <p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
