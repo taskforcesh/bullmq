@@ -320,4 +320,88 @@ class JobUnitTest {
     assertThat(stub.args).contains("0", "tok");
     assertThat(job.toString()).contains("id='helper'", "queue='q'");
   }
+
+  @Test
+  void coversRemainingFactoriesOptionsAndDelegations() {
+    Stub stub = new Stub();
+    ParentOptions parent =
+        ParentOptions.builder()
+            .id("parent-id")
+            .queue("parent-q")
+            .failParentOnFailure(true)
+            .continueParentOnFailure(true)
+            .ignoreDependencyOnFailure(true)
+            .removeDependencyOnFailure(true)
+            .build();
+    Job.create(stub.backend, "q", "n", "{}", JobsOptions.builder().parent(parent).build())
+        .toCompletableFuture()
+        .join();
+    AddJobOptions forwarded = (AddJobOptions) stub.args.get(0);
+    assertThat(forwarded.parent().failParentOnFailure()).isTrue();
+    assertThat(forwarded.parent().continueParentOnFailure()).isTrue();
+    assertThat(forwarded.parent().ignoreDependencyOnFailure()).isTrue();
+    assertThat(forwarded.parent().removeDependencyOnFailure()).isTrue();
+
+    String optsJson =
+        "{\"flag\":true,\"num\":12,\"text\":\"hi\",\"nested\":{\"a\":1},"
+            + "\"keepLogs\":\"5\",\"removeOnComplete\":true,\"removeOnFail\":false,"
+            + "\"ignoreDependencyOnFailure\":\"true\",\"rdof\":true,"
+            + "\"repeat\":{\"cron\":\"* * * * *\",\"startDate\":10,"
+            + "\"endDate\":20,\"immediately\":true,\"limit\":3,\"offset\":4,"
+            + "\"every\":1000,\"tz\":\"UTC\"}}";
+    JobData raw =
+        JobData.builder().id("job-1").name("name").data("{\"x\":1}").opts(optsJson).build();
+    Job job = Job.fromJson(stub.backend, "q", raw, "job-1");
+
+    assertThat(job.option("flag")).isEqualTo(true);
+    assertThat(job.option("num")).isEqualTo(12);
+    assertThat(job.option("text")).isEqualTo("hi");
+    assertThat(job.option("nested")).isInstanceOf(Map.class);
+    assertThat(job.option("missing")).isNull();
+    RepeatOptions repeat = job.getRepeat();
+    assertThat(repeat.getCron()).isEqualTo("* * * * *");
+    assertThat(repeat.getStartDate()).isEqualTo(10L);
+    assertThat(repeat.getEndDate()).isEqualTo(20L);
+    assertThat(repeat.getImmediately()).isTrue();
+    assertThat(repeat.getLimit()).isEqualTo(3);
+    assertThat(repeat.getOffset()).isEqualTo(4L);
+    assertThat(repeat.getEvery()).isEqualTo(1000L);
+    assertThat(repeat.getTz()).isEqualTo("UTC");
+
+    job.finish(null).toCompletableFuture().join();
+    job.complete("rv").toCompletableFuture().join();
+    job.complete("rv", "tok").toCompletableFuture().join();
+    job.complete("rv", "tok", true).toCompletableFuture().join();
+    job.complete("rv", "tok", true, true, 2, Map.of("field", "value")).toCompletableFuture().join();
+    job.fail("reason", "trace").toCompletableFuture().join();
+    job.fail("reason", "trace", "tok").toCompletableFuture().join();
+    job.fail("reason", "trace", "tok", true).toCompletableFuture().join();
+    job.fail("reason", "trace", "tok", true, false, 2, Map.of("field", "value"))
+        .toCompletableFuture()
+        .join();
+    job.fail(null, null, null, false, null, 0, null).toCompletableFuture().join();
+    job.moveToWaitingChildren(null).toCompletableFuture().join();
+    job.moveToWaitingChildren("tok", "child-key").toCompletableFuture().join();
+    job.retry(3).toCompletableFuture().join();
+    job.retry("failed").toCompletableFuture().join();
+    job.addLog("line").toCompletableFuture().join();
+    job.log("line").toCompletableFuture().join();
+    job.getLogs(0, -1).toCompletableFuture().join();
+    job.saveStacktrace("trace").toCompletableFuture().join();
+    job.getIgnoredChildrenFailures().toCompletableFuture().join();
+    job.removeUnprocessedChildren().toCompletableFuture().join();
+    job.remove().toCompletableFuture().join();
+    job.remove(false).toCompletableFuture().join();
+    job.extendLock("tok", 1000).toCompletableFuture().join();
+    job.releaseLock("tok").toCompletableFuture().join();
+    job.reprocess("new-id").toCompletableFuture().join();
+    job.getDependencyCounts().toCompletableFuture().join();
+
+    Job empty = new Job(stub.backend, "empty", "q", null);
+    assertThat(empty.getName()).isNull();
+    assertThat(empty.getDataString()).isNull();
+    assertThat(empty.attempts()).isEqualTo(1);
+    assertThat(empty.attemptsMade()).isZero();
+    assertThat(empty.option("missing")).isNull();
+  }
 }
