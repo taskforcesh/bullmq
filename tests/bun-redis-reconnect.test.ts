@@ -365,4 +365,207 @@ describe('bun adapter watchdog & reconnect recovery (#5385)', () => {
     expect(client.status).toBe('ready');
     await client.quit();
   });
+
+  it('shares in-flight materialization when disconnect(true) retries before duplicate() resolves', async () => {
+    vi.useFakeTimers();
+
+    const primaryRaw = new MockBunRaw(() => async () => {});
+    let releaseDup!: (raw: MockBunRaw) => void;
+    let duplicateCalls = 0;
+
+    primaryRaw.duplicate = () => {
+      duplicateCalls++;
+      return new Promise(resolve => {
+        releaseDup = resolve as (raw: MockBunRaw) => void;
+      });
+    };
+
+    const primary = createBunRedisClient(primaryRaw, { lazyConnect: true });
+    await primary.connect();
+
+    const dup = primary.duplicate();
+    await Promise.resolve();
+    dup.disconnect(true);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(duplicateCalls).toBe(1);
+
+    const dupRaw = new MockBunRaw(() => async () => {});
+    releaseDup(dupRaw);
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
+
+    expect(dup.status).toBe('ready');
+    await primary.quit();
+    await dup.quit();
+  });
+
+  it('ignores superseded _scheduleReconnect() rejection after disconnect(true)', async () => {
+    vi.useFakeTimers();
+
+    let rejectFirstRetry!: (err: Error) => void;
+    let attempt = 0;
+    const raw = new MockBunRaw(() => () => {
+      attempt++;
+      if (attempt === 2) {
+        return new Promise<void>((_, reject) => {
+          rejectFirstRetry = reject;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const client = createBunRedisClient(raw, { lazyConnect: true });
+    await client.connect();
+    expect(client.status).toBe('ready');
+
+    client.disconnect(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(attempt).toBe(2);
+
+    // Supersede attempt 2 with a fresh disconnect(true) before attempt 2 rejects.
+    client.disconnect(true);
+    rejectFirstRetry(new Error('superseded failure'));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(attempt).toBe(3);
+    expect(client.status).toBe('ready');
+    await client.quit();
+  });
+
+  it('converts synchronous connect() throws into promise rejections and allows retries', async () => {
+    let throwSync = true;
+    const raw = new MockBunRaw(() => async () => {});
+    raw.connect = () => {
+      if (throwSync) {
+        throw new Error('sync connect failure');
+      }
+      raw.connected = true;
+      raw.onconnect?.();
+      return Promise.resolve();
+    };
+
+    const client = createBunRedisClient(raw, { lazyConnect: true });
+    await expect(client.connect()).rejects.toThrow('sync connect failure');
+    expect(client.status).toBe('end');
+
+    throwSync = false;
+    await client.connect();
+    expect(client.status).toBe('ready');
+    await client.quit();
+  });
+
+  it('does not close the replacement socket when a stale connect() settles late', async () => {
+    let resolveStale!: () => void;
+    let isFirst = true;
+
+    const initialRaw = new MockBunRaw(() => () => {
+      if (isFirst) {
+        isFirst = false;
+        return new Promise<void>(resolve => {
+          resolveStale = resolve;
+        });
+      }
+      return Promise.resolve();
+    });
+
+    const client = createBunRedisClient(initialRaw, { lazyConnect: true });
+    const staleAttempt = client.connect();
+
+    client.disconnect();
+    await client.connect();
+    const replacementRaw = (client as any).raw as MockBunRaw;
+    expect(client.status).toBe('ready');
+    expect(replacementRaw).not.toBe(initialRaw);
+    expect(replacementRaw.connected).toBe(true);
+
+    // Resolving the stale initial connect must only detach/close initialRaw.
+    resolveStale();
+    await expect(staleAttempt).rejects.toThrow(ConnectionClosedError);
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(initialRaw.connected).toBe(false);
+    expect(replacementRaw.connected).toBe(true);
+    expect(client.status).toBe('ready');
+    expect(await client.sendCommand('PING', [])).toBe('PONG');
+    await client.quit();
+  });
+
+  it('handles already-connected duplicate clients whose connect() emits no new onconnect', async () => {
+    const initialRaw = new MockBunRaw(() => async () => {});
+    initialRaw.duplicate = async () => {
+      const preConnected = new MockBunRaw(() => async () => {});
+      preConnected.connected = true;
+      preConnected.connect = async () => {
+        // Already connected; emits no onconnect callback.
+      };
+      return preConnected as any;
+    };
+
+    const client = createBunRedisClient(initialRaw, { lazyConnect: true });
+    await client.connect();
+    expect(client.status).toBe('ready');
+
+    client.disconnect();
+    await client.connect();
+    expect(client.status).toBe('ready');
+    await client.quit();
+  });
+
+  it('schedules retries after an initial eager connection failure', async () => {
+    vi.useFakeTimers();
+
+    let failInitial = true;
+    const raw = new MockBunRaw(() => async () => {
+      if (failInitial) {
+        throw new Error('ECONNREFUSED');
+      }
+    });
+
+    const client = createBunRedisClient(raw);
+    await vi.advanceTimersByTimeAsync(0);
+    await Promise.resolve();
+    expect(client.status).toBe('end');
+
+    failInitial = false;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.status).toBe('ready');
+    await client.quit();
+  });
+
+  it('disposes late-materialized raw clients if quit() ran while rawFactory was pending', async () => {
+    const primaryRaw = new MockBunRaw(() => async () => {});
+    let releaseMat!: (raw: MockBunRaw) => void;
+
+    primaryRaw.duplicate = () =>
+      new Promise(resolve => {
+        releaseMat = resolve as (raw: MockBunRaw) => void;
+      });
+
+    const primary = createBunRedisClient(primaryRaw, { lazyConnect: true });
+    await primary.connect();
+
+    const dup = primary.duplicate();
+    await Promise.resolve();
+    await dup.quit();
+
+    const lateRaw = new MockBunRaw(() => async () => {});
+    lateRaw.connected = true;
+    const closeSpy = vi.spyOn(lateRaw, 'close');
+
+    releaseMat(lateRaw);
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(lateRaw.connected).toBe(false);
+    expect(dup.status).toBe('end');
+
+    await dup.quit();
+    await primary.quit();
+  });
 });
