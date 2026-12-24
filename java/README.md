@@ -16,6 +16,7 @@ Boot auto-configuration.
 | `bullmq-core` | Core library: `Queue`, `Worker`, `Job`, `FlowProducer`, `JobScheduler`, `QueueEvents`, Redis backend, Lua script execution, and JSON/MessagePack serialization |
 | `bullmq-spring-boot-starter` | Spring Boot 3 auto-configuration: `IQueueBackend` beans, lifecycle management, `@BullWorker`/`@BullListener`, Micrometer metrics, OpenTelemetry tracing |
 | `bullmq-test-support` | Test utilities: `RedisTestContainer` (Testcontainers, `redis:7.2-alpine` with AOF) and `RedisTestBase` |
+| `bullmq-test-fixtures` | Fluent integration-test helpers: `TestQueue`, `TestWorker` and `TestQueueEvents` |
 | `bullmq-bom` | Bill of Materials for the BullMQ modules and their dependencies |
 
 ## Requirements
@@ -57,8 +58,8 @@ mvn -o -f java/pom.xml -pl bullmq-core -am verify -DskipITs=false \
   Docker daemon; Testcontainers starts and reuses the Redis container automatically.
 - The `-o` flag runs Maven offline; omit it if dependencies need to be downloaded.
 - JaCoCo reports are generated under `target/site/jacoco/index.html` per module (for example
-  `java/bullmq-core/target/site/jacoco/index.html`). The build configures informational coverage
-  limits of 80% lines and 70% branches.
+  `java/bullmq-core/target/site/jacoco/index.html`). The build configures coverage limits of
+  90% lines and 70% branches (informational, `haltOnFailure=false`).
 
 ### Code quality
 
@@ -80,6 +81,49 @@ The `bullmq-core` module copies `src/commands/**/*.lua` into
 `bullmq-core/target/classes/lua/` during the `generate-resources` phase, so the Java runtime
 loads the same scripts as the other BullMQ implementations. Edit the shared scripts in
 `src/commands`, not copies inside `java/`.
+
+## Cross-runtime parity (Node.js)
+
+The harness under `java/cross-runtime/` runs the Node.js `bullmq` implementation against the same
+Redis instance as Java tests. It also generates the golden MessagePack/JSON fixtures stored in
+`bullmq-core/src/test/resources/parity/`.
+
+```bash
+# Install the Node.js harness (node_modules is git-ignored)
+npm install --prefix java/cross-runtime
+
+# Run the Node.js <-> Java integration tests (fails instead of skipping if prerequisites are missing)
+mvn -o -f java/pom.xml -pl bullmq-core -am verify -DskipITs=false -Pcross-runtime \
+  -Dit.test='NodeProducerJavaWorkerIT,JavaProducerNodeWorkerIT,JavaQueueEventsForeignEventsIT'
+
+# Regenerate the golden fixtures from the Node.js runtime
+cd java/cross-runtime && npm run golden
+```
+
+Without `-Pcross-runtime`, the cross-runtime tests run when `node` and the installed harness are
+available and skip via JUnit assumptions otherwise. `GoldenFileParityTest` verifies the golden
+fixtures independently of Node.js.
+
+## Test fixtures
+
+Add `bullmq-test-fixtures` in test scope to use blocking helpers around queues and workers:
+
+```xml
+<dependency>
+  <groupId>io.github.taskforcesh.bullmq</groupId>
+  <artifactId>bullmq-test-fixtures</artifactId>
+  <scope>test</scope>
+</dependency>
+```
+
+```java
+TestQueue queue = TestQueue.create(backend, "emails");
+Job job = queue.add("welcome-email", "{\"userId\":\"42\"}");
+assertThat(job.getId()).isNotBlank();
+```
+
+`TestWorker` and `TestQueueEvents` wrap workers and event consumers with start/stop helpers and
+polling methods for asynchronous integration assertions.
 
 ## Dependency management
 
