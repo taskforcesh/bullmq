@@ -88,7 +88,7 @@ public final class MessagePackSerializer {
       }
     } else if (value instanceof Map) {
       Map<?, ?> map = (Map<?, ?>) value;
-      packer.packMapHeader(map.size());
+      packMapHeader(packer, map.size());
       for (Map.Entry<?, ?> entry : map.entrySet()) {
         packValue(packer, entry.getKey());
         packValue(packer, entry.getValue());
@@ -108,6 +108,26 @@ public final class MessagePackSerializer {
     } else {
       // Fallback: serialize as string
       packer.packString(value.toString());
+    }
+  }
+
+  /**
+   * Writes a map header using the same canonical form as the Node.js {@code msgpackr} packer
+   * configured by BullMQ ({@code useRecords: false}): map16 for up to 65535 entries and map32 above
+   * that. This keeps option blobs byte-for-byte identical to the Node.js runtime.
+   */
+  private static void packMapHeader(MessagePacker packer, int size) throws IOException {
+    if (size <= 0xFFFF) {
+      packer.writePayload(new byte[] {(byte) 0xDE, (byte) (size >>> 8), (byte) size});
+    } else {
+      packer.writePayload(
+          new byte[] {
+            (byte) 0xDF,
+            (byte) (size >>> 24),
+            (byte) (size >>> 16),
+            (byte) (size >>> 8),
+            (byte) size
+          });
     }
   }
 

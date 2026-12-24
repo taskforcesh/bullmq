@@ -131,10 +131,11 @@ class OptsCodecTest {
 
   @Test
   void decodesAndReencodesReferenceEncodedShortNamePayload() {
-    // Hand-crafted MessagePack map produced by the reference runtimes:
+    // MessagePack map produced by msgpackr reference runtime (msgpackr 2.1.4, map16 header):
     // {"attempts": 3, "delay": 1000, "fpof": true}
     byte[] referenceBytes =
-        java.util.HexFormat.of().parseHex("83a8617474656d70747303a564656c6179cd03e8a466706f66c3");
+        java.util.HexFormat.of()
+            .parseHex("de0003a8617474656d70747303a564656c6179cd03e8a466706f66c3");
 
     var decoded = codec.decodeJobOpts(referenceBytes);
 

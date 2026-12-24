@@ -1,0 +1,17 @@
+{
+  "name": "bullmq-java-cross-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Node.js harness scripts for BullMQ Java <-> Node cross-runtime parity tests",
+  "scripts": {
+    "producer": "node producer-node.js",
+    "worker": "node worker-node.js",
+    "events": "node events-node.js",
+    "golden": "node generate-golden.js"
+  },
+  "dependencies": {
+    "bullmq": "^6.9.0",
+    "ioredis": "^5.4.1",
+    "msgpackr": "^2.1.4"
+  }
+}

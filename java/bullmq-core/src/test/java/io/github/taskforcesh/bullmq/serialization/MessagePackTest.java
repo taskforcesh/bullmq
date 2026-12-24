@@ -87,7 +87,7 @@ class MessagePackTest {
 
   @Test
   void roundTripsEmptyContainersAndUnicode() {
-    assertThat(serializer.serialize(Map.of())).hasSize(1);
+    assertThat(serializer.serialize(Map.of())).containsExactly(0xDE, 0x00, 0x00);
     @SuppressWarnings("unchecked")
     Map<String, Object> decodedEmpty =
         serializer.deserialize(serializer.serialize(Map.of()), Map.class);

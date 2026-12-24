@@ -1,0 +1,28 @@
+{
+  "_comment": "Transcribed from dotnet/src/BullMQ/QueueKeys.cs — 19 key types, prefix=bull, queue=x",
+  "_source": "dotnet/src/BullMQ/QueueKeys.cs",
+  "prefix": "bull",
+  "name": "x",
+  "qualifiedName": "bull:x",
+  "keys": {
+    "": "bull:x:",
+    "active": "bull:x:active",
+    "wait": "bull:x:wait",
+    "waiting-children": "bull:x:waiting-children",
+    "paused": "bull:x:paused",
+    "id": "bull:x:id",
+    "delayed": "bull:x:delayed",
+    "prioritized": "bull:x:prioritized",
+    "stalled-check": "bull:x:stalled-check",
+    "completed": "bull:x:completed",
+    "failed": "bull:x:failed",
+    "stalled": "bull:x:stalled",
+    "repeat": "bull:x:repeat",
+    "limiter": "bull:x:limiter",
+    "meta": "bull:x:meta",
+    "events": "bull:x:events",
+    "pc": "bull:x:pc",
+    "marker": "bull:x:marker",
+    "de": "bull:x:de"
+  }
+}
