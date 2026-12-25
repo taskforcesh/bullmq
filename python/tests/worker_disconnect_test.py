@@ -238,6 +238,22 @@ class TestWorkerInitialization(unittest.TestCase):
         finally:
             asyncio.run(worker.close(force=True))
 
+    def test_redis_worker_never_blocks_for_less_than_2ms(self):
+        # AWS ElastiCache reports Redis 7.1.0 but still blocks forever on a
+        # 0.001s timeout, so the reported version must not lower the minimum.
+        # See https://github.com/taskforcesh/bullmq/issues/3516
+        worker = Worker("test-queue", None, {"autorun": False})
+        capabilities = {"canDoubleTimeout": True, "canBlockFor1Ms": True}
+        worker.backend.connection.capabilities = capabilities
+        worker.backend.blocking_connection.capabilities = capabilities
+
+        try:
+            self.assertEqual(worker.minimumBlockTimeout, 0.002)
+            with patch("bullmq.worker.time.time", return_value=1000.0):
+                self.assertEqual(worker.getBlockTimeout(1000001), 0.002)
+        finally:
+            asyncio.run(worker.close(force=True))
+
     def test_worker_uses_backend_maximum_block_timeout(self):
         backend = SimpleNamespace(
             qualifiedName="test-queue",

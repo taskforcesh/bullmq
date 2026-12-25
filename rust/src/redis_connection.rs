@@ -577,6 +577,18 @@ pub(crate) fn is_transient_connection_error(err: &Error) -> bool {
 /// connection is considered stuck. Mirrors the TypeScript worker's
 /// `blockTimeout + 1s` watchdog.
 const BLOCK_WATCHDOG_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Smallest timeout (seconds) sent to `BZPOPMIN`. Redis servers without
+/// redis/redis#11688 truncate `timeout * 1000`, so 0.001 becomes 0, which means
+/// "block forever", while 0.002 becomes 1ms. The reported version cannot tell
+/// the two apart: AWS ElastiCache reports 7.1.0 and lacks the fix that shipped
+/// in Redis 7.0.8 (#3516).
+const MIN_BLOCK_TIMEOUT_SECS: f64 = 0.002;
+
+fn clamp_block_timeout(timeout_secs: f64) -> f64 {
+    timeout_secs.max(MIN_BLOCK_TIMEOUT_SECS)
+}
+
 const CLIENT_NAME_RECONCILE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
 const CLIENT_NAME_RECONCILE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
@@ -744,14 +756,15 @@ impl BlockingRedisConnection {
         key: &str,
         timeout_secs: f64,
     ) -> Result<Option<(String, String, f64)>, Error> {
+        let timeout_secs = clamp_block_timeout(timeout_secs);
         let mut conn = self.inner.conn.lock().await;
 
         // A reconnect hands us a brand-new, unnamed Redis connection, so
         // restore the worker's name before blocking on it again.
         self.reapply_client_name(&mut conn).await;
 
-        let watchdog = std::time::Duration::from_secs_f64(timeout_secs.max(0.0))
-            .saturating_add(BLOCK_WATCHDOG_GRACE);
+        let watchdog =
+            std::time::Duration::from_secs_f64(timeout_secs).saturating_add(BLOCK_WATCHDOG_GRACE);
 
         let mut cmd = redis::cmd("BZPOPMIN");
         cmd.arg(key).arg(timeout_secs);
@@ -958,6 +971,7 @@ impl BlockingRedisConnection {
 mod tests {
     use super::build_client;
     use super::build_cluster_client;
+    use super::clamp_block_timeout;
     use super::is_transient_connection_error;
     use super::{
         reconcile_client_name, CLIENT_NAME_RECONCILE_INTERVAL, CLIENT_NAME_RECONCILE_TIMEOUT,
@@ -1180,6 +1194,14 @@ mod tests {
         assert!(lists
             .iter()
             .any(|list| list.contains(&format!("name={name}"))));
+    }
+
+    #[test]
+    fn block_timeout_never_goes_below_two_milliseconds() {
+        assert_eq!(clamp_block_timeout(0.0), 0.002);
+        assert_eq!(clamp_block_timeout(0.001), 0.002);
+        assert_eq!(clamp_block_timeout(0.002), 0.002);
+        assert_eq!(clamp_block_timeout(5.0), 5.0);
     }
 
     #[test]
