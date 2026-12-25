@@ -23,7 +23,12 @@ defmodule BullMQ.Backends.Redis do
 
   alias BullMQ.{Keys, RedisConnection, Scripts, Telemetry, Version}
 
-  @minimum_block_timeout 0.001
+  # Smallest block timeout (seconds) sent to BZPOPMIN. Redis servers without
+  # redis/redis#11688 truncate `timeout * 1000`, so 0.001 becomes 0, which means
+  # "block forever", while 0.002 becomes 1ms. The reported version cannot tell
+  # the two apart: AWS ElastiCache reports 7.1.0 and lacks the fix that shipped
+  # in Redis 7.0.8 (#3516).
+  @minimum_block_timeout 0.002
 
   # Maximum number of add-commands per single pipeline call (avoids datastore timeouts).
   @max_bulk_pipeline_size 10_000
@@ -874,13 +879,7 @@ defmodule BullMQ.Backends.Redis do
   def wait_for_job(%__MODULE__{blocking_conn: nil}, _block_timeout), do: :timeout
 
   def wait_for_job(%__MODULE__{connection: conn, context: ctx, blocking_conn: bconn}, block_timeout) do
-    # Redis below 7.0.8 can block forever on a 1ms timeout, so use at least 2ms.
-    block_timeout =
-      if RedisConnection.can_block_for_1ms?(conn) do
-        block_timeout
-      else
-        max(block_timeout, 0.002)
-      end
+    block_timeout = max(block_timeout, @minimum_block_timeout)
 
     # Redis below 6.0 rejects a fractional BZPOPMIN timeout, so round up to
     # the nearest second on those servers (matches the Node.js port).
