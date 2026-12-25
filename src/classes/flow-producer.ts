@@ -453,10 +453,10 @@ export class FlowProducer<
         const opts = node.opts;
         let telemetry = opts?.telemetry;
 
-        if (srcPropagationMetadata && opts) {
-          const omitContext = opts.telemetry?.omitContext;
+        if (srcPropagationMetadata) {
+          const omitContext = opts?.telemetry?.omitContext;
           const telemetryMetadata =
-            opts.telemetry?.metadata ||
+            opts?.telemetry?.metadata ||
             (!omitContext && srcPropagationMetadata);
 
           if (telemetryMetadata || omitContext) {

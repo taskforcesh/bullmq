@@ -995,6 +995,30 @@ describe('Telemetry', () => {
         await flowProducer.close();
       }
     });
+
+    it('should propagate context to flow jobs added without opts', async () => {
+      const flowProducer = new FlowProducer({
+        connection,
+        telemetry: telemetryClient,
+        prefix,
+      });
+
+      const { job, children } = await flowProducer.add({
+        name: 'parentJob',
+        queueName,
+        data: { foo: 'bar' },
+        children: [{ name: 'childJob', queueName, data: { baz: 'qux' } }],
+      });
+
+      for (const { id } of [job, children![0].job]) {
+        const storedJob = await queue.getJob(id!);
+        expect(storedJob!.opts.telemetry?.metadata).toContain(
+          `addNode ${queueName}`,
+        );
+      }
+
+      await flowProducer.close();
+    });
   });
 
   describe('Flows - addBulk', () => {
