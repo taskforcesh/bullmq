@@ -602,6 +602,93 @@ defmodule BullMQ.BlockingWaitTest do
     end
   end
 
+  describe "idle worker does not busy-spin" do
+    @tag :integration
+    @tag timeout: 30_000
+    test "coordinator parks in the blocking wait instead of respawning workers", %{
+      conn: conn,
+      queue_name: queue_name
+    } do
+      # Regression test for the idle livelock: `check_closing_or_fetch/1`
+      # answered every freed concurrency slot with an immediate `:fetch_jobs`.
+      # Against an empty queue each replacement found no job and reported
+      # `worker_stopped`, so `in_flight_workers` never drained and the blocking
+      # wait was never reached -- a spawn/fetch loop burning about a core per
+      # idle queue.
+      {:ok, worker} =
+        Worker.start_link(
+          queue: queue_name,
+          connection: conn,
+          prefix: @test_prefix,
+          concurrency: 5,
+          processor: fn _job -> {:ok, :done} end
+        )
+
+      # Let the worker drain its first fetch and settle.
+      Process.sleep(1_000)
+
+      reductions = fn ->
+        case Process.info(worker, :reductions) do
+          {:reductions, count} -> count
+          _ -> 0
+        end
+      end
+
+      before = reductions.()
+      Process.sleep(2_000)
+      per_second = div(reductions.() - before, 2)
+
+      state = :sys.get_state(worker)
+
+      # An idle worker must be parked, not cycling through spawned workers.
+      assert state.waiting_for_jobs,
+             "expected the idle worker to be in a blocking wait, got waiting_for_jobs=false"
+
+      assert MapSet.size(state.in_flight_workers) == 0,
+             "expected no in-flight workers on an empty queue, got #{MapSet.size(state.in_flight_workers)}"
+
+      assert map_size(state.active_jobs) == 0
+
+      # A parked worker spends on the order of a hundred reductions per second;
+      # the livelock spends hundreds of thousands.
+      assert per_second < 50_000,
+             "idle worker is spinning at #{per_second} reductions/s"
+
+      Worker.close(worker)
+    end
+
+    @tag :integration
+    @tag timeout: 30_000
+    test "parked worker still picks up a job immediately", %{conn: conn, queue_name: queue_name} do
+      test_pid = self()
+
+      {:ok, worker} =
+        Worker.start_link(
+          queue: queue_name,
+          connection: conn,
+          prefix: @test_prefix,
+          concurrency: 5,
+          processor: fn job ->
+            send(test_pid, {:processed, job.id})
+            {:ok, :done}
+          end
+        )
+
+      # Wait until the worker is parked so the job must come from the marker.
+      Process.sleep(1_000)
+      assert :sys.get_state(worker).waiting_for_jobs
+
+      {:ok, job} =
+        Queue.add(queue_name, "wakeup", %{}, connection: conn, prefix: @test_prefix)
+
+      # The blocking wait is woken by the wait-list marker, so this stays prompt.
+      assert_receive {:processed, job_id}, 2_000
+      assert job_id == job.id
+
+      Worker.close(worker)
+    end
+  end
+
   # Helper to flush any stale messages from previous tests
   defp flush_messages do
     receive do
