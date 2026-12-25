@@ -160,7 +160,7 @@ defmodule BullMQ.Backends.RedisTest do
     assert {:ok, nil} = Backend.get_deduplication_job_id(backend, dedup_id)
   end
 
-  test "wait_for_job never sends a BZPOPMIN timeout below 2ms", %{backend: backend} do
+  test "wait_for_job never sends a BZPOPMIN timeout below 2ms", %{backend: backend, conn: conn} do
     # AWS ElastiCache reports Redis 7.1.0 but still blocks forever on 0.001
     # (https://github.com/taskforcesh/bullmq/issues/3516).
     assert {:ok, backend} = Backend.reconnect_blocking(backend)
@@ -181,7 +181,9 @@ defmodule BullMQ.Backends.RedisTest do
 
     assert Backend.wait_for_job(backend, 0.001) == :timeout
     assert_receive {:timeout, timeout}
-    assert timeout == 0.002
+    # Servers below Redis 6.0 only accept whole seconds.
+    expected = if RedisConnection.can_double_timeout?(conn), do: 0.002, else: 1
+    assert timeout == expected
   end
 
   test "for_queue returns a sibling backend that does not own the connection", %{backend: backend} do
