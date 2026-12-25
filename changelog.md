@@ -1,3 +1,9 @@
+## [6.9.2](https://github.com/taskforcesh/bullmq/compare/v6.9.1...v6.9.2) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** always use 0.002 as minimum block timeout fixes [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([#5149](https://github.com/taskforcesh/bullmq/issues/5149)) ([ecd760c](https://github.com/taskforcesh/bullmq/commit/ecd760ccd46916d632ccd0fec7ddca1fcf484c72))
+
 ## [6.9.1](https://github.com/taskforcesh/bullmq/compare/v6.9.0...v6.9.1) (2026-12-23)
 
 ### Bug Fixes
