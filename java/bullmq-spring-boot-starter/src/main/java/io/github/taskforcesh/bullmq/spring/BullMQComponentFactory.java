@@ -8,6 +8,9 @@ import java.util.Map;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import io.github.taskforcesh.bullmq.Job;
 import io.github.taskforcesh.bullmq.Queue;
 import io.github.taskforcesh.bullmq.QueueEvents;
@@ -30,6 +33,7 @@ import io.github.taskforcesh.bullmq.opts.WorkerOptions;
  */
 public class BullMQComponentFactory {
 
+  private static final Logger log = LoggerFactory.getLogger(BullMQComponentFactory.class);
   private static final Duration READY_TIMEOUT = Duration.ofSeconds(30);
   private static final Duration READY_INTERVAL = Duration.ofSeconds(1);
 
@@ -172,8 +176,9 @@ public class BullMQComponentFactory {
     if (events == null) {
       events = new BullMQProperties.EventsConfig();
     }
-    return queue.createQueueEvents(
-        events.toQueueEventsOptions(queue.getName(), connectionOptions()));
+    return configureErrorHandler(
+        queue,
+        queue.createQueueEvents(events.toQueueEventsOptions(queue.getName(), connectionOptions())));
   }
 
   /**
@@ -199,7 +204,13 @@ public class BullMQComponentFactory {
               .lastEventId(lastEventId)
               .build();
     }
-    return queue.createQueueEvents(options);
+    return configureErrorHandler(queue, queue.createQueueEvents(options));
+  }
+
+  private QueueEvents configureErrorHandler(Queue queue, QueueEvents events) {
+    events.setErrorHandler(
+        error -> log.error("BullMQ queue events error on queue {}", queue.getName(), error));
+    return events;
   }
 
   /**

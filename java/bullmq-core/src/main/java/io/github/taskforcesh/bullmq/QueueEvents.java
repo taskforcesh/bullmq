@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -32,6 +33,7 @@ public final class QueueEvents {
 
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean closing = new AtomicBoolean(false);
+  private final AtomicBoolean closed = new AtomicBoolean(false);
   private final AtomicReference<String> lastEventId;
 
   private final Map<String, List<Consumer<EventEntry>>> listeners = new ConcurrentHashMap<>();
@@ -40,6 +42,7 @@ public final class QueueEvents {
   private volatile io.github.taskforcesh.bullmq.backend.redis.RedisConnection eventConnection;
 
   private ScheduledFuture<?> consumeFuture;
+  private volatile Consumer<Throwable> errorHandler = Throwable::printStackTrace;
 
   /**
    * Creates a new QueueEvents consumer.
@@ -96,9 +99,24 @@ public final class QueueEvents {
   }
 
   /**
+   * Sets a handler for errors raised by event listeners or by the stream consumer.
+   *
+   * @param handler error handler, or {@code null} to restore the default stack-trace printer
+   */
+  public void setErrorHandler(Consumer<Throwable> handler) {
+    this.errorHandler = handler != null ? handler : Throwable::printStackTrace;
+  }
+
+  /**
    * Starts listening for events. Begins consuming events from the Redis stream using XREAD BLOCK.
+   *
+   * <p>A consumer is single-use: once closed, its executors are terminated and a new instance must
+   * be created instead of calling {@code start()} again.
    */
   public void start() {
+    if (closed.get()) {
+      throw new IllegalStateException("QueueEvents has been closed and cannot be restarted");
+    }
     if (!running.compareAndSet(false, true)) {
       return; // Already running
     }
@@ -151,73 +169,17 @@ public final class QueueEvents {
           lastEventId.set(entryId);
 
           // Parse event from stream entry
-          @SuppressWarnings("unchecked")
-          Map<Object, Object> body = (Map<Object, Object>) (Map<?, ?>) entry.getBody();
-          java.util.function.Function<Object, String> S =
-              o ->
-                  o == null
-                      ? ""
-                      : (o instanceof byte[] b
-                          ? new String(b, java.nio.charset.StandardCharsets.UTF_8)
-                          : String.valueOf(o));
-          java.util.function.Function<String, String> get =
-              k -> {
-                for (var e : body.entrySet()) {
-                  if (k.equals(S.apply(e.getKey()))) return S.apply(e.getValue());
-                }
-                return "";
-              };
-          String eventType = get.apply("event");
-          if (eventType.isEmpty()) eventType = "unknown";
-          String jobId = get.apply("jobId");
-          String jobName = get.apply("name");
-          if (jobName.isEmpty()) jobName = null;
-          String returnValue = get.apply("returnvalue");
-          String failedReason = get.apply("failedReason");
-          String data = get.apply("data");
-          String prev = get.apply("prev");
-          String delay = get.apply("delay");
-          String attemptsMade = get.apply("attemptsMade");
-          long timestamp = 0L;
-          try {
-            String ts = get.apply("ms");
-            if (ts.isEmpty()) ts = get.apply("timestamp");
-            if (!ts.isEmpty()) timestamp = Long.parseLong(ts);
-          } catch (Exception ignored) {
-          }
-          int attempts = 0;
-          try {
-            if (!attemptsMade.isEmpty()) attempts = Integer.parseInt(attemptsMade);
-          } catch (Exception ignored) {
-          }
-          long delayMs = 0L;
-          try {
-            if (!delay.isEmpty()) delayMs = Long.parseLong(delay);
-          } catch (Exception ignored) {
-          }
-
-          var eventEntry =
-              EventEntry.builder()
-                  .id(entryId)
-                  .event(eventType)
-                  .jobId(jobId.isEmpty() ? null : jobId)
-                  .jobName(jobName)
-                  .returnValue(returnValue.isEmpty() ? null : returnValue)
-                  .failedReason(failedReason.isEmpty() ? null : failedReason)
-                  .prev(prev.isEmpty() ? null : prev)
-                  .progress(data.isEmpty() ? null : data)
-                  .attemptsMade(attempts)
-                  .delay(delayMs)
-                  .timestamp(timestamp)
-                  .build();
+          Map<?, ?> body = entry.getBody();
+          EventEntry eventEntry = parseEventEntry(entryId, body);
 
           // Notify listeners asynchronously
-          notifyListeners(eventType, eventEntry);
+          notifyListeners(eventEntry.event, eventEntry);
         }
       }
     } catch (Exception e) {
-      // Log error but continue consuming
+      // Report the failure and continue consuming after a short backoff.
       if (!closing.get()) {
+        reportError(e);
         try {
           Thread.sleep(1000);
         } catch (InterruptedException ignored) {
@@ -226,28 +188,132 @@ public final class QueueEvents {
     }
   }
 
-  private void notifyListeners(String eventType, EventEntry eventEntry) {
-    List<Consumer<EventEntry>> eventListeners = listeners.get(eventType);
-    List<Consumer<EventEntry>> allListeners = listeners.get("*");
+  /**
+   * Decodes one Redis stream entry into an {@link EventEntry}. Stream events emitted by the Lua
+   * scripts carry only the fields relevant to each event type; absent fields stay {@code null} or
+   * zero.
+   */
+  static EventEntry parseEventEntry(String entryId, Map<?, ?> body) {
+    java.util.function.Function<Object, String> asString =
+        value ->
+            value == null
+                ? null
+                : value instanceof byte[] bytes
+                    ? new String(bytes, java.nio.charset.StandardCharsets.UTF_8)
+                    : String.valueOf(value);
+    java.util.function.Function<String, String> field =
+        key -> {
+          if (body == null) {
+            return null;
+          }
+          for (var entry : body.entrySet()) {
+            if (key.equals(asString.apply(entry.getKey()))) {
+              String value = asString.apply(entry.getValue());
+              return value == null || value.isEmpty() ? null : value;
+            }
+          }
+          return null;
+        };
+    java.util.function.Function<String[], String> firstField =
+        keys -> {
+          for (String key : keys) {
+            String value = field.apply(key);
+            if (value != null) {
+              return value;
+            }
+          }
+          return null;
+        };
 
-    if (eventListeners != null) {
-      for (var listener : eventListeners) {
-        try {
-          eventExecutor.submit(() -> listener.accept(eventEntry));
-        } catch (Exception e) {
-          // Ignore listener errors
+    String eventType = field.apply("event");
+    if (eventType == null) {
+      eventType = "unknown";
+    }
+    String progressData = "progress".equals(eventType) ? field.apply("data") : null;
+    Object progress = progressData != null ? progressData : field.apply("progress");
+
+    return EventEntry.builder()
+        .id(entryId)
+        .event(eventType)
+        .jobId(field.apply("jobId"))
+        .jobName(field.apply("name"))
+        .jobData(field.apply("jobData"))
+        .jobOpts(field.apply("jobOpts"))
+        .returnValue(firstField.apply(new String[] {"returnvalue", "returnValue"}))
+        .failedReason(field.apply("failedReason"))
+        .stackTrace(firstField.apply(new String[] {"stacktrace", "stackTrace"}))
+        .prev(field.apply("prev"))
+        .next(field.apply("next"))
+        .progress(progress)
+        .attemptsMade(parseInt(field.apply("attemptsMade")))
+        .delay(parseLong(field.apply("delay")))
+        .priority(parseInt(field.apply("priority")))
+        .timestamp(parseLong(firstField.apply(new String[] {"ms", "timestamp"})))
+        .count(parseLong(field.apply("count")))
+        .deduplicationId(field.apply("deduplicationId"))
+        .deduplicatedJobId(field.apply("deduplicatedJobId"))
+        .build();
+  }
+
+  private static int parseInt(String value) {
+    if (value == null) {
+      return 0;
+    }
+    try {
+      return Integer.parseInt(value);
+    } catch (NumberFormatException ignored) {
+      return 0;
+    }
+  }
+
+  private static long parseLong(String value) {
+    if (value == null) {
+      return 0L;
+    }
+    try {
+      return Long.parseLong(value);
+    } catch (NumberFormatException ignored) {
+      return 0L;
+    }
+  }
+
+  void notifyListeners(String eventType, EventEntry eventEntry) {
+    dispatch(listeners.get(eventType), eventEntry);
+    dispatch(listeners.get("*"), eventEntry);
+  }
+
+  private void dispatch(List<Consumer<EventEntry>> eventListeners, EventEntry eventEntry) {
+    if (eventListeners == null) {
+      return;
+    }
+    for (var listener : eventListeners) {
+      try {
+        eventExecutor.submit(
+            () -> {
+              try {
+                listener.accept(eventEntry);
+              } catch (Throwable t) {
+                reportError(t);
+              }
+            });
+      } catch (RejectedExecutionException e) {
+        if (!closing.get()) {
+          reportError(e);
         }
       }
     }
+  }
 
-    if (allListeners != null) {
-      for (var listener : allListeners) {
-        try {
-          eventExecutor.submit(() -> listener.accept(eventEntry));
-        } catch (Exception e) {
-          // Ignore listener errors
-        }
-      }
+  private void reportError(Throwable error) {
+    if (error == null) {
+      return;
+    }
+    try {
+      errorHandler.accept(error);
+    } catch (Throwable handlerFailure) {
+      // Never let a failing error handler kill the consumer or hide the original failure.
+      error.printStackTrace();
+      handlerFailure.printStackTrace();
     }
   }
 
@@ -265,6 +331,7 @@ public final class QueueEvents {
     if (!running.compareAndSet(true, false)) {
       return CompletableFuture.completedFuture(null); // Already stopped
     }
+    closed.set(true);
     closing.set(true);
 
     // Stop consumption

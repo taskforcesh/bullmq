@@ -31,12 +31,6 @@ class BackendBuilderValidationTest {
     assertThat(standalone.getKeys().getName()).isEqualTo("q");
     standalone.close();
 
-    ConnectionOptions sentinelNoNodes =
-        ConnectionOptions.builder().sentinelMaster("master").build();
-    IQueueBackend sentinel = BackendBuilder.create(sentinelNoNodes, queueOptions()).build();
-    assertThat(sentinel).isInstanceOf(RedisBackend.class);
-    sentinel.close();
-
     ConnectionOptions sentinelWithNodes =
         ConnectionOptions.builder()
             .sentinelMaster("master")
@@ -65,6 +59,48 @@ class BackendBuilderValidationTest {
     IQueueBackend plainCluster = BackendBuilder.create(clusterNoPassword, queueOptions()).build();
     assertThat(plainCluster).isInstanceOf(RedisBackend.class);
     plainCluster.close();
+  }
+
+  @Test
+  void buildMapsConnectionTuningOptions() {
+    ConnectionOptions tuned =
+        ConnectionOptions.builder()
+            .enableOfflineQueue(false)
+            .enableReadyCheck(false)
+            .retryStrategy(new ConnectionOptions.RetryStrategy(5, Duration.ofMillis(250)))
+            .build();
+    IQueueBackend backend = BackendBuilder.create(tuned, queueOptions()).build();
+    try {
+      assertThat(backend).isInstanceOf(RedisBackend.class);
+    } finally {
+      backend.close();
+    }
+  }
+
+  @Test
+  void rejectsIncompleteSentinelConfiguration() {
+    ConnectionOptions sentinelNoNodes =
+        ConnectionOptions.builder().sentinelMaster("master").build();
+    assertThatThrownBy(() -> BackendBuilder.create(sentinelNoNodes, queueOptions()).build())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("sentinelNodes");
+
+    ConnectionOptions nodesNoMaster =
+        ConnectionOptions.builder()
+            .sentinelNodes(List.of(new ConnectionOptions.SentinelNode("h1", 26379)))
+            .build();
+    assertThatThrownBy(() -> BackendBuilder.create(nodesNoMaster, queueOptions()).build())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("sentinelMaster");
+  }
+
+  @Test
+  void rejectsUnsupportedMaxRetriesPerRequestValue() {
+    ConnectionOptions unsupported = ConnectionOptions.builder().maxRetriesPerRequest(7).build();
+    assertThatThrownBy(() -> BackendBuilder.create(unsupported, queueOptions()).build())
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("maxRetriesPerRequest")
+        .hasMessageContaining("retryStrategy");
   }
 
   @Test

@@ -125,6 +125,22 @@ public final class ConnectionOptions {
     return clusterNodes;
   }
 
+  public boolean isEnableOfflineQueue() {
+    return enableOfflineQueue;
+  }
+
+  public boolean isEnableReadyCheck() {
+    return enableReadyCheck;
+  }
+
+  public int getMaxRetriesPerRequest() {
+    return maxRetriesPerRequest;
+  }
+
+  public RetryStrategy getRetryStrategy() {
+    return retryStrategy;
+  }
+
   public static Builder builder() {
     return new Builder();
   }

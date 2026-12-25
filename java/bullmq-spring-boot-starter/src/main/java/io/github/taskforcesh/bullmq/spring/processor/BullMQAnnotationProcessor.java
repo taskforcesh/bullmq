@@ -11,6 +11,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -489,7 +490,25 @@ public class BullMQAnnotationProcessor
       return null;
     }
     try {
-      return queue.getJob(jobId).toCompletableFuture().get(2, TimeUnit.SECONDS);
+      CompletionStage<io.github.taskforcesh.bullmq.model.JobData> stage = queue.getJob(jobId);
+      if (stage == null) {
+        return null;
+      }
+      return stage.toCompletableFuture().get(2, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      log.debug(
+          "Interrupted while loading job {} for event payload on queue {}",
+          jobId,
+          queue.getName(),
+          e);
+      return null;
+    } catch (TimeoutException e) {
+      log.warn(
+          "Timed out loading job {} for event payload on queue {} after 2s",
+          jobId,
+          queue.getName());
+      return null;
     } catch (Exception e) {
       log.debug("Could not load job {} for event payload on queue {}", jobId, queue.getName(), e);
       return null;

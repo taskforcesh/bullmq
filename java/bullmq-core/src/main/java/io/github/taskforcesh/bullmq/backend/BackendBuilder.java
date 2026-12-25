@@ -41,6 +41,24 @@ public final class BackendBuilder {
 
   /** Creates the Redis connection based on options. */
   private RedisConnection createRedisConnection() {
+    String sentinelMaster = connectionOptions.getSentinelMaster();
+    boolean hasSentinelMaster = sentinelMaster != null && !sentinelMaster.isBlank();
+    var sentinels = connectionOptions.getSentinelNodes();
+    boolean hasSentinelNodes = sentinels != null && !sentinels.isEmpty();
+    if (hasSentinelMaster && !hasSentinelNodes) {
+      throw new IllegalArgumentException(
+          "sentinelNodes must contain at least one node when sentinelMaster is configured");
+    }
+    if (!hasSentinelMaster && hasSentinelNodes) {
+      throw new IllegalArgumentException(
+          "sentinelMaster must be configured when sentinelNodes are provided");
+    }
+    if (connectionOptions.getMaxRetriesPerRequest() != 3) {
+      throw new IllegalArgumentException(
+          "maxRetriesPerRequest is not supported by the Lettuce backend; configure retryStrategy"
+              + " instead (only the compatibility default 3 is accepted)");
+    }
+
     var builder =
         RedisConnection.builder()
             .host(connectionOptions.getHost())
@@ -48,25 +66,24 @@ public final class BackendBuilder {
             .database(connectionOptions.getDatabase())
             .clientName(connectionOptions.getClientName())
             .timeout(connectionOptions.getTimeout())
-            .useSsl(connectionOptions.isUseSsl());
+            .useSsl(connectionOptions.isUseSsl())
+            .enableOfflineQueue(connectionOptions.isEnableOfflineQueue())
+            .enableReadyCheck(connectionOptions.isEnableReadyCheck())
+            .retryStrategy(connectionOptions.getRetryStrategy());
 
     if (connectionOptions.getPassword() != null && !connectionOptions.getPassword().isEmpty()) {
       builder.password(connectionOptions.getPassword());
     }
 
-    if (connectionOptions.getSentinelMaster() != null
-        && !connectionOptions.getSentinelMaster().isEmpty()) {
-      builder.sentinelMaster(connectionOptions.getSentinelMaster());
-      var sentinels = connectionOptions.getSentinelNodes();
-      if (sentinels != null && !sentinels.isEmpty()) {
-        builder.sentinelUris(
-            sentinels.stream()
-                .map(
-                    node ->
-                        io.lettuce.core.RedisURI.Builder.redis(node.getHost(), node.getPort())
-                            .build())
-                .toList());
-      }
+    if (hasSentinelMaster) {
+      builder.sentinelMaster(sentinelMaster);
+      builder.sentinelUris(
+          sentinels.stream()
+              .map(
+                  node ->
+                      io.lettuce.core.RedisURI.Builder.redis(node.getHost(), node.getPort())
+                          .build())
+              .toList());
     }
 
     if (connectionOptions.getClusterNodes() != null

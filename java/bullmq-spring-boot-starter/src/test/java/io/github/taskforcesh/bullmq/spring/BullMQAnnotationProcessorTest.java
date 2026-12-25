@@ -357,6 +357,13 @@ class BullMQAnnotationProcessorTest {
         eventConsumers,
         "delayed",
         EventEntry.builder().event("delayed").jobId("bad-map").jobData("not-json").build());
+
+    // Events that already carry name/data do not require a job lookup.
+    verify(queue, never()).getJob("id1");
+    verify(queue, never()).getJob("bad-json");
+    verify(queue, never()).getJob("waiting-id");
+    verify(queue, never()).getJob("bad-map");
+    verify(queue).getJob("id2");
   }
 
   @Test

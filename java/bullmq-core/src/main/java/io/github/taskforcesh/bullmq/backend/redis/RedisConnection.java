@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
+import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.RedisURI;
 import io.lettuce.core.ScriptOutputType;
@@ -21,12 +23,14 @@ import io.lettuce.core.api.sync.RedisSetCommands;
 import io.lettuce.core.api.sync.RedisSortedSetCommands;
 import io.lettuce.core.api.sync.RedisStreamCommands;
 import io.lettuce.core.api.sync.RedisStringCommands;
+import io.lettuce.core.cluster.ClusterClientOptions;
 import io.lettuce.core.cluster.RedisClusterClient;
 import io.lettuce.core.cluster.api.StatefulRedisClusterConnection;
 import io.lettuce.core.cluster.api.sync.RedisClusterCommands;
 import io.lettuce.core.codec.ByteArrayCodec;
 import io.lettuce.core.resource.ClientResources;
 import io.lettuce.core.resource.DefaultClientResources;
+import io.lettuce.core.resource.Delay;
 
 /**
  * Redis connection wrapper for Lettuce. Manages the command connection plus a dedicated blocking
@@ -46,6 +50,8 @@ public final class RedisConnection implements AutoCloseable {
   private final Duration timeout;
   private final RedisURI redisUri;
   private final List<RedisURI> redisUris;
+  private final ConnectionConfig config;
+  private final ClientOptions clientOptions;
 
   private volatile StatefulConnection<byte[], byte[]> commandConnection;
   private volatile StatefulConnection<byte[], byte[]> blockingConnection;
@@ -58,12 +64,29 @@ public final class RedisConnection implements AutoCloseable {
 
   /** Creates a standalone Redis connection. */
   public RedisConnection(RedisURI redisUri, String clientName, Duration timeout) {
-    this(redisUri, clientName, timeout, DefaultClientResources.create());
+    this(
+        redisUri,
+        clientName,
+        timeout,
+        DefaultClientResources.create(),
+        ConnectionConfig.defaults());
   }
 
   /** Creates a standalone Redis connection with custom ClientResources. */
   public RedisConnection(
       RedisURI redisUri, String clientName, Duration timeout, ClientResources clientResources) {
+    this(redisUri, clientName, timeout, clientResources, ConnectionConfig.defaults());
+  }
+
+  private RedisConnection(
+      RedisURI redisUri,
+      String clientName,
+      Duration timeout,
+      ClientResources clientResources,
+      ConnectionConfig config) {
+    if (timeout == null || timeout.isNegative() || timeout.isZero()) {
+      throw new IllegalArgumentException("timeout must be positive");
+    }
     this.client = RedisClient.create(clientResources, redisUri);
     this.clusterClient = null;
     this.isCluster = false;
@@ -72,14 +95,19 @@ public final class RedisConnection implements AutoCloseable {
     this.timeout = timeout;
     this.redisUri = redisUri;
     this.redisUris = null;
-    if (timeout == null || timeout.isNegative() || timeout.isZero()) {
-      throw new IllegalArgumentException("timeout must be positive");
-    }
+    this.config = config;
+    this.clientOptions = config.toClientOptions(false);
+    this.client.setOptions(clientOptions);
   }
 
   /** Creates a Redis Cluster connection. */
   public RedisConnection(List<RedisURI> redisUris, String clientName, Duration timeout) {
-    this(redisUris, clientName, timeout, DefaultClientResources.create());
+    this(
+        redisUris,
+        clientName,
+        timeout,
+        DefaultClientResources.create(),
+        ConnectionConfig.defaults());
   }
 
   /** Creates a Redis Cluster connection with custom ClientResources. */
@@ -88,6 +116,18 @@ public final class RedisConnection implements AutoCloseable {
       String clientName,
       Duration timeout,
       ClientResources clientResources) {
+    this(redisUris, clientName, timeout, clientResources, ConnectionConfig.defaults());
+  }
+
+  private RedisConnection(
+      List<RedisURI> redisUris,
+      String clientName,
+      Duration timeout,
+      ClientResources clientResources,
+      ConnectionConfig config) {
+    if (timeout == null || timeout.isNegative() || timeout.isZero()) {
+      throw new IllegalArgumentException("timeout must be positive");
+    }
     this.client = null;
     this.clusterClient = RedisClusterClient.create(clientResources, redisUris);
     this.isCluster = true;
@@ -96,6 +136,9 @@ public final class RedisConnection implements AutoCloseable {
     this.timeout = timeout;
     this.redisUri = null;
     this.redisUris = List.copyOf(redisUris);
+    this.config = config;
+    this.clientOptions = config.toClientOptions(true);
+    this.clusterClient.setOptions((ClusterClientOptions) clientOptions);
   }
 
   /**
@@ -110,12 +153,22 @@ public final class RedisConnection implements AutoCloseable {
     String name =
         (clientName != null ? clientName : "bullmq")
             + (clientNameSuffix != null ? clientNameSuffix : "");
+    ClientResources resources = createClientResources(config);
     RedisConnection dedicated =
         isCluster
-            ? new RedisConnection(redisUris, name, timeout)
-            : new RedisConnection(redisUri, name, timeout);
+            ? new RedisConnection(redisUris, name, timeout, resources, config)
+            : new RedisConnection(redisUri, name, timeout, resources, config);
     dedicated.connectBlocking();
     return dedicated;
+  }
+
+  /** Returns the Lettuce client options applied to this connection (used by tests). */
+  ClientOptions clientOptions() {
+    return clientOptions;
+  }
+
+  ClientOptions.DisconnectedBehavior disconnectedBehavior() {
+    return clientOptions.getDisconnectedBehavior();
   }
 
   /** Returns whether this connection has been closed. */
@@ -482,6 +535,80 @@ public final class RedisConnection implements AutoCloseable {
     }
   }
 
+  /** Mapped subset of {@link ConnectionOptions} applied to Lettuce clients. */
+  record ConnectionConfig(
+      boolean enableOfflineQueue,
+      boolean enableReadyCheck,
+      ConnectionOptions.RetryStrategy retryStrategy) {
+
+    ConnectionConfig {
+      if (retryStrategy != null) {
+        if (retryStrategy.maxRetries < 0) {
+          throw new IllegalArgumentException("retryStrategy.maxRetries must be zero or positive");
+        }
+        if (retryStrategy.retryDelay == null
+            || retryStrategy.retryDelay.isNegative()
+            || retryStrategy.retryDelay.isZero()) {
+          throw new IllegalArgumentException("retryStrategy.retryDelay must be positive");
+        }
+      }
+    }
+
+    static ConnectionConfig defaults() {
+      return new ConnectionConfig(true, true, null);
+    }
+
+    boolean autoReconnect() {
+      return retryStrategy == null || retryStrategy.maxRetries > 0;
+    }
+
+    ClientOptions toClientOptions(boolean cluster) {
+      var disconnectedBehavior =
+          enableOfflineQueue
+              ? ClientOptions.DisconnectedBehavior.ACCEPT_COMMANDS
+              : ClientOptions.DisconnectedBehavior.REJECT_COMMANDS;
+      if (cluster) {
+        return ClusterClientOptions.builder()
+            .disconnectedBehavior(disconnectedBehavior)
+            .pingBeforeActivateConnection(enableReadyCheck)
+            .autoReconnect(autoReconnect())
+            .build();
+      }
+      return ClientOptions.builder()
+          .disconnectedBehavior(disconnectedBehavior)
+          .pingBeforeActivateConnection(enableReadyCheck)
+          .autoReconnect(autoReconnect())
+          .build();
+    }
+  }
+
+  private static ClientResources createClientResources(ConnectionConfig config) {
+    if (config.retryStrategy() == null) {
+      return DefaultClientResources.create();
+    }
+    return DefaultClientResources.builder()
+        .reconnectDelay(reconnectDelay(config.retryStrategy()))
+        .build();
+  }
+
+  /**
+   * Builds a fixed-delay reconnect strategy bounded by {@code maxRetries}. Lettuce has no reconnect
+   * stop callback, so attempts beyond the bound are postponed for the largest timer-safe duration.
+   */
+  static Delay reconnectDelay(ConnectionOptions.RetryStrategy retryStrategy) {
+    Duration delay = retryStrategy.retryDelay;
+    int maxAttempts = retryStrategy.maxRetries;
+    return new Delay() {
+      @Override
+      public Duration createDelay(long attempt) {
+        if (maxAttempts > 0 && attempt > maxAttempts) {
+          return Duration.ofMillis(2_000_000_000L);
+        }
+        return delay;
+      }
+    };
+  }
+
   /** Builder for RedisConnection. */
   public static class Builder {
     private String host = "localhost";
@@ -495,6 +622,9 @@ public final class RedisConnection implements AutoCloseable {
     private boolean useSsl = false;
     private String sentinelMaster = null;
     private List<RedisURI> sentinelUris = null;
+    private boolean enableOfflineQueue = true;
+    private boolean enableReadyCheck = true;
+    private ConnectionOptions.RetryStrategy retryStrategy = null;
 
     public Builder host(String host) {
       this.host = host;
@@ -551,6 +681,21 @@ public final class RedisConnection implements AutoCloseable {
       return this;
     }
 
+    public Builder enableOfflineQueue(boolean enableOfflineQueue) {
+      this.enableOfflineQueue = enableOfflineQueue;
+      return this;
+    }
+
+    public Builder enableReadyCheck(boolean enableReadyCheck) {
+      this.enableReadyCheck = enableReadyCheck;
+      return this;
+    }
+
+    public Builder retryStrategy(ConnectionOptions.RetryStrategy retryStrategy) {
+      this.retryStrategy = retryStrategy;
+      return this;
+    }
+
     public RedisConnection build() {
       RedisURI.Builder uriBuilder =
           RedisURI.Builder.redis(host, port).withDatabase(database).withTimeout(timeout);
@@ -561,10 +706,11 @@ public final class RedisConnection implements AutoCloseable {
         uriBuilder.withSsl(true);
       }
 
-      var resources = clientResources != null ? clientResources : DefaultClientResources.create();
+      var config = new ConnectionConfig(enableOfflineQueue, enableReadyCheck, retryStrategy);
+      var resources = clientResources != null ? clientResources : createClientResources(config);
 
       if (clusterUris != null && !clusterUris.isEmpty()) {
-        return new RedisConnection(clusterUris, clientName, timeout, resources);
+        return new RedisConnection(clusterUris, clientName, timeout, resources, config);
       }
       if (sentinelMaster != null && sentinelUris != null && !sentinelUris.isEmpty()) {
         var sentinelBuilder =
@@ -578,9 +724,9 @@ public final class RedisConnection implements AutoCloseable {
         if (useSsl) {
           sentinelBuilder.withSsl(true);
         }
-        return new RedisConnection(sentinelBuilder.build(), clientName, timeout, resources);
+        return new RedisConnection(sentinelBuilder.build(), clientName, timeout, resources, config);
       }
-      return new RedisConnection(uriBuilder.build(), clientName, timeout, resources);
+      return new RedisConnection(uriBuilder.build(), clientName, timeout, resources, config);
     }
   }
 

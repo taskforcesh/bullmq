@@ -9,6 +9,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.Semaphore;
@@ -43,6 +44,7 @@ public final class Worker {
   private final AtomicBoolean running = new AtomicBoolean(false);
   private final AtomicBoolean closing = new AtomicBoolean(false);
   private final AtomicBoolean forceShutdownStarted = new AtomicBoolean(false);
+  private final AtomicBoolean closed = new AtomicBoolean(false);
   private final AtomicBoolean terminated = new AtomicBoolean(false);
   private final AtomicLong activeJobs = new AtomicLong(0);
   private volatile CompletableFuture<Void> closeFuture;
@@ -57,6 +59,7 @@ public final class Worker {
   private final ExecutorService jobExecutor;
   private final ScheduledExecutorService scheduler;
   private final List<CompletableFuture<Void>> runningTasks = new CopyOnWriteArrayList<>();
+  private volatile CompletableFuture<Void> processingLoopFuture;
 
   private ScheduledFuture<?> stalledCheckFuture;
   private ScheduledFuture<?> guardFuture;
@@ -168,15 +171,25 @@ public final class Worker {
     return this;
   }
 
-  /** Starts the worker. Begins processing jobs from the queue. */
+  /**
+   * Starts the worker. Begins processing jobs from the queue.
+   *
+   * <p>A worker is single-use: once closed, its executors are terminated and a new instance must be
+   * created instead of calling {@code start()} again.
+   */
   public void start() {
+    if (closed.get()) {
+      throw new IllegalStateException("Worker has been closed and cannot be restarted");
+    }
     if (!running.compareAndSet(false, true)) {
       return;
     }
+    closeFuture = null;
     closing.set(false);
     queue.connectBlocking();
 
     CompletableFuture<Void> loop = CompletableFuture.runAsync(this::processingLoop, fetchExecutor);
+    processingLoopFuture = loop;
     runningTasks.add(loop);
 
     if (!options.skipStalledCheck) {
@@ -234,6 +247,12 @@ public final class Worker {
         }
 
         String token = fetched.token;
+        if (!running.get() || closing.get()) {
+          // Closing started while the fetch was in flight. Do not start processing a job that
+          // shutdown has stopped waiting for; return it to wait so another worker can pick it up.
+          requeueFetchedJob(next.id, token);
+          continue;
+        }
         limitUntil.set(0);
         Job job =
             new Job(
@@ -274,81 +293,103 @@ public final class Worker {
     if (schedulerId == null || schedulerId.isEmpty()) {
       return;
     }
-    CompletableFuture.runAsync(
-        () -> {
-          try {
-            if (!Boolean.TRUE.equals(
-                backend.isJobScheduler(schedulerId).toCompletableFuture().join())) {
-              return;
-            }
-            var opts = new ObjectMapper().readValue(job.getData().opts, Map.class);
-            Object repeatObj = opts.get("repeat");
-            Map<String, Object> repeat =
-                repeatObj instanceof Map<?, ?> m
-                    ? new java.util.LinkedHashMap<>((Map<String, Object>) m)
-                    : new java.util.LinkedHashMap<>();
-            long now = System.currentTimeMillis();
-            long prev =
-                opts.get("prevMillis") instanceof Number n
-                    ? n.longValue()
-                    : repeat.get("prevMillis") instanceof Number rn
-                        ? rn.longValue()
-                        : job.getData().timestamp > 0 ? job.getData().timestamp : now;
+    try {
+      CompletableFuture.runAsync(
+          () -> {
+            try {
+              if (!Boolean.TRUE.equals(
+                  backend.isJobScheduler(schedulerId).toCompletableFuture().join())) {
+                return;
+              }
+              var opts = new ObjectMapper().readValue(job.getData().opts, Map.class);
+              Object repeatObj = opts.get("repeat");
+              Map<String, Object> repeat =
+                  repeatObj instanceof Map<?, ?> m
+                      ? new java.util.LinkedHashMap<>((Map<String, Object>) m)
+                      : new java.util.LinkedHashMap<>();
+              long now = System.currentTimeMillis();
+              long prev =
+                  opts.get("prevMillis") instanceof Number n
+                      ? n.longValue()
+                      : repeat.get("prevMillis") instanceof Number rn
+                          ? rn.longValue()
+                          : job.getData().timestamp > 0 ? job.getData().timestamp : now;
 
-            var repeatBuilder = RepeatOptions.builder();
-            Object everyObj = repeat.get("every");
-            if (everyObj instanceof Number n) {
-              repeatBuilder.every(n.longValue());
+              var repeatBuilder = RepeatOptions.builder();
+              Object everyObj = repeat.get("every");
+              if (everyObj instanceof Number n) {
+                repeatBuilder.every(n.longValue());
+              }
+              Object patternObj =
+                  repeat.containsKey("pattern") ? repeat.get("pattern") : repeat.get("cron");
+              if (patternObj != null) {
+                repeatBuilder.cron(patternObj.toString());
+              }
+              if (repeat.get("tz") != null) {
+                repeatBuilder.tz(repeat.get("tz").toString());
+              }
+              Object startObj = repeat.get("startDate");
+              Long start = RepeatStrategy.toMillis(startObj);
+              if (start != null) {
+                repeatBuilder.startDate(start);
+              }
+              Object endObj = repeat.get("endDate");
+              Long end = RepeatStrategy.toMillis(endObj);
+              if (end != null) {
+                repeatBuilder.endDate(end);
+              }
+              if (repeat.get("immediately") != null) {
+                repeatBuilder.immediately(
+                    Boolean.parseBoolean(repeat.get("immediately").toString()));
+              }
+              Object offsetObj = repeat.get("offset");
+              Long offset = RepeatStrategy.toMillis(offsetObj);
+              if (offset != null) {
+                repeatBuilder.offset(offset);
+              }
+              Long next = RepeatStrategy.getNextMillis(prev, repeatBuilder.build());
+              if (next == null) {
+                return;
+              }
+              if (end != null && next > end) {
+                return;
+              }
+              if (next < now) {
+                next = now;
+              }
+              Map<String, Object> delayedOpts = new java.util.LinkedHashMap<>(opts);
+              delayedOpts.put("prevMillis", next);
+              delayedOpts.put("repeat", repeat);
+              backend
+                  .updateJobSchedulerNextMillis(
+                      schedulerId, next, job.getData().data, delayedOpts, job.getId())
+                  .toCompletableFuture()
+                  .join();
+            } catch (Throwable t) {
+              errorHandler.accept(t);
             }
-            Object patternObj =
-                repeat.containsKey("pattern") ? repeat.get("pattern") : repeat.get("cron");
-            if (patternObj != null) {
-              repeatBuilder.cron(patternObj.toString());
-            }
-            if (repeat.get("tz") != null) {
-              repeatBuilder.tz(repeat.get("tz").toString());
-            }
-            Object startObj = repeat.get("startDate");
-            Long start = RepeatStrategy.toMillis(startObj);
-            if (start != null) {
-              repeatBuilder.startDate(start);
-            }
-            Object endObj = repeat.get("endDate");
-            Long end = RepeatStrategy.toMillis(endObj);
-            if (end != null) {
-              repeatBuilder.endDate(end);
-            }
-            if (repeat.get("immediately") != null) {
-              repeatBuilder.immediately(Boolean.parseBoolean(repeat.get("immediately").toString()));
-            }
-            Object offsetObj = repeat.get("offset");
-            Long offset = RepeatStrategy.toMillis(offsetObj);
-            if (offset != null) {
-              repeatBuilder.offset(offset);
-            }
-            Long next = RepeatStrategy.getNextMillis(prev, repeatBuilder.build());
-            if (next == null) {
-              return;
-            }
-            if (end != null && next > end) {
-              return;
-            }
-            if (next < now) {
-              next = now;
-            }
-            Map<String, Object> delayedOpts = new java.util.LinkedHashMap<>(opts);
-            delayedOpts.put("prevMillis", next);
-            delayedOpts.put("repeat", repeat);
-            backend
-                .updateJobSchedulerNextMillis(
-                    schedulerId, next, job.getData().data, delayedOpts, job.getId())
-                .toCompletableFuture()
-                .join();
-          } catch (Throwable t) {
-            errorHandler.accept(t);
-          }
-        },
-        jobExecutor);
+          },
+          jobExecutor);
+    } catch (RejectedExecutionException e) {
+      if (!closing.get()) {
+        errorHandler.accept(e);
+      }
+    }
+  }
+
+  /**
+   * Returns a job fetched right as shutdown began to the wait list. When the backend is already
+   * unavailable (for example during a forced shutdown) the job is left active and will be recovered
+   * by stalled-job processing.
+   */
+  private void requeueFetchedJob(String jobId, String token) {
+    try {
+      backend.moveJobFromActiveToWait(jobId, token).toCompletableFuture().join();
+    } catch (Throwable t) {
+      if (!closing.get()) {
+        errorHandler.accept(unwrap(t));
+      }
+    }
   }
 
   private record FetchResult(NextJobData data, String token) {}
@@ -473,58 +514,69 @@ public final class Worker {
     }
 
     final CompletionStage<String> result = stage;
-    CompletableFuture.runAsync(
-        () ->
-            result
-                .toCompletableFuture()
-                .whenComplete(
-                    (value, error) -> {
-                      Throwable failure = error != null ? unwrap(error) : null;
-                      CompletionStage<MoveToFinishedResult> finish;
-                      if (failure == null) {
-                        finish = job.complete(value, token, !closing.get(), null, 0, null);
-                      } else if (isDelayed(failure)) {
-                        // Manual processor already moved the job to delayed.
-                        finish = CompletableFuture.completedFuture(null);
-                      } else if (isRateLimit(failure)) {
-                        // Manual rate limit: put the job back in wait without consuming an attempt.
-                        finish = handleManualRateLimit(job, token);
-                      } else {
-                        finish = handleJobFailure(job, token, failure);
-                      }
-                      finish.whenComplete(
-                          (finishResult, finishError) -> {
-                            if (finishError != null) {
-                              errorHandler.accept(unwrap(finishError));
-                            }
-                            untrack(job, token, lockGeneration);
-                            if (finishError == null
-                                && finishResult != null
-                                && finishResult.next != null
-                                && finishResult.next.id != null
-                                && !finishResult.next.id.isEmpty()
-                                && running.get()
-                                && !closing.get()) {
-                              Job nextJob =
-                                  new Job(
-                                      backend,
-                                      finishResult.next.id,
-                                      queue.getName(),
-                                      toJobData(finishResult.next),
-                                      options.name != null ? options.name : "bull",
-                                      options.lockDuration,
-                                      limiterMap());
-                              activeJobs.incrementAndGet();
-                              long nextGeneration =
-                                  lockManager.trackJob(
-                                      nextJob.getId(), token, System.currentTimeMillis());
-                              processJobSlot(nextJob, token, nextGeneration, done);
-                            } else {
-                              done.complete(null);
-                            }
-                          });
-                    }),
-        jobExecutor);
+    try {
+      CompletableFuture.runAsync(
+          () ->
+              result
+                  .toCompletableFuture()
+                  .whenComplete(
+                      (value, error) -> {
+                        Throwable failure = error != null ? unwrap(error) : null;
+                        CompletionStage<MoveToFinishedResult> finish;
+                        if (failure == null) {
+                          finish = job.complete(value, token, !closing.get(), null, 0, null);
+                        } else if (isDelayed(failure)) {
+                          // Manual processor already moved the job to delayed.
+                          finish = CompletableFuture.completedFuture(null);
+                        } else if (isRateLimit(failure)) {
+                          // Manual rate limit: put the job back in wait without consuming an
+                          // attempt.
+                          finish = handleManualRateLimit(job, token);
+                        } else {
+                          finish = handleJobFailure(job, token, failure);
+                        }
+                        finish.whenComplete(
+                            (finishResult, finishError) -> {
+                              if (finishError != null) {
+                                errorHandler.accept(unwrap(finishError));
+                              }
+                              untrack(job, token, lockGeneration);
+                              if (finishError == null
+                                  && finishResult != null
+                                  && finishResult.next != null
+                                  && finishResult.next.id != null
+                                  && !finishResult.next.id.isEmpty()
+                                  && running.get()
+                                  && !closing.get()) {
+                                Job nextJob =
+                                    new Job(
+                                        backend,
+                                        finishResult.next.id,
+                                        queue.getName(),
+                                        toJobData(finishResult.next),
+                                        options.name != null ? options.name : "bull",
+                                        options.lockDuration,
+                                        limiterMap());
+                                activeJobs.incrementAndGet();
+                                long nextGeneration =
+                                    lockManager.trackJob(
+                                        nextJob.getId(), token, System.currentTimeMillis());
+                                processJobSlot(nextJob, token, nextGeneration, done);
+                              } else {
+                                done.complete(null);
+                              }
+                            });
+                      }),
+          jobExecutor);
+    } catch (RejectedExecutionException e) {
+      // The executor was shut down concurrently (forced close). Leave the job for stalled
+      // recovery and release the processing slot.
+      untrack(job, token, lockGeneration);
+      done.complete(null);
+      if (!closing.get()) {
+        errorHandler.accept(e);
+      }
+    }
   }
 
   private static boolean isDelayed(Throwable error) {
@@ -761,6 +813,7 @@ public final class Worker {
         closeFuture = CompletableFuture.completedFuture(null);
         return closeFuture;
       }
+      closed.set(true);
       closing.set(true);
       cancelFuture(stalledCheckFuture);
       cancelFuture(guardFuture);
@@ -782,6 +835,10 @@ public final class Worker {
               }
             }
             if (!forceShutdownStarted.get()) {
+              // Let the processing loop notice the closing flag and return any job fetched in
+              // flight before the executors are terminated. Otherwise the late continuation is
+              // rejected by the shutting-down job executor and the job remains orphaned.
+              awaitProcessingLoop(Duration.ofSeconds(5));
               shutdown(false);
               terminated.set(true);
             }
@@ -795,6 +852,7 @@ public final class Worker {
     if (!forceShutdownStarted.compareAndSet(false, true)) {
       return;
     }
+    closed.set(true);
     running.set(false);
     closing.set(true);
     cancelFuture(stalledCheckFuture);
@@ -811,6 +869,20 @@ public final class Worker {
 
   private void cancelFuture(ScheduledFuture<?> future) {
     if (future != null) future.cancel(false);
+  }
+
+  private void awaitProcessingLoop(Duration maxWait) {
+    CompletableFuture<Void> loop = processingLoopFuture;
+    if (loop == null) {
+      return;
+    }
+    try {
+      loop.get(Math.max(0, maxWait.toMillis()), TimeUnit.MILLISECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (Exception ignored) {
+      // Timeout or loop failure: proceed with shutting down the executors.
+    }
   }
 
   private void shutdown() {

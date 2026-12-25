@@ -28,7 +28,7 @@ class OptionsTest {
   }
 
   @Test
-  void explicitConstructorsRetainM4Values() {
+  void explicitConstructorsRetainConfiguredValues() {
     WorkerOptions worker =
         new WorkerOptions(
             "worker", null, 2, null, 1000, 2000, 3, 500, 100, true, true, 50, 999, null, null,

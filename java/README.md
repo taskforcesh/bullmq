@@ -19,6 +19,17 @@ Boot auto-configuration.
 | `bullmq-test-fixtures` | Fluent integration-test helpers: `TestQueue`, `TestWorker` and `TestQueueEvents` |
 | `bullmq-bom` | Bill of Materials for the BullMQ modules and their dependencies |
 
+## Documentation
+
+Detailed maintainer and operator guides live under [`docs/`](docs/README.md):
+
+- [Architecture](docs/architecture.md) — module layout, Redis/Lua protocol, serialization, worker
+  execution model, flows, events and Spring Boot internals
+- [Operations](docs/operations.md) — connection modes, tuning, retries, rate limiting, shutdown,
+  observability, production checklist and known limitations
+- [Development and testing](docs/development.md) — build commands, test layers, Testcontainers,
+  cross-runtime parity harness, quality gates and troubleshooting
+
 ## Requirements
 
 - JDK 17+ (enforced by `maven-enforcer-plugin`)
@@ -380,7 +391,16 @@ events.close(Duration.ofSeconds(10)).toCompletableFuture().join();
 `QueueEvents` uses a dedicated blocking Redis connection, so closing it never interrupts the
 queue's command connection. `blockingTimeout` (default 10 s) controls how long `XREAD BLOCK`
 waits; closing interrupts an in-flight read immediately. To resume after a restart, pass the last
-processed id via `QueueEventsOptions.builder().lastEventId(events.getLastEventId())`.
+processed id via `QueueEventsOptions.builder().lastEventId(events.getLastEventId())`. By default
+consumption starts at `0-0`; pass `lastEventId("$")` to consume only new events. Install
+`events.setErrorHandler(error -> ...)` to route listener and consumer failures away from the
+default stack-trace printer. `EventEntry` carries the fields emitted per event type: `jobName` for
+`added`, `progress` for `progress`, `returnValue` for `completed`, `failedReason`/`stackTrace` for
+`failed`, `delay` for `delayed`, `prev` for transition events, `attemptsMade` for
+`retries-exhausted`, `count` for `cleaned`, and deduplication ids for `deduplicated`/`duplicated`.
+String fields keep the raw stream representation (JSON is not re-parsed). `QueueEvents` is
+single-use: after `close()`, calling `start()` throws `IllegalStateException`; closing before
+`start()` is a no-op.
 
 ## Core API guide
 
@@ -711,7 +731,7 @@ bullmq:
 |----------|-------------|
 | `bullmq.enabled` | Enables the starter beans (default `true`) |
 | `bullmq.prefix` | Redis key prefix (default `bull`) |
-| `bullmq.redis.*` | Standalone, Sentinel and Cluster connection settings |
+| `bullmq.redis.*` | Standalone, Sentinel and Cluster connection settings, including `enable-offline-queue`, `enable-ready-check` and `retry-strategy.max-retries`/`retry-delay` |
 | `bullmq.worker.*` | Default `WorkerOptions`; per-queue limiters act as a fallback |
 | `bullmq.events.*` | `QueueEvents` blocking timeout, autorun and resume position |
 | `bullmq.lifecycle.*` | Shutdown timeout and whether to force-close workers on timeout |
@@ -916,6 +936,13 @@ Numeric attributes on the annotation override the `bullmq.worker.*` defaults whe
 `@OnAdded`, `@OnWaiting`, `@OnActive`, `@OnDelayed`, `@OnCompleted`, `@OnFailed` and `@OnStalled`
 register handlers for the corresponding queue event. Listener methods support `EventEntry`,
 `@JobId`, `@JobName`, `@QueueName`, `@JobData`, `String` (job id) and `Map<String, Object>`.
+Listeners share the queue's `QueueEvents` consumer unless `startFromBeginning = true` is set, in
+which case the starter registers a dedicated consumer reading from `0-0` (started and closed with
+the application context) so that listener still replays the stream when the shared consumer is
+configured with `bullmq.events.last-event-id`. When a listener needs `@JobName` or job data that
+the stream entry does not carry (for example `added` carries the job name, `progress` carries the
+progress payload), the processor performs a bounded two-second `queue.getJob(jobId)` lookup during
+dispatch and logs a warning if it times out; events that already include name/data skip the lookup.
 
 ### Metrics, tracing and logging
 
@@ -1016,12 +1043,12 @@ locally on JDK 17):
 | Jobs enqueued / processed / completed | 10,000 / 10,000 / 10,000 |
 | Failed jobs | 0 |
 | Worker errors | 0 |
-| Elapsed | 17,666 ms |
-| Throughput | 566.0 jobs/s |
-| Latency p50 | 1.133 ms |
-| Latency p95 | 2.207 ms |
-| Latency p99 | 6.689 ms (threshold 100 ms) |
-| Latency max | 24.187 ms |
+| Elapsed | 18,204 ms |
+| Throughput | 549.3 jobs/s |
+| Latency p50 | 1.121 ms |
+| Latency p95 | 2.243 ms |
+| Latency p99 | 4.468 ms (threshold 100 ms) |
+| Latency max | 16.058 ms |
 
 No job loss, duplicate failure or stalled job was observed. The test runs as a Failsafe
 integration test (`StressIntegrationTest`) when `verify` is executed with `-DskipITs=false`.
@@ -1043,7 +1070,23 @@ integration test (`StressIntegrationTest`) when `verify` is executed with `-Dski
 - **Coverage check is informational:** `haltOnFailure=false` is kept so coverage remains visible
   without blocking unrelated dependency builds; the line minimum is 0.90.
 - **Distributed Redis modes:** Sentinel/Cluster connection configuration is covered by unit tests
-  and builder validation but not against live Sentinel/Cluster topologies.
+  and builder validation but not against live Sentinel/Cluster topologies. Sentinel discovery
+  requires both `sentinelMaster` and at least one `sentinelNode`; supplying only one of them is
+  rejected with `IllegalArgumentException` instead of falling back to standalone.
+- **Bounded reconnect approximation:** `enableOfflineQueue` maps to Lettuce `disconnectedBehavior`,
+  `enableReadyCheck` maps to `pingBeforeActivateConnection`, and `retryStrategy` maps to reconnect
+  delay/`autoReconnect`. Lettuce has no callback to stop reconnecting after `maxRetries`, so Java
+  postpones attempts beyond the bound instead of terminating the reconnect loop; a
+  `maxRetriesPerRequest` value other than the default `3` is rejected with `IllegalArgumentException`
+  and callers should configure `retryStrategy` instead.
+- **Forced shutdown recovery:** graceful `close()` requeues jobs fetched during shutdown;
+  `close(true)` leaves active jobs for stalled recovery and suppresses task rejections observed
+  while closing. Prefer graceful shutdown.
+- **One-shot lifecycle:** `Worker` and `QueueEvents` throw `IllegalStateException` on `start()`
+  after `close()`; create new instances instead. Closing before `start()` is a no-op.
+- **Spring listener payload fetches:** listener methods that need job data or job name missing from
+  the event stream entry perform a synchronous job lookup with a two-second timeout during dispatch
+  and log a warning on timeout; events carrying the needed fields skip the lookup.
 
 ## IDE setup
 

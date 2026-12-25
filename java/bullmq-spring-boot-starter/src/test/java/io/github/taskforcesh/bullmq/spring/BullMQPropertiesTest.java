@@ -35,6 +35,7 @@ class BullMQPropertiesTest {
           assertThat(properties.getRedis().getPort()).isEqualTo(6379);
           assertThat(properties.getRedis().getDatabase()).isZero();
           assertThat(properties.getRedis().getTimeout()).isEqualTo(Duration.ofSeconds(5));
+          assertThat(properties.getRedis().getRetryStrategy()).isNull();
           assertThat(properties.getWorker().getConcurrency()).isEqualTo(1);
           assertThat(properties.getWorker().getLockDuration()).isEqualTo(30000);
           assertThat(properties.getWorker().isAutorun()).isTrue();
@@ -62,6 +63,8 @@ class BullMQPropertiesTest {
             "bullmq.redis.enable-offline-queue=false",
             "bullmq.redis.enable-ready-check=false",
             "bullmq.redis.max-retries-per-request=5",
+            "bullmq.redis.retry-strategy.max-retries=2",
+            "bullmq.redis.retry-strategy.retry-delay=250ms",
             "bullmq.redis.sentinel-master=mymaster",
             "bullmq.redis.sentinel-nodes[0].host=sentinel1",
             "bullmq.redis.sentinel-nodes[0].port=26379",
@@ -127,6 +130,10 @@ class BullMQPropertiesTest {
 
               ConnectionOptions connection = properties.getRedis().toConnectionOptions();
               assertThat(connection.getHost()).isEqualTo("redis.internal");
+              assertThat(connection.getRetryStrategy()).isNotNull();
+              assertThat(connection.getRetryStrategy().maxRetries).isEqualTo(2);
+              assertThat(connection.getRetryStrategy().retryDelay)
+                  .isEqualTo(Duration.ofMillis(250));
               assertThat(connection.getSentinelNodes()).hasSize(1);
               assertThat(connection.getClusterNodes()).hasSize(1);
 

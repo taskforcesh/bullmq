@@ -115,6 +115,8 @@ public class BullMQProperties {
     @Min(0)
     private int maxRetriesPerRequest = 3;
 
+    @Valid @NestedConfigurationProperty private RetryStrategyProperties retryStrategy;
+
     public String getHost() {
       return host;
     }
@@ -219,6 +221,14 @@ public class BullMQProperties {
       this.maxRetriesPerRequest = maxRetriesPerRequest;
     }
 
+    public RetryStrategyProperties getRetryStrategy() {
+      return retryStrategy;
+    }
+
+    public void setRetryStrategy(RetryStrategyProperties retryStrategy) {
+      this.retryStrategy = retryStrategy;
+    }
+
     /**
      * Converts these binding properties to the immutable core connection options.
      *
@@ -239,6 +249,12 @@ public class BullMQProperties {
                 .map(node -> new ConnectionOptions.ClusterNode(node.getHost(), node.getPort()))
                 .toList();
       }
+      ConnectionOptions.RetryStrategy strategy = null;
+      if (retryStrategy != null) {
+        strategy =
+            new ConnectionOptions.RetryStrategy(
+                retryStrategy.getMaxRetries(), retryStrategy.getRetryDelay());
+      }
       return new ConnectionOptions(
           host,
           port,
@@ -253,7 +269,31 @@ public class BullMQProperties {
           enableOfflineQueue,
           enableReadyCheck,
           maxRetriesPerRequest,
-          null);
+          strategy);
+    }
+
+    /** Mutable binding properties for a Redis reconnect strategy. */
+    public static class RetryStrategyProperties {
+      @Min(0)
+      private int maxRetries = 0;
+
+      @NotNull private Duration retryDelay = Duration.ofSeconds(1);
+
+      public int getMaxRetries() {
+        return maxRetries;
+      }
+
+      public void setMaxRetries(int maxRetries) {
+        this.maxRetries = maxRetries;
+      }
+
+      public Duration getRetryDelay() {
+        return retryDelay;
+      }
+
+      public void setRetryDelay(Duration retryDelay) {
+        this.retryDelay = retryDelay;
+      }
     }
 
     /** Mutable binding properties for a Redis Sentinel node. */

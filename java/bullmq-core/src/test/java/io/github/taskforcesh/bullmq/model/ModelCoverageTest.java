@@ -174,6 +174,9 @@ class ModelCoverageTest {
             .progress("50")
             .delay(25L)
             .priority(3)
+            .count(4)
+            .deduplicationId("dd")
+            .deduplicatedJobId("dj")
             .build();
     assertThat(entry.id).isEqualTo("1-0");
     assertThat(entry.event).isEqualTo("completed");
@@ -182,7 +185,17 @@ class ModelCoverageTest {
     assertThat(entry.stackTrace).isEqualTo("trace");
     assertThat(entry.next).isEqualTo("next");
     assertThat(entry.priority).isEqualTo(3);
+    assertThat(entry.count).isEqualTo(4L);
+    assertThat(entry.deduplicationId).isEqualTo("dd");
+    assertThat(entry.deduplicatedJobId).isEqualTo("dj");
     assertThat(entry.toString()).contains("EventEntry{", "id='1-0'", "event='completed'");
+    EventEntry legacy =
+        new EventEntry(
+            "2-0", "added", "j1", "name", "{}", "{}", 1L, 0, null, null, null, null, null, null, 0L,
+            0);
+    assertThat(legacy.count).isZero();
+    assertThat(legacy.deduplicationId).isNull();
+    assertThat(legacy.deduplicatedJobId).isNull();
   }
 
   @Test

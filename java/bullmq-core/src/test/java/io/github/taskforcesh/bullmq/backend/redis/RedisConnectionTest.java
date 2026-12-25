@@ -7,7 +7,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import io.github.taskforcesh.bullmq.opts.ConnectionOptions;
 import io.github.taskforcesh.bullmq.test.RedisTestBase;
+import io.lettuce.core.ClientOptions;
 import io.lettuce.core.RedisURI;
 
 /**
@@ -56,5 +58,34 @@ class RedisConnectionTest extends RedisTestBase {
       connection.close();
     }
     assertThat(dedicated.isClosed()).isTrue();
+  }
+
+  @Test
+  void dedicatedConnectionPropagatesClientOptionsAndRetryStrategy() {
+    RedisConnection connection =
+        RedisConnection.builder()
+            .host(getRedisHost())
+            .port(getRedisPort())
+            .timeout(Duration.ofSeconds(10))
+            .enableOfflineQueue(false)
+            .enableReadyCheck(false)
+            .retryStrategy(new ConnectionOptions.RetryStrategy(2, Duration.ofMillis(100)))
+            .build();
+    connection.connect();
+    RedisConnection dedicated = null;
+    try {
+      dedicated = connection.newDedicatedConnection("-events");
+      assertThat(dedicated.disconnectedBehavior())
+          .isEqualTo(ClientOptions.DisconnectedBehavior.REJECT_COMMANDS);
+      assertThat(dedicated.clientOptions().isPingBeforeActivateConnection()).isFalse();
+      assertThat(dedicated.clientOptions().isAutoReconnect()).isTrue();
+      assertThat(dedicated.blockingStreams()).isNotNull();
+    } finally {
+      if (dedicated != null) {
+        dedicated.close();
+      }
+      connection.closeBlocking();
+      connection.close();
+    }
   }
 }

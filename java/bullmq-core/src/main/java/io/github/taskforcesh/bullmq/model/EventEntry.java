@@ -4,7 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-/** Queue event entry from Redis stream. Matches C# EventEntry structure exactly. */
+/** Queue event entry decoded from the Redis event stream. */
 @JsonIgnoreProperties(ignoreUnknown = true)
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public final class EventEntry {
@@ -57,6 +57,15 @@ public final class EventEntry {
   @JsonProperty("priority")
   public final int priority;
 
+  @JsonProperty("count")
+  public final long count;
+
+  @JsonProperty("deduplicationId")
+  public final String deduplicationId;
+
+  @JsonProperty("deduplicatedJobId")
+  public final String deduplicatedJobId;
+
   public EventEntry(
       String id,
       String event,
@@ -74,6 +83,48 @@ public final class EventEntry {
       Object progress,
       long delay,
       int priority) {
+    this(
+        id,
+        event,
+        jobId,
+        jobName,
+        jobData,
+        jobOpts,
+        timestamp,
+        attemptsMade,
+        returnValue,
+        failedReason,
+        stackTrace,
+        prev,
+        next,
+        progress,
+        delay,
+        priority,
+        0L,
+        null,
+        null);
+  }
+
+  public EventEntry(
+      String id,
+      String event,
+      String jobId,
+      String jobName,
+      String jobData,
+      String jobOpts,
+      long timestamp,
+      int attemptsMade,
+      String returnValue,
+      String failedReason,
+      String stackTrace,
+      String prev,
+      String next,
+      Object progress,
+      long delay,
+      int priority,
+      long count,
+      String deduplicationId,
+      String deduplicatedJobId) {
     this.id = id;
     this.event = event;
     this.jobId = jobId;
@@ -90,6 +141,9 @@ public final class EventEntry {
     this.progress = progress;
     this.delay = delay;
     this.priority = priority;
+    this.count = count;
+    this.deduplicationId = deduplicationId;
+    this.deduplicatedJobId = deduplicatedJobId;
   }
 
   public static Builder builder() {
@@ -113,6 +167,9 @@ public final class EventEntry {
     private Object progress;
     private long delay;
     private int priority;
+    private long count;
+    private String deduplicationId;
+    private String deduplicatedJobId;
 
     public Builder id(String id) {
       this.id = id;
@@ -194,6 +251,21 @@ public final class EventEntry {
       return this;
     }
 
+    public Builder count(long count) {
+      this.count = count;
+      return this;
+    }
+
+    public Builder deduplicationId(String deduplicationId) {
+      this.deduplicationId = deduplicationId;
+      return this;
+    }
+
+    public Builder deduplicatedJobId(String deduplicatedJobId) {
+      this.deduplicatedJobId = deduplicatedJobId;
+      return this;
+    }
+
     public EventEntry build() {
       return new EventEntry(
           id,
@@ -211,7 +283,10 @@ public final class EventEntry {
           next,
           progress,
           delay,
-          priority);
+          priority,
+          count,
+          deduplicationId,
+          deduplicatedJobId);
     }
   }
 
