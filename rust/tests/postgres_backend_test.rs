@@ -823,12 +823,13 @@ async fn deduplication_returns_the_existing_job() {
         .unwrap()
         .is_none());
 
-    // A TTL makes the key expire.
-    let short = b.add_job(&dedup(Some(150))).await.unwrap();
-    assert_eq!(b.add_job(&dedup(Some(150))).await.unwrap(), short);
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    // A TTL makes the key expire. It is long enough that a slow runner does
+    // not let it lapse between the first two adds.
+    let short = b.add_job(&dedup(Some(1_000))).await.unwrap();
+    assert_eq!(b.add_job(&dedup(Some(1_000))).await.unwrap(), short);
+    tokio::time::sleep(Duration::from_millis(1_300)).await;
     assert!(b.get_deduplication_job_id("once").await.unwrap().is_none());
-    let after = b.add_job(&dedup(Some(150))).await.unwrap();
+    let after = b.add_job(&dedup(Some(1_000))).await.unwrap();
     assert_ne!(after, short);
     h.finish().await;
 }
