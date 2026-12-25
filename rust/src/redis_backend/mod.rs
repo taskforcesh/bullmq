@@ -420,6 +420,9 @@ impl Backend for RedisBackend {
     }
 
     async fn wait_until_ready(&self) -> Result<(), Error> {
+        if self.is_closed() {
+            return Err(Error::ConnectionClosed);
+        }
         self.conn.ping().await
     }
 
@@ -701,6 +704,9 @@ impl Backend for RedisBackend {
     }
 
     async fn get_client_list(&self) -> Result<Vec<String>, Error> {
+        if self.is_closed() {
+            return Err(Error::ConnectionClosed);
+        }
         self.conn.client_lists().await
     }
 
