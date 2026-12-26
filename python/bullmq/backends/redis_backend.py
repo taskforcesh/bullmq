@@ -33,8 +33,12 @@ from bullmq.utils import (
 if TYPE_CHECKING:
     from bullmq.job import Job
 
-# Smallest meaningful block timeout (seconds) when the server supports 1ms blocks.
-minimum_block_timeout = 0.001
+# Smallest block timeout (seconds) sent to BZPOPMIN. Redis servers without
+# redis/redis#11688 truncate `timeout * 1000`, so 0.001 becomes 0, which means
+# "block forever", while 0.002 becomes 1ms. The reported version cannot tell the
+# two apart: AWS ElastiCache reports 7.1.0 and lacks the fix that shipped in
+# Redis 7.0.8 (#3516).
+minimum_block_timeout = 0.002
 
 # States stored in a Redis sorted set (looked up by score) vs. a list.
 _ZSET_STATES = frozenset(
@@ -136,11 +140,7 @@ class RedisBackend(Backend):
 
     @property
     def minimumBlockTimeout(self) -> float:
-        return (
-            minimum_block_timeout
-            if self.capabilities.get("canBlockFor1Ms", True)
-            else 0.002
-        )
+        return minimum_block_timeout
 
     @property
     def capabilities(self) -> dict:

@@ -533,6 +533,7 @@ class Worker(EventEmitter):
                     fetch_next=self._shouldFetchNextJob(),
                 )
                 next_job_data = move_result["result"]
+                job.finishedOn = move_result["finishedOn"]
                 job.returnvalue = result
                 job.attemptsMade = job.attemptsMade + 1
             self.emit("completed", job, result)
