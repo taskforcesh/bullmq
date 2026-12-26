@@ -573,9 +573,22 @@ impl PostgresBackend {
         } else {
             String::new()
         };
+        let life = Arc::new(Lifetime::new());
         Ok(Self {
-            jobs: Listener::new(name, JOBS_CHANNEL, &client_name, connect.clone()),
-            events: Listener::new(name, EVENTS_CHANNEL, &client_name, connect.clone()),
+            jobs: Listener::new(
+                name,
+                JOBS_CHANNEL,
+                &client_name,
+                connect.clone(),
+                life.subscribe(),
+            ),
+            events: Listener::new(
+                name,
+                EVENTS_CHANNEL,
+                &client_name,
+                connect.clone(),
+                life.subscribe(),
+            ),
             name: name.to_string(),
             lease: Arc::new(PoolLease {
                 hub: hub.clone(),
@@ -584,7 +597,7 @@ impl PostgresBackend {
             }),
             hub,
             pool,
-            life: Arc::new(Lifetime::new()),
+            life,
             connect,
             owns_pool_use: true,
             ready: AtomicBool::new(false),
@@ -2394,13 +2407,26 @@ impl Backend for PostgresBackend {
     fn for_queue(&self, name: &str) -> Result<SharedBackend, Error> {
         let queue = bare_queue_name(name)?;
         validate_queue_name(&queue)?;
+        let life = self.life.child();
         Ok(Arc::new(PostgresBackend {
-            jobs: Listener::new(&queue, JOBS_CHANNEL, "", self.connect.clone()),
-            events: Listener::new(&queue, EVENTS_CHANNEL, "", self.connect.clone()),
+            jobs: Listener::new(
+                &queue,
+                JOBS_CHANNEL,
+                "",
+                self.connect.clone(),
+                life.subscribe(),
+            ),
+            events: Listener::new(
+                &queue,
+                EVENTS_CHANNEL,
+                "",
+                self.connect.clone(),
+                life.subscribe(),
+            ),
             name: queue,
             hub: self.hub.clone(),
             pool: self.pool.clone(),
-            life: self.life.child(),
+            life,
             connect: self.connect.clone(),
             owns_pool_use: false,
             lease: self.lease.clone(),

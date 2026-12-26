@@ -43,23 +43,30 @@ pub(crate) struct Listener {
     queue: String,
     channel: &'static str,
     connect: PgConnectOptions,
+    /// Turns true when the backend the listener belongs to, or the one it is
+    /// derived from, is closed: the reader then stops by itself, even when
+    /// nobody calls [`close`](Self::close) on this listener.
+    closing: watch::Receiver<bool>,
     state: Mutex<State>,
     signal: watch::Sender<u64>,
 }
 
 impl Listener {
     /// A listener of `channel` for the notifications of `queue`. It connects
-    /// on first use, naming the connection `name` unless empty.
+    /// on first use, naming the connection `name` unless empty. The reader
+    /// stops once `closing` turns true.
     pub(crate) fn new(
         queue: &str,
         channel: &'static str,
         name: &str,
         connect: PgConnectOptions,
+        closing: watch::Receiver<bool>,
     ) -> Self {
         Self {
             queue: queue.to_string(),
             channel,
             connect,
+            closing,
             state: Mutex::new(State {
                 name: name.to_string(),
                 running: None,
@@ -130,10 +137,24 @@ impl Listener {
         let queue = self.queue.clone();
         let channel = self.channel;
         let signal = self.signal.clone();
+        let mut closing = self.closing.clone();
+        let reader_pool = pool.clone();
         let task = tokio::spawn(async move {
             let mut backoff = RETRY_MIN;
             loop {
-                match listener.try_recv().await {
+                // The owning backend was closed. A dropped sender means the
+                // backend is gone, which ends the reader as well.
+                let closed = async {
+                    let _ = closing.wait_for(|closed| *closed).await;
+                };
+                let received = tokio::select! {
+                    received = listener.try_recv() => received,
+                    () = closed => {
+                        close_pool(&reader_pool).await;
+                        break;
+                    }
+                };
+                match received {
                     Ok(Some(n)) => {
                         backoff = RETRY_MIN;
                         if n.channel() == channel && n.payload() == queue {
