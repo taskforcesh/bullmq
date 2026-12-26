@@ -1006,9 +1006,9 @@ impl Worker {
         ctx: &LoopContext,
         timeout_ms: u64,
     ) {
-        // BZPOPMIN takes a timeout in (fractional) seconds. Guard against a zero
-        // timeout, which Redis interprets as "block forever".
-        let timeout_secs = (timeout_ms.max(1) as f64) / 1000.0;
+        // BZPOPMIN takes a timeout in (fractional) seconds. `managed_bzpopmin`
+        // raises values that Redis could interpret as "block forever".
+        let timeout_secs = timeout_ms as f64 / 1000.0;
         if let Err(e) = blocking_conn
             .managed_bzpopmin(&ctx.marker_key, timeout_secs)
             .await
