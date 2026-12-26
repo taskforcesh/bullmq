@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bullmq"
-version = "3.8.1"
+version = "3.8.2"
 description='BullMQ for Python'
 readme="README.md"
 authors = [
@@ -20,10 +20,10 @@ classifiers=[
 ]
 keywords = ["python", "bullmq", "queues"]
 dependencies = [
-    "redis ==8.1.0",
+    "redis ==8.2.1",
     "msgpack ==1.2.4",
-    "semver ==3.1.3",
-    "croniter ==2.0.7"
+    "semver ==3.2.2",
+    "croniter ==8.0.1"
 ]
 
 [project.optional-dependencies]
@@ -31,8 +31,8 @@ dev = [
     "pre-commit==4.7.0",
     "build==1.6.1",
     "types-redis==4.6.0.20241004",
-    "pipenv==2026.10.6",
-    "virtualenv==21.15.6",
+    "pipenv==2026.11.0",
+    "virtualenv==21.15.7",
     "virtualenv-clone==0.5.7"
 ]
 test = [
@@ -40,7 +40,7 @@ test = [
     "pytest-timeout==2.4.0"
 ]
 postgres = [
-    "psycopg[binary] ==3.3.8"
+    "psycopg[binary] ==3.3.9"
 ]
 
 [project.urls]
