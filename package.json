@@ -87,7 +87,7 @@
     "tsc:all": "tsc && tsc -p tsconfig-cjs.json"
   },
   "dependencies": {
-    "cron-parser": "5.10.7",
+    "cron-parser": "5.11.0",
     "msgpackr": "2.1.4",
     "node-abort-controller": "3.1.1",
     "semver": "7.8.6",
@@ -251,7 +251,7 @@
     "fast-uri": "4.2.4",
     "js-yaml": "5.6.1",
     "minimatch": "11.0.22",
-    "tar": "8.1.10",
+    "tar": "8.1.12",
     "yaml": "2.9.1",
     "**/@npmcli/map-workspaces/glob": "15.0.10",
     "**/@npmcli/package-json/glob": "15.0.10",
