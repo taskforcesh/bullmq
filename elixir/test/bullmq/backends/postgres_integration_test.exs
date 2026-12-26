@@ -401,6 +401,8 @@ defmodule BullMQ.Backends.PostgresIntegrationTest do
     latest_version = Migrator.latest_schema_version()
     assert {:ok, ^latest_version} = Migrator.run_migrations(pool, legacy_schema)
     assert {:ok, ^latest_version} = Migrator.run_migrations(pool, node_schema)
+    # Starting against a current ledger should leave it unchanged.
+    assert {:ok, ^latest_version} = Migrator.run_migrations(pool, node_schema)
 
     for schema <- [legacy_quoted, node_quoted] do
       %{rows: rows} =
@@ -411,6 +413,13 @@ defmodule BullMQ.Backends.PostgresIntegrationTest do
         )
 
       assert rows == Enum.map(1..latest_version, fn version -> [version, 6] end)
+
+      assert [[14, "0014_age_retention_limit", 6]] ==
+               Postgrex.query!(
+                 pool,
+                 "SELECT version, name, min_client_version FROM #{schema}.migration WHERE version = 14",
+                 []
+               ).rows
     end
   end
 
