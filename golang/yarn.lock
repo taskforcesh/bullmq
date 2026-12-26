@@ -284,13 +284,6 @@
   resolved "https://registry.yarnpkg.com/@octokit/openapi-types/-/openapi-types-29.0.1.tgz#05895cc8ae328058e7af75b608c4c97f0bc1bc00"
   integrity sha512-9qWOMFNxxLokERcms42rU0PTLqQmVs7g5E41TI4mCOxmpFayD1rfC7XxOL55cG9MBZLFlC31BrR37myMKardwg==
 
-"@octokit/plugin-paginate-rest@^15.0.0":
-  version "15.0.0"
-  resolved "https://registry.yarnpkg.com/@octokit/plugin-paginate-rest/-/plugin-paginate-rest-15.0.0.tgz#17b0dae6f33459888f790b40c5aaf087803d63a8"
-  integrity sha512-lw9A9YL5s4VPj+VEx8uMxaxQm2YTgrPDkrLEuZuu18R8TK3oPcXF4K6t52nx6xn1RcogZC9i188sAr/4XYJaQQ==
-  dependencies:
-    "@octokit/types" "^17.0.0"
-
 "@octokit/plugin-paginate-rest@^16.0.0":
   version "16.0.0"
   resolved "https://registry.yarnpkg.com/@octokit/plugin-paginate-rest/-/plugin-paginate-rest-16.0.0.tgz#ea8c31f5de041b5ea1828b23e46046a2be99ac03"
@@ -383,7 +376,7 @@
     aggregate-error "^5.0.0"
     lodash-es "^4.17.21"
 
-"@semantic-release/commit-analyzer@14.0.0":
+"@semantic-release/commit-analyzer@14.0.0", "@semantic-release/commit-analyzer@^14.0.0":
   version "14.0.0"
   resolved "https://registry.yarnpkg.com/@semantic-release/commit-analyzer/-/commit-analyzer-14.0.0.tgz#d974fff5b75ac1da2f9c813c668ccc85582ce369"
   integrity sha512-AkO8OFLLCb3rYReJF0w7YP2h7KaIWk42dMsGQx8DM+iqYVRYst/CBfhprDFmAWiZYHfTbvdDYNI3M00o/7dcCQ==
@@ -469,7 +462,7 @@
     micromatch "^4.0.0"
     p-reduce "^3.0.0"
 
-"@semantic-release/github@13.0.2":
+"@semantic-release/github@13.0.2", "@semantic-release/github@^13.0.0":
   version "13.0.2"
   resolved "https://registry.yarnpkg.com/@semantic-release/github/-/github-13.0.2.tgz#a1ad4e7e77f382569600d579c2af683adcbe5b9b"
   integrity sha512-4njhEdkSz5hPhjf+Qw2iz2rO1nF1X3zgS5Cx1M8nwuORYBcd+EOpCAqYChzLP2GYJC1qJxq0qsauV5bdWepW3A==
@@ -492,39 +485,16 @@
     undici "^8.0.0"
     url-join "^5.0.0"
 
-"@semantic-release/github@^12.0.0":
-  version "12.0.10"
-  resolved "https://registry.yarnpkg.com/@semantic-release/github/-/github-12.0.10.tgz#a0489f6a2d30a977e38b680ae2ef7524b59be8ad"
-  integrity sha512-QskygvpX8hFx9UEbqJ+C46OIhaJjsysNQ8PYJPuRDc/ek5+dh8WYGD1ofUahCcGLAOmnnwZTcmCJCEXM8XxhRw==
-  dependencies:
-    "@octokit/core" "^7.0.0"
-    "@octokit/plugin-paginate-rest" "^15.0.0"
-    "@octokit/plugin-retry" "^8.0.0"
-    "@octokit/plugin-throttling" "^11.0.0"
-    "@semantic-release/error" "^4.0.0"
-    aggregate-error "^5.0.0"
-    debug "^4.3.4"
-    dir-glob "^3.0.1"
-    http-proxy-agent "^9.0.0"
-    https-proxy-agent "^9.0.0"
-    issue-parser "^7.0.0"
-    lodash-es "^4.17.21"
-    mime "^4.0.0"
-    p-filter "^4.0.0"
-    tinyglobby "^0.2.14"
-    undici "^7.0.0"
-    url-join "^5.0.0"
-
-"@semantic-release/npm@^14.0.0-beta.2":
-  version "14.0.0-beta.3"
-  resolved "https://registry.yarnpkg.com/@semantic-release/npm/-/npm-14.0.0-beta.3.tgz#298b575da95415b9b4f6056374cd04081a69657f"
-  integrity sha512-SHt6hBwWkC8hjK0curlE+D1LbfqKCkE4b2SwqyQOBocadPajwBw30Yr9MxrrSBjdVbWn9e1vND4mjwm2JjrNsA==
+"@semantic-release/npm@^14.0.0":
+  version "14.0.1"
+  resolved "https://registry.yarnpkg.com/@semantic-release/npm/-/npm-14.0.1.tgz#21ac9d277e57132789b5269e773422b3eedb7227"
+  integrity sha512-ZdBr6NfQ84GeQWYaVUIb209gQqpmhzxqs7niKV/Iy3exzFKT3cceZFKjh5rMTfnTfL4qclnPc/YWX3XZTwCibg==
   dependencies:
     "@actions/core" "^3.0.0"
     "@semantic-release/error" "^4.0.0"
     aggregate-error "^5.0.0"
     env-ci "^11.2.0"
-    execa "^9.0.0"
+    execa "^10.0.0"
     fs-extra "^11.0.0"
     lodash-es "^4.17.21"
     nerf-dart "^1.0.0"
@@ -536,7 +506,7 @@
     semver "^7.1.2"
     tempy "^3.0.0"
 
-"@semantic-release/release-notes-generator@15.0.1":
+"@semantic-release/release-notes-generator@15.0.1", "@semantic-release/release-notes-generator@^15.0.0":
   version "15.0.1"
   resolved "https://registry.yarnpkg.com/@semantic-release/release-notes-generator/-/release-notes-generator-15.0.1.tgz#f4cfb013f17df173553f667510c865680f29a1d9"
   integrity sha512-PPYc3qcxRT8gSkZyWn7az68DHXnqd1mDgoeAOM2cMF0IEmNSj9FLDjObOwVcZzdKbllBjo12Fq7MgM79vI1sjw==
@@ -550,21 +520,6 @@
     import-from-esm "^2.0.0"
     lodash-es "^4.17.21"
     read-package-up "^12.0.0"
-
-"@semantic-release/release-notes-generator@^15.0.0-beta.3":
-  version "15.0.0-beta.4"
-  resolved "https://registry.yarnpkg.com/@semantic-release/release-notes-generator/-/release-notes-generator-15.0.0-beta.4.tgz#8b86cd93d62b8edf3babaa986594889d0a385973"
-  integrity sha512-LSyBUHHsrg+1MgzoXD4eBQGNBCBVCJfgFf2oU9L5pZ2B53Xhke6Apwp4IHIKiOONYEFnnzFmBdi5J0vEmipnig==
-  dependencies:
-    conventional-changelog-angular "^9.0.0"
-    conventional-changelog-conventionalcommits "^10.0.0"
-    conventional-changelog-writer "^9.0.0"
-    conventional-commits-filter "^6.0.0"
-    conventional-commits-parser "^7.0.0"
-    debug "^4.0.0"
-    import-from-esm "^2.0.0"
-    lodash-es "^4.17.21"
-    read-package-up "^11.0.0"
 
 "@sigstore/bundle@^5.0.1":
   version "5.0.1"
@@ -640,7 +595,7 @@
     "@tufjs/canonical-json" "2.0.0"
     minimatch "^11.0.9"
 
-"@types/normalize-package-data@^2.4.3", "@types/normalize-package-data@^2.4.4":
+"@types/normalize-package-data@^2.4.4":
   version "2.4.4"
   resolved "https://registry.yarnpkg.com/@types/normalize-package-data/-/normalize-package-data-2.4.4.tgz#56e2cc26c397c038fab0e3a917a12d5c5909e901"
   integrity sha512-37i+OaWTh9qeK4LSHPsyRC7NahnGotNuZvjLSgcPzblpHB3rrCJxAOgI5gCdKm7coonsaX1Of0ILiTcnZjbfxA==
@@ -994,7 +949,7 @@ cosmiconfig@^10.0.0:
     env-paths "^2.2.1"
     js-yaml "^5.4.1"
 
-cross-spawn@^7.0.3, cross-spawn@^7.0.6:
+cross-spawn@^7.0.3:
   version "7.1.2"
   resolved "https://registry.yarnpkg.com/cross-spawn/-/cross-spawn-7.1.2.tgz#3e2739b30512a074fd9d40681f087ec1dc961f43"
   integrity sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==
@@ -1129,24 +1084,6 @@ execa@^8.0.0:
     signal-exit "^4.1.0"
     strip-final-newline "^3.0.0"
 
-execa@^9.0.0:
-  version "9.6.1"
-  resolved "https://registry.yarnpkg.com/execa/-/execa-9.6.1.tgz#5b90acedc6bdc0fa9b9a6ddf8f9cbb0c75a7c471"
-  integrity sha512-9Be3ZoN4LmYR90tUoVu2te2BsbzHfhJyfEiAVfz7N5/zv+jduIfLrV2xdQXOHbaD6KgpGdO9PRPM1Y4Q9QkPkA==
-  dependencies:
-    "@sindresorhus/merge-streams" "^4.0.0"
-    cross-spawn "^7.0.6"
-    figures "^6.1.0"
-    get-stream "^9.0.0"
-    human-signals "^8.0.1"
-    is-plain-obj "^4.1.0"
-    is-stream "^4.0.1"
-    npm-run-path "^6.0.0"
-    pretty-ms "^9.2.0"
-    signal-exit "^4.1.0"
-    strip-final-newline "^4.0.0"
-    yoctocolors "^2.1.1"
-
 exponential-backoff@^3.1.1:
   version "3.1.3"
   resolved "https://registry.yarnpkg.com/exponential-backoff/-/exponential-backoff-3.1.3.tgz#51cf92c1c0493c766053f9d3abee4434c244d2f6"
@@ -1183,7 +1120,7 @@ fill-range@^7.1.1:
   dependencies:
     to-regex-range "^5.0.1"
 
-find-up-simple@^1.0.0, find-up-simple@^1.0.1:
+find-up-simple@^1.0.1:
   version "1.0.1"
   resolved "https://registry.yarnpkg.com/find-up-simple/-/find-up-simple-1.0.1.tgz#18fb90ad49e45252c4d7fca56baade04fa3fca1e"
   integrity sha512-afd4O7zpqHeRyg4PfDQsXmlDe2PfdHtJt6Akt8jOWaApLOZk5JXs6VMR29lz03pRe9mpykrRCYIYxaJYcfpncQ==
@@ -1244,7 +1181,7 @@ get-stream@^8.0.1:
   resolved "https://registry.yarnpkg.com/get-stream/-/get-stream-8.0.1.tgz#def9dfd71742cd7754a7761ed43749a27d02eca2"
   integrity sha512-VaUJspBffn/LMCJVoMvSAdmscJyS1auj5Zulnn5UoYcY531UWmdwhRWkcGKnGU93m5HSXP9LP2usOryrBtQowA==
 
-get-stream@^9.0.0, get-stream@^9.0.1:
+get-stream@^9.0.1:
   version "9.0.1"
   resolved "https://registry.yarnpkg.com/get-stream/-/get-stream-9.0.1.tgz#95157d21df8eb90d1647102b63039b1df60ebd27"
   integrity sha512-kVCxPF3vQM/N0B1PmoqVUqgHP+EeVjmZSQn+1oCRPxd2P21P2F19lIgbR3HBosbB1PUhOAoctJnfEn2GbN2eZA==
@@ -1329,13 +1266,6 @@ hosted-git-info@^10.0.0, hosted-git-info@^10.1.0, hosted-git-info@^10.1.1:
   integrity sha512-DeOnSPAvOndYKfw075gt8yZzQ7S2hNztw34zBTfhIzLhmBTswIBg5/y+pqu/VD5cYWm5goAFTusDmUEmKZ0PEQ==
   dependencies:
     lru-cache "^11.1.0"
-
-hosted-git-info@^7.0.0:
-  version "7.0.2"
-  resolved "https://registry.yarnpkg.com/hosted-git-info/-/hosted-git-info-7.0.2.tgz#9b751acac097757667f30114607ef7b661ff4f17"
-  integrity sha512-puUZAUKT5m8Zzvs72XWy3HtvVbTWljRE66cP60bxJzAqf2DgICo7lYTY2IHUmLnNpjYvw5bvmoHvPc0QO2a62w==
-  dependencies:
-    lru-cache "^10.0.1"
 
 hosted-git-info@^9.0.0:
   version "9.0.3"
@@ -1733,11 +1663,6 @@ lodash.uniqby@^4.7.0:
   resolved "https://registry.yarnpkg.com/lodash.uniqby/-/lodash.uniqby-4.7.0.tgz#d99c07a669e9e6d24e1362dfe266c67616af1302"
   integrity sha512-e/zcLx6CSbmaEgFHCA7BnoQKyCtKMxnuWrJygbwPs/AIn+IMKl66L8/s+wBUn5LRw2pZx3bUHibiV1b6aTWIww==
 
-lru-cache@^10.0.1:
-  version "10.4.3"
-  resolved "https://registry.yarnpkg.com/lru-cache/-/lru-cache-10.4.3.tgz#410fc8a17b70e598013df257c2446b7f3383f119"
-  integrity sha512-JNAzZcXrCt42VGLuYz0zfAzDfAvJWW6AfYlDBQyDV5DClI2m5sAmK+OIO7s59XfsRsWHp02jAJrRadPRGTt6SQ==
-
 lru-cache@^11.0.0, lru-cache@^11.1.0, lru-cache@^11.2.1:
   version "11.5.3"
   resolved "https://registry.yarnpkg.com/lru-cache/-/lru-cache-11.5.3.tgz#a7767b4034e35269562d2b9da2b185b5df70c421"
@@ -1950,15 +1875,6 @@ nopt@^10.0.0, nopt@^10.0.1:
   integrity sha512-df3sBr/6ax9hSGuC3CspvLlbnX8cP5L5nZwXF8cGN8l0zSWR6BvzmQ6jPUKjvo6+/xdpkNvEcucBNUdBeeV13g==
   dependencies:
     abbrev "^5.0.0"
-
-normalize-package-data@^6.0.0:
-  version "6.0.2"
-  resolved "https://registry.yarnpkg.com/normalize-package-data/-/normalize-package-data-6.0.2.tgz#a7bc22167fe24025412bcff0a9651eb768b03506"
-  integrity sha512-V6gygoYb/5EmNI+MEGrWkC+e6+Rr7mTmfHrxDbLzxQogBkgzo76rkok0Am6thgSF7Mv2nLOajAJj5vDJZEFn7g==
-  dependencies:
-    hosted-git-info "^7.0.0"
-    semver "^7.3.5"
-    validate-npm-package-license "^3.0.4"
 
 normalize-package-data@^8.0.0:
   version "8.0.0"
@@ -2347,7 +2263,7 @@ postcss-selector-parser@^7.0.0:
   dependencies:
     util-deprecate "^1.0.2"
 
-pretty-ms@^9.2.0, pretty-ms@^9.3.0:
+pretty-ms@^9.3.0:
   version "9.3.1"
   resolved "https://registry.yarnpkg.com/pretty-ms/-/pretty-ms-9.3.1.tgz#7b58d8fbf376f01602ff05230358e8fa5e0f072b"
   integrity sha512-HzMy3Geq23nVALD/M2LliU+F+M+gVNsvkQWWqeBZ8HDiCgzo6YPJ/Omrmtq24EFrIsk0a3EkQGEd7bDOo+IhGA==
@@ -2416,15 +2332,6 @@ read-cmd-shim@^7.0.0:
   resolved "https://registry.yarnpkg.com/read-cmd-shim/-/read-cmd-shim-7.0.1.tgz#7043a9fc428173e91a50af57e84a87045382c106"
   integrity sha512-GhAsW4iJS0xNqv8P6HocT3gb5HCKHtEBKLIN7fE2oWr27jGIEihu48lXyGGeexkbiLv1XAbwyXvgjYMfT81kZA==
 
-read-package-up@^11.0.0:
-  version "11.0.0"
-  resolved "https://registry.yarnpkg.com/read-package-up/-/read-package-up-11.0.0.tgz#71fb879fdaac0e16891e6e666df22de24a48d5ba"
-  integrity sha512-MbgfoNPANMdb4oRBNg5eqLbB2t2r+o5Ua1pNt8BqGp4I0FJZhuVSOj3PaBPni4azWuSzEdNn2evevzVmEk1ohQ==
-  dependencies:
-    find-up-simple "^1.0.0"
-    read-pkg "^9.0.0"
-    type-fest "^4.6.0"
-
 read-package-up@^12.0.0:
   version "12.0.0"
   resolved "https://registry.yarnpkg.com/read-package-up/-/read-package-up-12.0.0.tgz#7ae889586f397b7a291ca59ce08caf7e9f68a61c"
@@ -2444,17 +2351,6 @@ read-pkg@^10.0.0:
     parse-json "^8.3.0"
     type-fest "^5.4.4"
     unicorn-magic "^0.4.0"
-
-read-pkg@^9.0.0:
-  version "9.0.1"
-  resolved "https://registry.yarnpkg.com/read-pkg/-/read-pkg-9.0.1.tgz#b1b81fb15104f5dbb121b6bbdee9bbc9739f569b"
-  integrity sha512-9viLL4/n1BJUCT1NXVTdS1jtm80yDEgR5T4yCelII49Mbj0v1rZdKqj7zCiYdbB0CuCgdrvHcNogAKTFPBocFA==
-  dependencies:
-    "@types/normalize-package-data" "^2.4.3"
-    normalize-package-data "^6.0.0"
-    parse-json "^8.0.0"
-    type-fest "^4.6.0"
-    unicorn-magic "^0.1.0"
 
 read@^6.0.0:
   version "6.0.0"
@@ -2503,16 +2399,16 @@ safe-buffer@~5.1.0, safe-buffer@~5.1.1:
   resolved "https://registry.yarnpkg.com/safer-buffer/-/safer-buffer-2.1.2.tgz#44fa161b0187b9549dd84bb91802f9bd8385cd6a"
   integrity sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg==
 
-semantic-release@26.0.2:
-  version "26.0.2"
-  resolved "https://registry.yarnpkg.com/semantic-release/-/semantic-release-26.0.2.tgz#c3dd6340bbc23339a3f4c3e96553cda4a4222759"
-  integrity sha512-bO+1TixcOQ9/iD1apIRYllvODLyJxAWibKdoSAj2lr5Y3FNvb221R5UQMcy2RrQXuoj+ETNn0/rsQqsU9t9DLw==
+semantic-release@26.0.3:
+  version "26.0.3"
+  resolved "https://registry.yarnpkg.com/semantic-release/-/semantic-release-26.0.3.tgz#29472af4d9838a5bae2d78c507b6d291211d167d"
+  integrity sha512-OldOfhbtbrObJDHX4HS8GCTPa1icwfmod/gDJt1xyGI3OzS76tGZ9oZ8ar1MIB9dZH70VhlJT78Q8A6aC8PHdg==
   dependencies:
-    "@semantic-release/commit-analyzer" "^14.0.0-beta.4"
+    "@semantic-release/commit-analyzer" "^14.0.0"
     "@semantic-release/core" "^1.0.0"
-    "@semantic-release/github" "^12.0.0"
-    "@semantic-release/npm" "^14.0.0-beta.2"
-    "@semantic-release/release-notes-generator" "^15.0.0-beta.3"
+    "@semantic-release/github" "^13.0.0"
+    "@semantic-release/npm" "^14.0.0"
+    "@semantic-release/release-notes-generator" "^15.0.0"
     debug "^4.0.0"
     execa "^10.0.0"
     find-versions "^6.0.0"
@@ -2908,11 +2804,6 @@ undici@^6.23.0:
   resolved "https://registry.yarnpkg.com/undici/-/undici-6.29.1.tgz#a3317c5df0236e0633727d9a7bd4f7ed195d8575"
   integrity sha512-EvRlUt/QqAEvXdQeRMYUfwOQsfzpDztykrG2owGEE/rBOBoYv9uF39ZzsNDh4lTFHhTr2XOZjKkYgueD12ZmGA==
 
-undici@^7.0.0:
-  version "7.30.3"
-  resolved "https://registry.yarnpkg.com/undici/-/undici-7.30.3.tgz#5871f5c7332cc3c42f577c0420f4378ffa2c4588"
-  integrity sha512-Zlb+QdzEW3+j3Yt5GyAycC7nFHhrGQaZhK0C65WWslTvEh11sN3G5EkBkboFt+dcNZEGSFuK3XoDSq6YqmXo5Q==
-
 undici@^8.0.0:
   version "8.14.1"
   resolved "https://registry.yarnpkg.com/undici/-/undici-8.14.1.tgz#3f89641da088c09a0dc64d1b92b27b6fc9b55fd9"
@@ -2927,11 +2818,6 @@ unicode-emoji-modifier-base@^1.0.0:
   version "1.0.0"
   resolved "https://registry.yarnpkg.com/unicode-emoji-modifier-base/-/unicode-emoji-modifier-base-1.0.0.tgz#dbbd5b54ba30f287e2a8d5a249da6c0cef369459"
   integrity sha512-yLSH4py7oFH3oG/9K+XWrz1pSi3dfUrWEnInbxMfArOfc1+33BlGPQtLsOYwvdMy11AwUBetYuaRxSPqgkq+8g==
-
-unicorn-magic@^0.1.0:
-  version "0.1.0"
-  resolved "https://registry.yarnpkg.com/unicorn-magic/-/unicorn-magic-0.1.0.tgz#1bb9a51c823aaf9d73a8bfcd3d1a23dde94b0ce4"
-  integrity sha512-lRfVq8fE8gz6QMBuDM6a+LO3IAzTi05H6gCVaUpir2E1Rwpo4ZUog45KpNXKC/Mn3Yb9UDuHumeFTo9iV/D9FQ==
 
 unicorn-magic@^0.3.0:
   version "0.3.0"
@@ -3097,7 +2983,7 @@ yargs@^18.0.0:
     y18n "^5.0.5"
     yargs-parser "^22.0.0"
 
-yoctocolors@^2.1.1, yoctocolors@^2.1.2:
+yoctocolors@^2.1.2:
   version "2.2.0"
   resolved "https://registry.yarnpkg.com/yoctocolors/-/yoctocolors-2.2.0.tgz#c4b68ee477f3982c33e4de24a5aa4a354be506d3"
   integrity sha512-xYqdZFUK/VYazNl/oCDYN+3WloWQwMfZxBoiNt6qNyk+xfOdi598muWE42rNZFp1kNOiqW936q5RhUdnpqElSg==
