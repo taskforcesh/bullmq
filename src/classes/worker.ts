@@ -226,6 +226,11 @@ export class Worker<
   private stalledCheckerGeneration = 0;
   private waiting: Promise<number> | null = null;
   /**
+   * Set while `pause()` waits for the active jobs to finish, so that
+   * `resume()` can stop that wait.
+   */
+  private interruptPauseWait: (() => void) | null = null;
+  /**
    * The fetches and jobs tracked by the running main loop, so that `resume()`
    * can wake it up.
    */
@@ -1277,7 +1282,27 @@ export class Worker<
         if (!this.paused) {
           this.paused = true;
           if (!doNotWaitActive) {
-            await this.whenCurrentJobsFinished();
+            let resumed = false;
+            let interrupt: () => void;
+            const interrupted = new Promise<void>(resolve => {
+              interrupt = () => {
+                resumed = true;
+                resolve();
+              };
+            });
+            this.interruptPauseWait = interrupt;
+            try {
+              await this.whenCurrentJobsFinished(true, interrupted);
+            } finally {
+              if (this.interruptPauseWait === interrupt) {
+                this.interruptPauseWait = null;
+              }
+            }
+            if (resumed) {
+              // resume() was called while waiting for the active jobs, so the
+              // worker keeps processing jobs and there is nothing left to pause.
+              return;
+            }
           }
           // Invalidate the currently running stalled-checker loop and cancel
           // its pending timer. This is intentionally fire-and-forget: the
@@ -1317,6 +1342,7 @@ export class Worker<
             });
 
             this.paused = false;
+            this.interruptPauseWait?.();
 
             if (!this.running) {
               if (this.processFn) {
@@ -1561,14 +1587,25 @@ export class Worker<
    *
    * @returns
    */
-  private async whenCurrentJobsFinished(reconnect = true) {
+  private async whenCurrentJobsFinished(
+    reconnect = true,
+    interrupted?: Promise<void>,
+  ) {
     // The blocking connection is dedicated to bzpopmin, so it is safe to
     // always disconnect it whenever the main loop is running. Waiting for the
     // actual disconnect ('end' event) is required to avoid a race where the
     // bzpopmin call is still in flight when the main loop awaits its result.
     if (this.mainLoopRunning) {
       await this.backend.disconnectBlocking(true);
-      await this.mainLoopRunning;
+      const finished = await Promise.race([
+        this.mainLoopRunning.then(() => true),
+        ...(interrupted ? [interrupted.then(() => false)] : []),
+      ]);
+      if (!finished) {
+        // With Redis, the main loop's next blocking fetch fails on the closed
+        // connection and reconnects it (see waitForJob).
+        return;
+      }
     } else {
       reconnect = false;
     }

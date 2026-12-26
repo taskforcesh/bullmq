@@ -442,6 +442,110 @@ describe('Pause', () => {
     return worker.close();
   }, 8000);
 
+  it('should resolve pause when resumed while waiting for active jobs', async () => {
+    let finishLongJob: () => void;
+    const longJobFinished = new Promise<void>(resolve => {
+      finishLongJob = resolve;
+    });
+    let longJobStarted: () => void;
+    const longJobStartedPromise = new Promise<void>(resolve => {
+      longJobStarted = resolve;
+    });
+
+    const worker = new Worker(
+      queueName,
+      async job => {
+        if (job.name === 'long') {
+          longJobStarted();
+          await longJobFinished;
+        }
+      },
+      { connection, prefix, drainDelay: 1 },
+    );
+    await worker.waitUntilReady();
+
+    let pausedEvents = 0;
+    worker.on('paused', () => pausedEvents++);
+
+    await queue.add('long', {});
+    await longJobStartedPromise;
+
+    const pausing = worker.pause();
+    await delay(50);
+    await worker.resume();
+    finishLongJob!();
+
+    const pauseResult = await Promise.race([
+      pausing.then(() => 'resolved'),
+      delay(3000).then(() => 'pending'),
+    ]);
+    expect(pauseResult).toBe('resolved');
+    expect(pausedEvents).toBe(0);
+    expect(worker.isPaused()).toBe(false);
+
+    const shortJobCompleted = new Promise<void>(resolve => {
+      worker.on('completed', job => {
+        if (job.name === 'short') {
+          resolve();
+        }
+      });
+    });
+    await queue.add('short', {});
+
+    const completed = await Promise.race([
+      shortJobCompleted.then(() => true),
+      delay(3000).then(() => false),
+    ]);
+    expect(completed).toBe(true);
+
+    await worker.close();
+    expect(pausedEvents).toBe(0);
+  }, 10000);
+
+  it('should keep waiting for active jobs when paused again right after an interrupted pause', async () => {
+    let finishLongJob: () => void;
+    const longJobFinished = new Promise<void>(resolve => {
+      finishLongJob = resolve;
+    });
+    let longJobStarted: () => void;
+    const longJobStartedPromise = new Promise<void>(resolve => {
+      longJobStarted = resolve;
+    });
+
+    const worker = new Worker(
+      queueName,
+      async () => {
+        longJobStarted();
+        await longJobFinished;
+      },
+      { connection, prefix },
+    );
+    await worker.waitUntilReady();
+
+    let pausedEvents = 0;
+    worker.on('paused', () => pausedEvents++);
+
+    await queue.add('long', {});
+    await longJobStartedPromise;
+
+    const firstPause = worker.pause();
+    await delay(50);
+    worker.resume();
+    let secondPauseResolved = false;
+    const secondPause = worker.pause().then(() => (secondPauseResolved = true));
+
+    await firstPause;
+    await delay(200);
+    expect(pausedEvents).toBe(0);
+    expect(secondPauseResolved).toBe(false);
+
+    finishLongJob!();
+    await secondPause;
+    expect(pausedEvents).toBe(1);
+
+    await worker.close();
+  }, 10000);
+
   it('should fetch new jobs right after resume when paused without waiting for active jobs', async () => {
     let finishLongJob: () => void;
     const longJobFinished = new Promise<void>(resolve => {
