@@ -5,7 +5,7 @@ When a Worker is instantiated, the most common usage is to specify a process fun
 Sometimes however it is useful to be able to fetch the jobs manually. Just instantiate the worker without a processor and call getNextJob to fetch the next job:
 
 ```typescript
-const worker = new Worker('my-queue');
+const worker = new Worker('my-queue', null, { connection });
 
 // Specify a unique token
 const token = 'my-token';
@@ -32,7 +32,10 @@ the lock duration setting is called "visibility window" in other queue systems.
 Normally a job gets locked as soon as it is fetched from the queue with a max duration of the specified `lockDuration` worker option. The default is 30 seconds but can be changed to any value easily. For example, to change it to 60 seconds:
 
 ```typescript
-const worker = new Worker('my-queue', null, { lockDuration: 60000 });
+const worker = new Worker('my-queue', null, {
+  connection,
+  lockDuration: 60000,
+});
 ```
 
 When using standard worker processors, the lock is renewed automatically after half the lock duration time has passed. However, this mechanism does not exist when processing jobs manually, so to avoid the job being moved back to the waiting list of the queue,
@@ -61,10 +64,10 @@ The checker will run periodically (based on the [`stalledInterval`](https://docs
 
 ## Looping through jobs
 
-In many cases, you will have an "infinite" loop that processes jobs one by one like the following example. Note that the third parameter in `job.moveToCompleted`/`job.moveToFailed` is not used, signalling that the next job should be returned automatically.
+In many cases, you will have an "infinite" loop that processes jobs one by one like the following example. Note that the third parameter (`fetchNext`) is not used. It defaults to `true` in `job.moveToCompleted`, so the next job is returned automatically, and to `false` in `job.moveToFailed`, so after a failure the loop fetches the next job with `getNextJob`.
 
 ```typescript
-const worker = new Worker('my-queue');
+const worker = new Worker('my-queue', null, { connection });
 
 const token = 'my-token';
 let job;
