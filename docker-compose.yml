@@ -26,7 +26,7 @@ services:
   # `POSTGRES_PORT=5433 yarn dc:up` and point the tests at it with
   # `POSTGRES_URL=postgres://postgres:postgres@127.0.0.1:5433/bullmq_test`.
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: bullmq-postgres
     ports:
       - ${POSTGRES_PORT:-5432}:5432
