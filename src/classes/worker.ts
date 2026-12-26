@@ -212,7 +212,12 @@ export class Worker<
   private blockUntil = 0;
   private _concurrency: number;
   private childPool: ChildPool;
-  private drained = false;
+  /**
+   * Whether the last fetch found no jobs. A subclass that fetches jobs but
+   * processes none of them (for example, because they were all failed) must
+   * set it to false, so that the worker fetches again without blocking.
+   */
+  protected drained = false;
   private limitUntil = 0;
   protected lockManager: LockManager;
   private processorAcceptsSignal = false;
@@ -977,62 +982,7 @@ export class Worker<
       const job = this.createJob(jobData, jobId);
       job.token = token;
 
-      try {
-        const shouldScheduleRepeat = await this.retryIfFailed(
-          async () => {
-            // We need to distinguish between new job schedulers and legacy
-            // repeatable jobs. We first use a key-shape heuristic to detect
-            // legacy repeat keys (`name:id:endDate:tz:<cron|every>`), then
-            // probe the per-id scheduler metadata hash (`repeat:<id>` with
-            // the `ic` field) via `JobScheduler.isJobScheduler()` for
-            // disambiguation when needed (see issue #3828).
-            const hasRepeatJobKey = !!job.repeatJobKey;
-            const hasLegacyKeyShape =
-              hasRepeatJobKey && hasLegacyRepeatableKeyShape(job.repeatJobKey);
-            let isJobScheduler = hasRepeatJobKey && !hasLegacyKeyShape;
-            if (hasLegacyKeyShape) {
-              const jobScheduler = await this.jobScheduler;
-              isJobScheduler = await jobScheduler.isJobScheduler(
-                job.repeatJobKey,
-              );
-            }
-
-            if (isJobScheduler) {
-              const jobScheduler = await this.jobScheduler;
-              await jobScheduler.upsertJobScheduler(
-                // Most of these arguments are not really needed
-                // anymore as we read them from the job scheduler itself
-                job.repeatJobKey,
-                (job.opts as JobSchedulerJobOptions).repeat,
-                job.name,
-                job.data,
-                job.opts,
-                { override: false, producerId: job.id },
-              );
-            }
-
-            return !hasLegacyKeyShape || isJobScheduler;
-          },
-          { delayInMs: this.opts.runRetryDelay },
-        );
-
-        if (job.repeatJobKey && !shouldScheduleRepeat) {
-          const schedulingError = new Error(
-            `Failed to add repeatable job for next iteration: ${
-              getLegacyRepeatableJobError(job.repeatJobKey).message
-            }`,
-          );
-          this.emit('error', schedulingError);
-        }
-      } catch (err) {
-        // Emit error but don't throw to avoid breaking current job completion
-        // Note: This means the next repeatable job will not be scheduled
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        const schedulingError = new Error(
-          `Failed to add repeatable job for next iteration: ${errorMessage}`,
-        );
-        this.emit('error', schedulingError);
-
+      if (!(await this.scheduleNextIteration(job))) {
         // Return undefined to indicate no next job is available
         return undefined;
       }
@@ -1041,6 +991,87 @@ export class Worker<
 
       return job;
     }
+  }
+
+  /**
+   * Adds the next iteration of a job created by a job scheduler. It is called
+   * for every job that the worker fetches, and does nothing for other jobs.
+   *
+   * Connection errors are retried every `runRetryDelay` milliseconds. Other
+   * errors are emitted as `error` events.
+   *
+   * Subclasses that fetch jobs in other ways, for example in batches, must
+   * call it for each job.
+   *
+   * @param job - the job that has been fetched.
+   * @returns false when adding the next iteration failed. The job must not be
+   * processed then: it stays active until the stalled jobs checker moves it
+   * back to wait (adding the next iteration is tried again when it is fetched
+   * again) or fails it.
+   */
+  protected async scheduleNextIteration(
+    job: Job<DataType, ResultType, NameType, ProgressType>,
+  ): Promise<boolean> {
+    try {
+      const shouldScheduleRepeat = await this.retryIfFailed(
+        async () => {
+          // We need to distinguish between new job schedulers and legacy
+          // repeatable jobs. We first use a key-shape heuristic to detect
+          // legacy repeat keys (`name:id:endDate:tz:<cron|every>`), then
+          // probe the per-id scheduler metadata hash (`repeat:<id>` with
+          // the `ic` field) via `JobScheduler.isJobScheduler()` for
+          // disambiguation when needed (see issue #3828).
+          const hasRepeatJobKey = !!job.repeatJobKey;
+          const hasLegacyKeyShape =
+            hasRepeatJobKey && hasLegacyRepeatableKeyShape(job.repeatJobKey);
+          let isJobScheduler = hasRepeatJobKey && !hasLegacyKeyShape;
+          if (hasLegacyKeyShape) {
+            const jobScheduler = await this.jobScheduler;
+            isJobScheduler = await jobScheduler.isJobScheduler(
+              job.repeatJobKey,
+            );
+          }
+
+          if (isJobScheduler) {
+            const jobScheduler = await this.jobScheduler;
+            await jobScheduler.upsertJobScheduler(
+              // Most of these arguments are not really needed
+              // anymore as we read them from the job scheduler itself
+              job.repeatJobKey,
+              (job.opts as JobSchedulerJobOptions).repeat,
+              job.name,
+              job.data,
+              job.opts,
+              { override: false, producerId: job.id },
+            );
+          }
+
+          return !hasLegacyKeyShape || isJobScheduler;
+        },
+        { delayInMs: this.opts.runRetryDelay },
+      );
+
+      if (job.repeatJobKey && !shouldScheduleRepeat) {
+        const schedulingError = new Error(
+          `Failed to add repeatable job for next iteration: ${
+            getLegacyRepeatableJobError(job.repeatJobKey).message
+          }`,
+        );
+        this.emit('error', schedulingError);
+      }
+    } catch (err) {
+      // Emit error but don't throw to avoid breaking current job completion
+      // Note: This means the next repeatable job will not be scheduled
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      const schedulingError = new Error(
+        `Failed to add repeatable job for next iteration: ${errorMessage}`,
+      );
+      this.emit('error', schedulingError);
+
+      return false;
+    }
+
+    return true;
   }
 
   async processJob(
@@ -1154,9 +1185,20 @@ export class Worker<
     );
   }
 
-  private getUnrecoverableErrorMessage(
+  /**
+   * Returns why a fetched job must fail without being processed, or undefined
+   * when it can be processed: a deferred failure (for example, a child failed
+   * with failParentOnFailure), or more started attempts than
+   * `maxStartedAttempts`.
+   *
+   * Subclasses that process jobs in other ways, for example in batches, must
+   * check it for each job and fail the job with an UnrecoverableError.
+   *
+   * @param job - the job that has been fetched.
+   */
+  protected getUnrecoverableErrorMessage(
     job: Job<DataType, ResultType, NameType, ProgressType>,
-  ) {
+  ): string | undefined {
     if (job.deferredFailure) {
       return job.deferredFailure;
     }
@@ -1576,7 +1618,13 @@ export class Worker<
     reconnect && (await this.backend.reconnectBlocking());
   }
 
-  private async retryIfFailed<T>(
+  /**
+   * Runs `fn`, retrying it on connection errors every `opts.delayInMs`
+   * milliseconds until it succeeds, the worker closes, or `opts.maxRetries` is
+   * reached. Other errors are emitted (unless the worker is paused or closing)
+   * and thrown, or only emitted when `opts.onlyEmitError` is set.
+   */
+  protected async retryIfFailed<T>(
     fn: () => Promise<T>,
     opts: {
       delayInMs: number;
@@ -1584,7 +1632,7 @@ export class Worker<
       maxRetries?: number;
       onlyEmitError?: boolean;
     },
-  ): Promise<T> {
+  ): Promise<T | undefined> {
     let retry = 0;
     const maxRetries = opts.maxRetries ?? Infinity;
 
