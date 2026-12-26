@@ -44,6 +44,11 @@ const clusterClosingRefCount = Symbol('bullmqClusterClosingRefCount');
 // while bounded enough that wedged workers recover within one or two ticks.
 const DEFAULT_CLUSTER_RECONNECT_TIMEOUT_MS = 30_000;
 
+// Hard cap on the wait for the reply to QUIT in `close()`. When Redis stops
+// answering but the socket stays open, the client is still `ready` and that
+// reply never arrives, so an unbounded wait would block shutdown forever.
+const DEFAULT_QUIT_TIMEOUT_MS = 5_000;
+
 interface RedisCapabilities {
   canDoubleTimeout: boolean;
   canBlockFor1Ms: boolean;
@@ -209,6 +214,7 @@ export class RedisConnection extends EventEmitter {
       skipVersionCheck?: boolean;
       skipWaitingForReady?: boolean;
       clusterReconnectTimeoutMs?: number;
+      quitTimeoutMs?: number;
     },
   ) {
     super();
@@ -220,6 +226,7 @@ export class RedisConnection extends EventEmitter {
       skipVersionCheck: false,
       skipWaitingForReady: false,
       clusterReconnectTimeoutMs: DEFAULT_CLUSTER_RECONNECT_TIMEOUT_MS,
+      quitTimeoutMs: DEFAULT_QUIT_TIMEOUT_MS,
       ...extraOptions,
     };
 
@@ -774,6 +781,35 @@ export class RedisConnection extends EventEmitter {
     }
   }
 
+  /**
+   * Closes the client with QUIT, or drops the connection if Redis does not
+   * answer within `quitTimeoutMs`.
+   */
+  private async quitOrDisconnect(): Promise<void> {
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    const quitting = this._client.quit();
+
+    try {
+      const timedOut = await Promise.race([
+        quitting.then(() => false),
+        new Promise<boolean>(resolve => {
+          timeoutHandle = setTimeout(
+            () => resolve(true),
+            this.extraOptions.quitTimeoutMs ?? DEFAULT_QUIT_TIMEOUT_MS,
+          );
+        }),
+      ]);
+
+      if (timedOut) {
+        // Disconnecting rejects the pending QUIT, which nobody awaits anymore.
+        quitting.catch(() => {});
+        this._client.disconnect();
+      }
+    } finally {
+      clearTimeout(timeoutHandle);
+    }
+  }
+
   async close(force = false): Promise<void> {
     if (!this.closing) {
       const status = this.status;
@@ -794,7 +830,7 @@ export class RedisConnection extends EventEmitter {
             // become an unhandled rejection after we close the connection.
             this.initializing?.catch(() => {});
           } else {
-            await this._client.quit();
+            await this.quitOrDisconnect();
           }
           // As IORedis does not update this status properly, we do it ourselves.
           this._client['status'] = 'end';
