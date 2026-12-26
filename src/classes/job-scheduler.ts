@@ -19,6 +19,7 @@ import { QueueBase } from './queue-base';
 import { SpanKind, TelemetryAttributes } from '../enums';
 import { array2obj } from '../utils';
 import type { NoInferType } from '../types/no-infer';
+import { InvalidRepeatOptionsError } from './errors';
 
 export const LEGACY_REPEATABLE_JOBS_MIGRATION_URL =
   'https://docs.bullmq.io/guide/migrations/migrate-from-v5-to-v6';
@@ -135,20 +136,26 @@ export class JobScheduler<
     const { every, limit, pattern, offset } = repeatOpts;
 
     if (pattern && every) {
-      throw new Error(
+      throw new InvalidRepeatOptionsError(
         'Both .pattern and .every options are defined for this repeatable job',
       );
     }
 
     if (!pattern && !every) {
-      throw new Error(
+      throw new InvalidRepeatOptionsError(
         'Either .pattern or .every options must be defined for this repeatable job',
       );
     }
 
     if (repeatOpts.immediately && repeatOpts.startDate) {
-      throw new Error(
+      throw new InvalidRepeatOptionsError(
         'Both .immediately and .startDate options are defined for this repeatable job',
+      );
+    }
+
+    if (typeof limit !== 'undefined' && limit <= 0) {
+      throw new InvalidRepeatOptionsError(
+        'Repeat limit must be greater than 0',
       );
     }
 
@@ -178,6 +185,7 @@ export class JobScheduler<
       return;
     }
 
+    // Check if we reached the end date of the repeatable job
     // Check if we reached the end date of the repeatable job
     let now = Date.now();
     const { endDate } = repeatOpts;
@@ -524,10 +532,16 @@ export const defaultRepeatStrategy = (
   const dateFromMillis = new Date(millis);
   const startDate = opts.startDate && new Date(opts.startDate);
   const currentDate = startDate > dateFromMillis ? startDate : dateFromMillis;
-  const interval = CronExpressionParser.parse(pattern, {
-    ...opts,
-    currentDate,
-  });
+
+  let interval: ReturnType<typeof CronExpressionParser.parse>;
+  try {
+    interval = CronExpressionParser.parse(pattern, {
+      ...opts,
+      currentDate,
+    });
+  } catch (err) {
+    throw new InvalidRepeatOptionsError((err as Error).message, err);
+  }
 
   try {
     if (opts.immediately) {
@@ -536,7 +550,10 @@ export const defaultRepeatStrategy = (
       return interval.next().getTime();
     }
   } catch (e) {
-    // Ignore error
+    throw new InvalidRepeatOptionsError(
+      (e as Error)?.message || 'Cron pattern has no next occurrence',
+      e,
+    );
   }
 };
 
@@ -552,7 +569,7 @@ export const getNextMillis = (
 ): number | undefined => {
   const pattern = opts.pattern;
   if (pattern && opts.every) {
-    throw new Error(
+    throw new InvalidRepeatOptionsError(
       'Both .pattern and .every options are defined for this repeatable job',
     );
   }
@@ -568,10 +585,15 @@ export const getNextMillis = (
     opts.startDate && new Date(opts.startDate) > new Date(millis)
       ? new Date(opts.startDate)
       : new Date(millis);
-  const interval = CronExpressionParser.parse(pattern, {
-    ...opts,
-    currentDate,
-  });
+  let interval: ReturnType<typeof CronExpressionParser.parse>;
+  try {
+    interval = CronExpressionParser.parse(pattern, {
+      ...opts,
+      currentDate,
+    });
+  } catch (err) {
+    throw new InvalidRepeatOptionsError((err as Error).message, err);
+  }
 
   try {
     if (opts.immediately) {
