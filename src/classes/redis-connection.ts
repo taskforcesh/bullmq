@@ -150,6 +150,20 @@ function wrapRedisInstance(instance: any): IRedisClient {
   return createIORedisClient(instance);
 }
 
+function raceWithClosing<T>(
+  promise: Promise<T>,
+  closing?: Promise<void>,
+): Promise<T> {
+  if (!closing) {
+    return promise;
+  }
+  const closingError = closing.then(() => {
+    throw new ConnectionClosedError(CONNECTION_CLOSED_ERROR_MSG);
+  });
+  closingError.catch(() => {});
+  return Promise.race([promise, closingError]);
+}
+
 export class RedisConnection extends EventEmitter {
   static minimumVersion = '5.0.0';
   static recommendedMinimumVersion = '6.2.0';
@@ -191,6 +205,8 @@ export class RedisConnection extends EventEmitter {
 
   private readonly opts: RedisOptions;
   private readonly initializing: Promise<RedisClient>;
+  private readonly closingSignal: Promise<void>;
+  private resolveClosingSignal: () => void;
 
   private version: string;
   protected packageVersion = packageVersion;
@@ -277,8 +293,21 @@ export class RedisConnection extends EventEmitter {
       this.emit('ready');
     };
 
+    this.closingSignal = new Promise(resolve => {
+      this.resolveClosingSignal = resolve;
+    });
+
     this.initializing = this.init();
     this.initializing.catch(err => {
+      if (
+        (this.closing ||
+          this.status === 'closing' ||
+          this.status === 'closed') &&
+        (err instanceof ConnectionClosedError ||
+          err?.name === 'ConnectionClosedError')
+      ) {
+        return;
+      }
       // Only emit if there is an `error` listener attached. `EventEmitter.emit`
       // throws when emitting `error` with no listeners, which would surface as
       // an unhandled rejection — e.g. when the connection is force-closed during
@@ -309,7 +338,10 @@ export class RedisConnection extends EventEmitter {
    * Waits for a redis client to be ready.
    * @param client - Redis client to wait for.
    */
-  static async waitUntilReady(client: RedisClient): Promise<void> {
+  static async waitUntilReady(
+    client: RedisClient,
+    closing?: Promise<void>,
+  ): Promise<void> {
     if (client.status === 'ready') {
       return;
     }
@@ -322,19 +354,19 @@ export class RedisConnection extends EventEmitter {
       return;
     }
 
-    if (client.status === 'wait') {
-      return client.connect();
-    }
-
     if (client.status === 'end') {
       throw new ConnectionClosedError(CONNECTION_CLOSED_ERROR_MSG);
+    }
+
+    if (client.status === 'wait') {
+      return raceWithClosing(client.connect(), closing);
     }
 
     let handleReady: () => void;
     let handleEnd: () => void;
     let handleError: (e: Error) => void;
     try {
-      await new Promise<void>((resolve, reject) => {
+      const ready = new Promise<void>((resolve, reject) => {
         let lastError: Error;
 
         handleError = (err: Error) => {
@@ -367,6 +399,7 @@ export class RedisConnection extends EventEmitter {
         client.on('end', handleEnd);
         client.once('error', handleError);
       });
+      await raceWithClosing(ready, closing);
     } finally {
       client.removeListener('end', handleEnd);
       client.removeListener('error', handleError);
@@ -423,13 +456,25 @@ export class RedisConnection extends EventEmitter {
     this.patchBlockingClusterClient();
 
     if (!this.extraOptions.skipWaitingForReady) {
-      await RedisConnection.waitUntilReady(this._client);
+      await RedisConnection.waitUntilReady(this._client, this.closingSignal);
+    }
+
+    if (this.closing) {
+      throw new ConnectionClosedError(CONNECTION_CLOSED_ERROR_MSG);
     }
 
     this.loadCommands(this.packageVersion);
 
     if (this._client['status'] !== 'end') {
-      const versionResult = await this.getRedisVersionAndType();
+      const versionResult = await raceWithClosing(
+        this.getRedisVersionAndType(),
+        this.closingSignal,
+      );
+
+      if (this.closing) {
+        throw new ConnectionClosedError(CONNECTION_CLOSED_ERROR_MSG);
+      }
+
       this.version = versionResult.version;
       this.dbType = versionResult.databaseType;
 
@@ -779,6 +824,7 @@ export class RedisConnection extends EventEmitter {
       const status = this.status;
       this.status = 'closing';
       this.closing = true;
+      this.resolveClosingSignal();
       this.disableBlockingClusterReconnect();
 
       try {
@@ -787,7 +833,11 @@ export class RedisConnection extends EventEmitter {
           await this.initializing;
         }
         if (!this.extraOptions.shared) {
-          if (status == 'initializing' || force) {
+          const clientIsReady =
+            this._client.status === 'ready' ||
+            (this._client.status === 'connect' && isRedisCluster(this._client));
+
+          if (status == 'initializing' || force || !clientIsReady) {
             // If we have not still connected to Redis, we need to disconnect.
             this._client.disconnect();
             // Suppress any rejection from the in-flight init() so it doesn't
