@@ -649,6 +649,48 @@ describe('queues', () => {
       await worker.close();
     });
 
+    it('retries each failed job once when they fail again', async () => {
+      await queue.waitUntilReady();
+      const jobCount = 10;
+      const runs: Record<string, number> = {};
+
+      const worker = new Worker(
+        queueName,
+        async job => {
+          runs[job.id!] = (runs[job.id!] || 0) + 1;
+          throw new Error('failed');
+        },
+        { connection, prefix, concurrency: jobCount },
+      );
+      await worker.waitUntilReady();
+
+      await queue.addBulk(
+        Array.from({ length: jobCount }, () => ({ name: 'test', data: {} })),
+      );
+      while ((await queue.getFailedCount()) < jobCount) {
+        await delay(20);
+      }
+
+      // The pause lets the retried job fail again before the next batch. The
+      // cap stops the call from looping forever on a build that has the bug.
+      const backend = queue.getBackend();
+      const retryBatch = backend.retryFinishedJobs.bind(backend);
+      let batches = 0;
+      sandbox.stub(backend, 'retryFinishedJobs').callsFake(async (...args) => {
+        await delay(30);
+        return ++batches > 5 * jobCount ? 0 : retryBatch(...args);
+      });
+
+      await queue.retryJobs({ count: 1 });
+      while (Object.values(runs).some(count => count < 2)) {
+        await delay(20);
+      }
+      await worker.close();
+
+      expect(batches).toBe(jobCount + 1);
+      expect(Object.values(runs)).toEqual(Array(jobCount).fill(2));
+    });
+
     describe('when completed state is provided', () => {
       it('retries all completed jobs', async () => {
         await queue.waitUntilReady();
