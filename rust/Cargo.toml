@@ -28,11 +28,11 @@ name = "bullmq"
 
 [dependencies]
 redis = { version = "=1.8.5", features = ["tokio-comp", "connection-manager", "cluster-async", "script", "tokio-rustls-comp", "tls-rustls-webpki-roots"] }
-tokio = { version = "=1.54.2", features = ["full"] }
+tokio = { version = "=1.55.0", features = ["full"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-thiserror = "=2.0.21"
-uuid = { version = "=1.29.3", features = ["v4"] }
+thiserror = "=2.0.22"
+uuid = { version = "=1.30.0", features = ["v4"] }
 sha1 = "=0.11.0"
 tracing = "=0.1.45"
 jiff = { version = "=1.1.1", features = ["tzdb-bundle-always"] }
@@ -44,7 +44,7 @@ futures = "=0.3.34"
 croner = { version = "=5.1.1", default-features = false, features = ["std", "jiff"] }
 
 [dev-dependencies]
-tokio = { version = "=1.54.2", features = ["full", "test-util"] }
+tokio = { version = "=1.55.0", features = ["full", "test-util"] }
 tracing-subscriber = { version = "=0.3.24", features = ["env-filter"] }
 rand = "=0.10.5"
 url = "=2.5.9"
