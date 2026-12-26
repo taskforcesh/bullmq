@@ -267,6 +267,8 @@ export class PostgresQueueBackend
 
   /** Whether the dedicated LISTEN client is subscribed to the events channel. */
   private listeningEvents = false;
+  // '$' kept across empty reads so a re-resolve can't jump over events.
+  private resolvedEventsCursor: string | undefined;
 
   /**
    * Memoizes {@link PostgresQueueBackend.waitUntilReady} so every caller awaits
@@ -2082,10 +2084,13 @@ export class PostgresQueueBackend
     // Resolve the cursor: '$' means "only events from now on".
     let cursor: string;
     if (id === '$') {
-      const { rows } = await this.run<{ max: string }>('read_events_max', [
-        this.queueName,
-      ]);
-      cursor = rows[0].max;
+      if (this.resolvedEventsCursor === undefined) {
+        const { rows } = await this.run<{ max: string }>('read_events_max', [
+          this.queueName,
+        ]);
+        this.resolvedEventsCursor = rows[0].max;
+      }
+      cursor = this.resolvedEventsCursor;
     } else {
       cursor = id;
     }
@@ -2101,6 +2106,7 @@ export class PostgresQueueBackend
     if (events.length === 0) {
       return null as unknown as StreamReadRaw;
     }
+    this.resolvedEventsCursor = undefined;
 
     // Redis XREAD shape: [[streamKey, [[id, [k1,v1,...]], ...]]].
     return [

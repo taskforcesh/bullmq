@@ -14,6 +14,9 @@ import (
 // eventReadBatch is the most events read per round trip.
 const eventReadBatch = 100
 
+// eventRecheck bounds how long a read waits without a notification.
+const eventRecheck = time.Second
+
 // LastEventID returns the id of the newest event of the queue, or "0-0" when
 // there is none.
 func (b *Backend) LastEventID(ctx context.Context) (string, error) {
@@ -62,12 +65,6 @@ func (b *Backend) ReadEvents(ctx context.Context, lastID string, block time.Dura
 	if err := b.events.ensure(ctx); err != nil {
 		return nil, err
 	}
-	signalled := b.events.signalled()
-	events, err := b.fetchEvents(ctx, cursor)
-	if err != nil || len(events) > 0 {
-		return events, err
-	}
-
 	// As with Redis XREAD, a zero block waits until an event arrives.
 	var timeout <-chan time.Time
 	if block > 0 {
@@ -75,15 +72,25 @@ func (b *Backend) ReadEvents(ctx context.Context, lastID string, block time.Dura
 		defer t.Stop()
 		timeout = t.C
 	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-b.closing:
-		return nil, nil
-	case <-timeout:
-		return nil, nil
-	case <-signalled:
-		return b.fetchEvents(ctx, cursor)
+	// Events held back by an older open writer get no wakeup of their own.
+	recheck := time.NewTicker(eventRecheck)
+	defer recheck.Stop()
+	for {
+		signalled := b.events.signalled()
+		events, err := b.fetchEvents(ctx, cursor)
+		if err != nil || len(events) > 0 {
+			return events, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-b.closing:
+			return nil, nil
+		case <-timeout:
+			return nil, nil
+		case <-signalled:
+		case <-recheck.C:
+		}
 	}
 }
 

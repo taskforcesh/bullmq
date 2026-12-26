@@ -1077,6 +1077,9 @@ public sealed class PostgresBackend : IQueueBackend
         return Str(result.FirstMap()?.GetValueOrDefault("id")) ?? string.Empty;
     }
 
+    // "$" kept across empty reads so a re-resolve can't jump over events.
+    private string? _resolvedEventsCursor;
+
     public async Task<IReadOnlyList<EventEntry>> ReadEventsAsync(string id, double blockTimeoutSeconds)
     {
         // Stop cleanly once the backend/connection is closing rather than
@@ -1092,8 +1095,12 @@ public sealed class PostgresBackend : IQueueBackend
         var cursor = id;
         if (id == "$")
         {
-            var maxResult = await RunAsync("read_events_max", new object?[] { Name }).ConfigureAwait(false);
-            cursor = Str(maxResult.FirstMap()?.GetValueOrDefault("max")) ?? "0";
+            if (_resolvedEventsCursor == null)
+            {
+                var maxResult = await RunAsync("read_events_max", new object?[] { Name }).ConfigureAwait(false);
+                _resolvedEventsCursor = Str(maxResult.FirstMap()?.GetValueOrDefault("max")) ?? "0";
+            }
+            cursor = _resolvedEventsCursor;
         }
 
         var events = await FetchEventsAsync(cursor).ConfigureAwait(false);
@@ -1109,6 +1116,10 @@ public sealed class PostgresBackend : IQueueBackend
             events = await FetchEventsAsync(cursor).ConfigureAwait(false);
         }
 
+        if (events.Count > 0)
+        {
+            _resolvedEventsCursor = null;
+        }
         return events;
     }
 
