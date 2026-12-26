@@ -1,0 +1,22 @@
+# Maven
+target/
+*.class
+
+# Node.js cross-runtime harness dependencies
+cross-runtime/node_modules/
+
+# IDE
+.classpath
+.settings/
+*.iml
+.idea/
+*.ipr
+*.iws
+
+# Logs
+*.log
+hs_err_pid*
+
+# OS
+.DS_Store
+Thumbs.db
