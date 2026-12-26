@@ -2512,10 +2512,10 @@ create-require@^1.1.0:
   resolved "https://registry.yarnpkg.com/create-require/-/create-require-1.1.1.tgz#c1d7e8f1e5f6cfc9ff65f9cd352d37348756c333"
   integrity sha512-dcKFX3jn0MpIaXjisoRvexIJVEKzaq7z2rZKxf+MSr9TkdmHmsU4m2lcLojrj/FHl8mk5VxMmYA+ftRkP/3oKQ==
 
-cron-parser@5.10.7:
-  version "5.10.7"
-  resolved "https://registry.yarnpkg.com/cron-parser/-/cron-parser-5.10.7.tgz#e0260cc6dad40e3465329f2b21c09e8902e01781"
-  integrity sha512-ST6Y7vq40qyah/5sGTKpj2DpABiRL9khy8xC+amICUXbwAWXzzzWs11wxyV/hG+SVQHMLyUKRxBZpqElsJo8+Q==
+cron-parser@5.11.0:
+  version "5.11.0"
+  resolved "https://registry.yarnpkg.com/cron-parser/-/cron-parser-5.11.0.tgz#4dfa54671a71aa3078c0c8c73d5750f2046c5761"
+  integrity sha512-xdyeE3iQWwgRPaS3DJfVD/ZJ5doAdR6xZ8nSXxwWhfupKAUJ32kJKSYGycYl7BWNWoZUXsXKnizs/GcR2DkHyA==
   dependencies:
     luxon "^3.7.2"
 
@@ -3237,13 +3237,22 @@ glob2base@0.0.12:
   dependencies:
     find-index "^0.1.1"
 
-glob@15.0.10, glob@^13.0.6, glob@^14.0.3, glob@^14.0.5:
+glob@15.0.10, glob@^13.0.6, glob@^14.0.5:
   version "15.0.10"
   resolved "https://registry.yarnpkg.com/glob/-/glob-15.0.10.tgz#b718f407fbd519cff99f6e674f68fe9c7b9eeb5a"
   integrity sha512-hl78sqljbrc9wePN2ymY7j+5MHz9cke4ts6N8mz319Iviiky46bDXhtP1mInQgxegnnF87aINzYCv+JKpPxA2Q==
   dependencies:
     minimatch "^11.0.22"
     path-scurry "^4.1.5"
+
+glob@^14.0.3:
+  version "14.0.9"
+  resolved "https://registry.yarnpkg.com/glob/-/glob-14.0.9.tgz#be87ef7a3dbf685daa142223d1df18bfb8587566"
+  integrity sha512-b/6Wnp44YaDWEjgsUduPeOq2X/1/ZvhRpSOwKI5+QpCtLKGpCydMXuQDcmiqFOVosTOoI+g7vXwZrmpz9bU9Lw==
+  dependencies:
+    minimatch "^11.0.8"
+    minipass "^7.1.3"
+    path-scurry "^3.0.0"
 
 glob@^15.0.0:
   version "15.0.0"
@@ -5880,10 +5889,10 @@ tapable@^2.3.3:
   resolved "https://registry.yarnpkg.com/tapable/-/tapable-2.3.3.tgz#5da7c9992c46038221267985ab28421a8879f160"
   integrity sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==
 
-tar@8.1.10, tar@^7.4.3, tar@^7.5.1, tar@^7.5.22, tar@^7.5.7:
-  version "8.1.10"
-  resolved "https://registry.yarnpkg.com/tar/-/tar-8.1.10.tgz#2a82bea85f361e3cbd1009643cab6ef57bf23168"
-  integrity sha512-2IlAw0dLp0+kNuJYBrd8mqvIWu7TBJUY3+C0iJW2FvjIKGlzxwVVGN37xrdjvMzCmwxBgDSSYUjJa5LvAvw5Cg==
+tar@8.1.12, tar@^7.4.3, tar@^7.5.1, tar@^7.5.22, tar@^7.5.7:
+  version "8.1.12"
+  resolved "https://registry.yarnpkg.com/tar/-/tar-8.1.12.tgz#1f7eeefc430a9ce82f51f59ff294d10bd0dfa08e"
+  integrity sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==
 
 temp-dir@^3.0.0:
   version "3.0.0"

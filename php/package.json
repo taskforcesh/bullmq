@@ -69,9 +69,9 @@
     "ajv": "8.20.0",
     "brace-expansion": "5.1.6",
     "fast-uri": "4.2.4",
-    "minimatch": "11.0.19",
+    "minimatch": "11.0.22",
     "picomatch": "4.0.7",
-    "tar": "8.1.10",
+    "tar": "8.1.12",
     "**/npm/glob": "15.0.10"
   }
 }

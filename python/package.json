@@ -66,9 +66,9 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "brace-expansion": "5.1.6",
-    "minimatch": "11.0.19",
+    "minimatch": "11.0.22",
     "picomatch": "4.0.7",
-    "tar": "8.1.10",
+    "tar": "8.1.12",
     "smol-toml": "1.9.1",
     "**/npm/glob": "15.0.10"
   }
