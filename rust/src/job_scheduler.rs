@@ -5,7 +5,7 @@
 
 use crate::error::Error;
 use crate::options::JobOptions;
-use chrono::{TimeZone, Utc};
+use jiff::{tz::TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -117,28 +117,20 @@ pub fn next_cron_millis(
         _ => now_ms,
     };
 
-    let next = if let Some(tz_str) = tz {
-        let tz: chrono_tz::Tz = tz_str
-            .parse()
-            .map_err(|_| Error::InvalidConfig(format!("invalid timezone: {}", tz_str)))?;
-        let dt = tz
-            .timestamp_millis_opt(reference_ms as i64)
-            .single()
-            .ok_or_else(|| {
-                Error::InvalidConfig("ambiguous or invalid timestamp for timezone".to_string())
-            })?;
-        cron.find_next_occurrence(&dt, false)
-            .map_err(|e| Error::InvalidConfig(format!("cron iteration error: {}", e)))?
-            .timestamp_millis() as u64
-    } else {
-        let dt = Utc
-            .timestamp_millis_opt(reference_ms as i64)
-            .single()
-            .ok_or_else(|| Error::InvalidConfig("invalid timestamp".to_string()))?;
-        cron.find_next_occurrence(&dt, false)
-            .map_err(|e| Error::InvalidConfig(format!("cron iteration error: {}", e)))?
-            .timestamp_millis() as u64
+    let tz = match tz {
+        Some(tz_str) => TimeZone::get(tz_str)
+            .map_err(|_| Error::InvalidConfig(format!("invalid timezone: {}", tz_str)))?,
+        None => TimeZone::UTC,
     };
+    let reference = Timestamp::from_millisecond(reference_ms as i64)
+        .map_err(|_| Error::InvalidConfig("invalid timestamp".to_string()))?
+        .to_zoned_datetime(tz);
+
+    let next = cron
+        .find_next_occurrence(&reference, false)
+        .map_err(|e| Error::InvalidConfig(format!("cron iteration error: {}", e)))?
+        .timestamp()
+        .as_millisecond() as u64;
 
     Ok(Some(next))
 }
