@@ -4,6 +4,12 @@
 
 * **deps:** update security patches [python] [security] [python] ([#5376](https://github.com/taskforcesh/bullmq/issues/5376)) ([c5943e6](https://github.com/taskforcesh/bullmq/commit/c5943e6c172fc053f405878ae555c7707e13f6fa))
 
+## [3.8.3](https://github.com/taskforcesh/bullmq/compare/vpy3.8.2...vpy3.8.3) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update dependency croniter to v8 [security] [python] ([#5382](https://github.com/taskforcesh/bullmq/issues/5382)) ([3188e24](https://github.com/taskforcesh/bullmq/commit/3188e24daa7a1ef5ec804540571fa27ae4878b70))
+
 ## [3.8.2](https://github.com/taskforcesh/bullmq/compare/vpy3.8.1...vpy3.8.2) (2026-12-26)
 
 ### Bug Fixes
