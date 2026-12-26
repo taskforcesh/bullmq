@@ -46,6 +46,7 @@ export default defineConfig([
     '**/node_modules',
     // Generated at build time by scripts/generateSqlScripts.js (inlined SQL).
     'src/postgres/sql-scripts.ts',
+    'src/sqlite/sql-scripts.ts',
     'dist',
     'elixir/deps',
     'php/vendor',
