@@ -11,6 +11,14 @@ import (
 
 const blockingPollInterval = time.Second
 
+// minBlockTimeout is the shortest timeout sent to BZPOPMIN. Redis servers
+// without redis/redis#11688 truncate the timeout to whole milliseconds after a
+// lossy conversion, so 0.001 seconds becomes 0, which means "block forever",
+// while 0.002 becomes 1ms. The reported version cannot tell the two apart: AWS
+// ElastiCache reports 7.1.0 and lacks the fix that shipped in Redis 7.0.8
+// (#3516).
+const minBlockTimeout = 2 * time.Millisecond
+
 // MoveToActive atomically moves the next job to the active list and locks it.
 // The result carries a nil Job when none is available, with the rate limit or
 // the next delayed job that explains why.
@@ -217,10 +225,11 @@ func (b *Backend) WaitForJob(ctx context.Context, timeout time.Duration) (bullmq
 			// preserved; the typed helper in go-redis rounds them up to a full
 			// second. The dedicated client's read timeout outlasts the block while
 			// still guarding against a dead socket.
+			block := max(wait, minBlockTimeout)
 			var reply any
 			err = b.interruptible(ctx, func() error {
 				var e error
-				reply, e = b.blocking.Do(ctx, "bzpopmin", marker, wait.Seconds()).Result()
+				reply, e = b.blocking.Do(ctx, "bzpopmin", marker, block.Seconds()).Result()
 				return e
 			})
 			if err == nil {

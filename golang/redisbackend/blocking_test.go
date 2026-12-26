@@ -90,6 +90,47 @@ func TestWaitForJobBlocksForTheWholeTimeout(t *testing.T) {
 	}
 }
 
+// bzpopminTimeouts records the timeout argument of every BZPOPMIN.
+type bzpopminTimeouts struct {
+	commandCounter
+	seconds []float64
+}
+
+func (r *bzpopminTimeouts) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if args := cmd.Args(); strings.EqualFold(cmd.Name(), "bzpopmin") {
+			r.seconds = append(r.seconds, args[len(args)-1].(float64))
+		}
+		return next(ctx, cmd)
+	}
+}
+
+// Redis servers without redis/redis#11688 block forever on a 0.001 timeout,
+// and AWS ElastiCache is one of them although it reports 7.1.0 (#3516).
+func TestWaitForJobNeverBlocksForLessThanTwoMilliseconds(t *testing.T) {
+	requireRedis(t)
+	q := newTestQueue(t, Options{})
+	b, _ := newBlockingTestBackend(t, q.Name(), 5*time.Second, "bzpopmin")
+	timeouts := &bzpopminTimeouts{}
+	b.blocking.AddHook(timeouts)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for _, timeout := range []time.Duration{0, time.Millisecond, 2 * time.Millisecond} {
+		if _, err := b.WaitForJob(ctx, timeout); err != nil {
+			t.Fatalf("WaitForJob(%v): %v", timeout, err)
+		}
+	}
+	if len(timeouts.seconds) == 0 {
+		t.Fatal("no BZPOPMIN was sent")
+	}
+	for _, s := range timeouts.seconds {
+		if s < 0.002 {
+			t.Errorf("BZPOPMIN sent with a timeout of %v seconds, want at least 0.002", s)
+		}
+	}
+}
+
 // Cancelling the context interrupts a long blocking wait at once, and the
 // backend keeps working (on a new, named connection) afterwards.
 func TestWaitForJobIsInterruptedByCancellation(t *testing.T) {

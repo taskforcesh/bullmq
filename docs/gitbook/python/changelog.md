@@ -1,3 +1,15 @@
+## [3.8.2](https://github.com/taskforcesh/bullmq/compare/vpy3.8.1...vpy3.8.2) (2026-12-26)
+
+### Bug Fixes
+
+* **worker:** expose the stored finish time in completed events [python] ([#5416](https://github.com/taskforcesh/bullmq/issues/5416)) ([03ac567](https://github.com/taskforcesh/bullmq/commit/03ac5675b11084bea8a6a9f9a242dea138108fa6))
+
+## [3.8.1](https://github.com/taskforcesh/bullmq/compare/vpy3.8.0...vpy3.8.1) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** never block for less than 2ms [python] [elixir] [rust] [golang] ([#5423](https://github.com/taskforcesh/bullmq/issues/5423)) ref [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([25cecd9](https://github.com/taskforcesh/bullmq/commit/25cecd9922af15710f064361af69d2ba72b74ae8))
+
 # [3.8.0](https://github.com/taskforcesh/bullmq/compare/vpy3.7.2...vpy3.8.0) (2026-12-22)
 
 
