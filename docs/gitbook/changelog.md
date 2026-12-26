@@ -1,3 +1,16 @@
+## [6.9.2](https://github.com/taskforcesh/bullmq/compare/v6.9.1...v6.9.2) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** always use 0.002 as minimum block timeout fixes [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([#5149](https://github.com/taskforcesh/bullmq/issues/5149)) ([ecd760c](https://github.com/taskforcesh/bullmq/commit/ecd760ccd46916d632ccd0fec7ddca1fcf484c72))
+
+## [6.9.1](https://github.com/taskforcesh/bullmq/compare/v6.9.0...v6.9.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** remediate Vanta vulnerabilities ([#5407](https://github.com/taskforcesh/bullmq/issues/5407)) ([b61829c](https://github.com/taskforcesh/bullmq/commit/b61829c77d311bb177b00d0408e0ef75b6167cc6)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705)
+
 # [6.8.0](https://github.com/taskforcesh/bullmq/compare/v6.7.16...v6.8.0) (2026-12-19)
 
 

@@ -1,3 +1,9 @@
+## [2.5.4](https://github.com/taskforcesh/bullmq/compare/vex2.5.3...vex2.5.4) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** never block for less than 2ms [python] [elixir] [rust] [golang] ([#5423](https://github.com/taskforcesh/bullmq/issues/5423)) ref [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([25cecd9](https://github.com/taskforcesh/bullmq/commit/25cecd9922af15710f064361af69d2ba72b74ae8))
+
 ## [2.5.3](https://github.com/taskforcesh/bullmq/compare/vex2.5.2...vex2.5.3) (2026-12-19)
 
 

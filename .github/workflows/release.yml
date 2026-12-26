@@ -210,7 +210,7 @@ jobs:
         uses: erlef/setup-beam@v1.24.1
         with:
           elixir-version: 'v1.20.5'
-          otp-version: '29.2'
+          otp-version: '29.2.1'
       - name: Copy runtime artifacts for Elixir
         if: ${{ contains(env.commitmsg, '[elixir]') || contains(env.commitmsg, '(elixir)') }}
         run: |
