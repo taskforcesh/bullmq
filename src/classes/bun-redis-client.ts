@@ -454,7 +454,7 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
   }
 
   disconnect(reconnect?: boolean): void {
-    if (this.closed && !reconnect) {
+    if (this.closing && !reconnect) {
       return;
     }
 
@@ -493,7 +493,7 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
   }
 
   async quit(): Promise<string> {
-    if (this.closed) {
+    if (this.closing) {
       setImmediate(() => {
         this.emit('end');
         this.emit('close');
