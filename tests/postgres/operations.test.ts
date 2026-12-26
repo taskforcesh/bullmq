@@ -1362,14 +1362,15 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob({ delay: 50 }), '');
+      // Long enough for the checks below to run before the job is due.
+      const id = await backend.addJob(makeJob({ delay: 1000 }), '');
       expect(await backend.getState(id)).toBe('delayed');
 
       // Not due yet.
       const [early] = await backend.moveToActive(token);
       expect(early).toBeNull();
 
-      await new Promise(r => setTimeout(r, 80));
+      await new Promise(r => setTimeout(r, 1050));
 
       const [jobData, claimedId] = await backend.moveToActive(token);
       expect(claimedId).toBe(id);
