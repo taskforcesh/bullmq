@@ -121,6 +121,16 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 14,
+    name: '0014_move_to_active_promotion_locks',
+    // Function-body fix only (CREATE OR REPLACE, identical signature and
+    // result). The promotion of due delayed jobs skips rows locked by another
+    // transaction instead of waiting for them, so clients from the same major
+    // keep working against the updated schema.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_move_to_active_promotion_locks.sql'),
+  },
 ];
 
 /**
