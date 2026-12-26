@@ -2486,10 +2486,15 @@ defmodule BullMQ.Worker do
         # This matches Node.js behavior: only one blocking call when queue is empty
         start_blocking_wait(state)
 
+      # Free slots exist but some work is still in flight. Wait on the queue
+      # marker for the next job instead of spawning a worker immediately: an
+      # immediate respawn livelocks an idle queue, because every spawned worker
+      # finds nothing, reports `worker_stopped`, and the coordinator refills the
+      # slot again without ever reaching the blocking wait above. That spin burns
+      # roughly a core per idle queue. The marker wakes us as soon as a job is
+      # added, so pick-up latency is unchanged.
       true ->
-        # Some workers still running or have active jobs, trigger fetch for any free slots
-        send(self(), :fetch_jobs)
-        {:noreply, state}
+        start_blocking_wait(state)
     end
   end
 
