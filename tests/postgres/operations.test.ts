@@ -1515,6 +1515,64 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  it('changeDelay reports a delayed job removed while it waits and publishes no event', async () => {
+    const backend = newBackend();
+    const remover = await pool.connect();
+    const outcome: { error?: Error } = {};
+    let changing: Promise<void> | undefined;
+    try {
+      await backend.waitUntilReady();
+      const id = await backend.addJob(makeJob({ delay: 60_000 }), '');
+      const queue = backend.qualifiedName;
+      await remover.query(`SET search_path TO "${schema}"`);
+
+      const delayedEvents = async () => {
+        const { rows } = await pool.query<{ n: string }>(
+          `SELECT count(*) AS n FROM "${schema}".event
+           WHERE queue = $1 AND event = 'delayed'`,
+          [queue],
+        );
+        return Number(rows[0].n);
+      };
+      // Adding the delayed job published the first one.
+      expect(await delayedEvents()).toBe(1);
+
+      // Another session removes the job and holds the row until it commits.
+      const { rows: removerPid } = await remover.query<{ pid: number }>(
+        'SELECT pg_backend_pid() AS pid',
+      );
+      await remover.query('BEGIN');
+      await remover.query('SELECT remove($1, $2, false)', [queue, id]);
+
+      changing = backend.changeDelay(id, 5_000).catch((error: Error) => {
+        outcome.error = error;
+      });
+      // change_delay is now stuck behind the removal's row lock.
+      await vi.waitFor(async () => {
+        const { rows } = await pool.query<{ n: string }>(
+          'SELECT count(*) AS n FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))',
+          [removerPid[0].pid],
+        );
+        expect(Number(rows[0].n)).toBeGreaterThan(0);
+      });
+      await remover.query('COMMIT');
+
+      // Same outcome as changeDelay on a job that never existed.
+      await changing;
+      expect(outcome.error?.message).toBe(
+        `Missing key for job ${id}. changeDelay`,
+      );
+      expect(await delayedEvents()).toBe(1);
+    } finally {
+      await remover.query('ROLLBACK');
+      if (changing) {
+        await changing;
+      }
+      remover.release();
+      await backend.close();
+    }
+  });
+
   describe('deduplication when the winner job no longer exists', () => {
     const dedupJob = (dedupId: string) =>
       makeJob({
