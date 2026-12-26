@@ -1104,8 +1104,8 @@ default). `Queue.TrimEvents(ctx, n)` trims it to about `n` events, as Node's
 `trimEvents` does, and returns how many it removed. On Redis the trim is
 approximate (`XTRIM MAXLEN ~`): whole stream nodes go, so a few more than `n`
 events may be left. The PostgreSQL backend returns an error matching
-`bullmq.ErrNotSupported`, as Node's does; it trims the stream to
-`EventsMaxLen` as it adds events.
+`bullmq.ErrNotSupported`; it trims the stream to about `EventsMaxLen` as it
+adds events.
 
 ## Flows
 

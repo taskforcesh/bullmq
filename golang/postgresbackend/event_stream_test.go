@@ -9,7 +9,7 @@ import (
 	bullmq "github.com/taskforcesh/bullmq-go"
 )
 
-// As in Node's PostgreSQL backend, TrimEvents is not supported.
+// The PostgreSQL backend doesn't support TrimEvents yet.
 func TestTrimEventsIsNotSupported(t *testing.T) {
 	url := testURL(t)
 	ctx := testCtx(t)

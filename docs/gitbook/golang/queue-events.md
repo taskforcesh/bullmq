@@ -118,7 +118,7 @@ log.Printf("trimmed %d events", removed)
 
 On Redis the trim is approximate (`XTRIM MAXLEN ~`): whole stream nodes go,
 so a few more than `n` events may be left. The PostgreSQL backend returns an
-error matching `bullmq.ErrNotSupported`, as Node's does; it trims the stream
-to `EventsMaxLen` as it adds events.
+error matching `bullmq.ErrNotSupported`; it trims the stream to about
+`EventsMaxLen` as it adds events.
 
 See also the [Events guide](../guide/events/).

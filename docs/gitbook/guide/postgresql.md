@@ -275,6 +275,12 @@ The PostgreSQL backend maps BullMQ's primitives onto PostgreSQL features:
 - The blocking _wait-for-job_ primitive (the Redis `BZPOPMIN`) is implemented
   with `LISTEN`/`NOTIFY`: producers `NOTIFY` a channel and each worker blocks on
   a dedicated `LISTEN` connection until it is woken (or a timeout elapses).
+- Events are rows in a table. Each queue is trimmed to
+  `streams.events.maxLen` of them (10,000 by default) from time to time as events
+  are added, so it usually holds up to a few hundred more. A queue that shares
+  its schema with busier ones can keep fewer.
+  [`trimEvents`](events/README.md#manual-trim-events) keeps exactly the newest
+  ones you ask for.
 - Each backend uses a `pg.Pool` for regular, short-lived queries plus one
   dedicated, long-lived `LISTEN` connection.
 
