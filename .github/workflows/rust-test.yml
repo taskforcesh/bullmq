@@ -30,6 +30,7 @@ jobs:
             rust:
               - 'rust/**'
               - 'src/commands/**'
+              - 'src/postgres/**'
               - '.github/workflows/rust-test.yml'
 
   test:
@@ -45,6 +46,19 @@ jobs:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      postgres:
+        image: postgres:18-alpine
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bullmq_test
+        options: >-
+          --health-cmd "pg_isready -U postgres -d bullmq_test"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
@@ -64,6 +78,7 @@ jobs:
           yarn install --frozen-lockfile --non-interactive
           yarn generate:raw:scripts
           yarn copy:lua:rust
+          yarn copy:sql:rust
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -87,7 +102,9 @@ jobs:
 
       - name: Run Clippy
         working-directory: rust
-        run: cargo clippy --all-targets -- -D warnings
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --features postgres -- -D warnings
 
       - name: Build
         working-directory: rust
@@ -124,10 +141,11 @@ jobs:
         env:
           REDIS_URL: redis://127.0.0.1:6379
           REDIS_CLUSTER_NODES: redis://127.0.0.1:7000,redis://127.0.0.1:7001,redis://127.0.0.1:7002
-        run: cargo test --all-targets
+          POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/bullmq_test
+        run: cargo test --all-targets --features postgres
 
       - name: Build documentation
         working-directory: rust
         env:
           RUSTDOCFLAGS: '-D missing_docs'
-        run: cargo doc --no-deps
+        run: cargo doc --no-deps --features postgres

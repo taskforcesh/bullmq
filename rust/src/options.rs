@@ -4,6 +4,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::backend::BackendFactory;
 use crate::types::{BackoffStrategy, KeepJobs, RemoveOnFinish};
 
 /// Repeat options stored within a job's options (parsed from Redis).
@@ -419,16 +420,22 @@ impl std::fmt::Debug for RedisConnectionOptions {
 }
 
 /// Options for creating a Queue.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct QueueOptions {
-    /// Redis connection configuration.
+    /// Redis connection configuration. Ignored when [`backend`](Self::backend)
+    /// is set.
     pub connection: RedisConnectionOptions,
-    /// Key prefix for all queue keys.
+    /// Key prefix for all queue keys. Ignored when [`backend`](Self::backend) is
+    /// set.
     pub prefix: String,
     /// Default job options applied to all jobs added to this queue.
     pub default_job_options: JobOptions,
     /// Skip Redis version validation.
     pub skip_version_check: bool,
+    /// Builds the [`Backend`](crate::Backend) of the queue. When `None` (the
+    /// default), a Redis backend is built from [`connection`](Self::connection)
+    /// and [`prefix`](Self::prefix).
+    pub backend: Option<Arc<dyn BackendFactory>>,
 }
 
 impl Default for QueueOptions {
@@ -438,7 +445,20 @@ impl Default for QueueOptions {
             prefix: "bull".to_string(),
             default_job_options: JobOptions::default(),
             skip_version_check: false,
+            backend: None,
         }
+    }
+}
+
+impl std::fmt::Debug for QueueOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("QueueOptions")
+            .field("connection", &self.connection)
+            .field("prefix", &self.prefix)
+            .field("default_job_options", &self.default_job_options)
+            .field("skip_version_check", &self.skip_version_check)
+            .field("backend", &self.backend.is_some())
+            .finish()
     }
 }
 
@@ -474,15 +494,28 @@ impl QueueOptions {
         self.skip_version_check = true;
         self
     }
+
+    /// Use a custom [`BackendFactory`] instead of building a Redis backend from
+    /// [`connection`](Self::connection) and [`prefix`](Self::prefix).
+    pub fn backend(mut self, factory: Arc<dyn BackendFactory>) -> Self {
+        self.backend = Some(factory);
+        self
+    }
 }
 
 /// Options for creating a Worker.
 #[derive(Clone)]
 pub struct WorkerOptions {
-    /// Redis connection configuration.
+    /// Redis connection configuration. Ignored when [`backend`](Self::backend)
+    /// is set.
     pub connection: RedisConnectionOptions,
-    /// Key prefix for all queue keys.
+    /// Key prefix for all queue keys. Ignored when [`backend`](Self::backend) is
+    /// set.
     pub prefix: String,
+    /// Builds the [`Backend`](crate::Backend) of the worker. When `None` (the
+    /// default), a Redis backend is built from [`connection`](Self::connection)
+    /// and [`prefix`](Self::prefix).
+    pub backend: Option<Arc<dyn BackendFactory>>,
     /// Optional worker name (stored on processed jobs).
     pub name: Option<String>,
     /// Number of jobs processed concurrently.
@@ -552,6 +585,7 @@ impl Default for WorkerOptions {
         Self {
             connection: RedisConnectionOptions::default(),
             prefix: "bull".to_string(),
+            backend: None,
             name: None,
             concurrency: 1,
             lock_duration: 30_000,
@@ -583,6 +617,7 @@ impl std::fmt::Debug for WorkerOptions {
             .field("drain_delay", &self.drain_delay)
             .field("autorun", &self.autorun)
             .field("backoff_strategy", &self.backoff_strategy.is_some())
+            .field("backend", &self.backend.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -616,6 +651,13 @@ impl WorkerOptions {
     /// Set the key prefix for all queue keys.
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
+        self
+    }
+
+    /// Use a custom [`BackendFactory`] instead of building a Redis backend from
+    /// [`connection`](Self::connection) and [`prefix`](Self::prefix).
+    pub fn backend(mut self, factory: Arc<dyn BackendFactory>) -> Self {
+        self.backend = Some(factory);
         self
     }
 
