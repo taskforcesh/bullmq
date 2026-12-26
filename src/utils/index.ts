@@ -326,14 +326,23 @@ export const parseObjectValues = (obj: {
 };
 
 const getCircularReplacer = (rootReference: any) => {
-  const references = new WeakSet();
-  references.add(rootReference);
-  return (_: string, value: any) => {
+  // Only ancestors of the current value count as circular. A shared
+  // reference that appears in two sibling places is not a cycle and must
+  // be serialized in full both times, so track the path from the root
+  // instead of every object seen so far. The root error itself is seeded
+  // because errorToJSON stringifies a shallow copy of it: a property that
+  // points back at the original error is circular even though the copy
+  // is a different object.
+  const ancestors: any[] = [rootReference];
+  return function (this: any, _: string, value: any) {
     if (typeof value === 'object' && value !== null) {
-      if (references.has(value)) {
+      while (ancestors.length > 1 && ancestors[ancestors.length - 1] !== this) {
+        ancestors.pop();
+      }
+      if (ancestors.includes(value)) {
         return '[Circular]';
       }
-      references.add(value);
+      ancestors.push(value);
     }
     return value;
   };
