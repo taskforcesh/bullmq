@@ -11,6 +11,13 @@
 
 * **deps:** remediate Vanta vulnerabilities ([#5407](https://github.com/taskforcesh/bullmq/issues/5407)) ([b61829c](https://github.com/taskforcesh/bullmq/commit/b61829c77d311bb177b00d0408e0ef75b6167cc6)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705)
 
+# [6.9.0](https://github.com/taskforcesh/bullmq/compare/v6.8.0...v6.9.0) (2026-12-19)
+
+
+### Features
+
+* **metrics:** mesure job addition rate ([#5339](https://github.com/taskforcesh/bullmq/issues/5339)) ([5490951](https://github.com/taskforcesh/bullmq/commit/54909514a343ac7f3be84fc1fde4b09e235c6f62))
+
 # [6.8.0](https://github.com/taskforcesh/bullmq/compare/v6.7.16...v6.8.0) (2026-12-19)
 
 
