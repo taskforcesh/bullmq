@@ -1,3 +1,15 @@
+## [3.8.3](https://github.com/taskforcesh/bullmq/compare/vpy3.8.2...vpy3.8.3) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update dependency croniter to v8 [security] [python] ([#5382](https://github.com/taskforcesh/bullmq/issues/5382)) ([3188e24](https://github.com/taskforcesh/bullmq/commit/3188e24daa7a1ef5ec804540571fa27ae4878b70))
+
+## [3.8.2](https://github.com/taskforcesh/bullmq/compare/vpy3.8.1...vpy3.8.2) (2026-12-26)
+
+### Bug Fixes
+
+* **worker:** expose the stored finish time in completed events [python] ([#5416](https://github.com/taskforcesh/bullmq/issues/5416)) ([03ac567](https://github.com/taskforcesh/bullmq/commit/03ac5675b11084bea8a6a9f9a242dea138108fa6))
+
 ## [3.8.1](https://github.com/taskforcesh/bullmq/compare/vpy3.8.0...vpy3.8.1) (2026-12-25)
 
 ### Bug Fixes
