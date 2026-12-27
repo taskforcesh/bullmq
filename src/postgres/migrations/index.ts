@@ -121,6 +121,13 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 14,
+    name: '0014_retention_keep_count',
+    // Function-body fix only (CREATE OR REPLACE, identical signature).
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_retention_keep_count.sql'),
+  },
 ];
 
 /**
