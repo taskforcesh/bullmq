@@ -4,6 +4,44 @@ import { Child } from './child';
 import { ChildPool } from './child-pool';
 import { Job } from './job';
 
+const BUSY_CHILD_TIMEOUT = 30_000;
+
+// The job is over for the parent, but the child is still running it. Give it
+// back to the pool only once it says it is done, and kill it if it never does.
+const releaseWhenFinished = (child: Child, childPool: ChildPool) => {
+  const onMessage = (msg: ChildMessage) => {
+    if (
+      msg.cmd === ParentCommand.Completed ||
+      msg.cmd === ParentCommand.Failed
+    ) {
+      cleanUp();
+      childPool.release(child);
+    }
+  };
+
+  const onExit = () => {
+    cleanUp();
+  };
+
+  const timeout = setTimeout(async () => {
+    cleanUp();
+    try {
+      await childPool.kill(child, 'SIGKILL');
+    } catch (err) {
+      console.error('Failed to kill busy child:', err);
+    }
+  }, BUSY_CHILD_TIMEOUT);
+
+  const cleanUp = () => {
+    clearTimeout(timeout);
+    child.off('message', onMessage);
+    child.off('exit', onExit);
+  };
+
+  child.on('message', onMessage);
+  child.on('exit', onExit);
+};
+
 const sandbox = <T, R, N extends string>(
   processFile: any,
   childPool: ChildPool,
@@ -17,6 +55,7 @@ const sandbox = <T, R, N extends string>(
     let msgHandler: any;
     let exitHandler: any;
     let abortHandler: (() => void) | undefined;
+    let finished = false;
     try {
       const done: Promise<R> = new Promise((resolve, reject) => {
         const initChild = async () => {
@@ -33,6 +72,13 @@ const sandbox = <T, R, N extends string>(
             child.on('exit', exitHandler);
 
             msgHandler = async (msg: ChildMessage) => {
+              if (
+                msg.cmd === ParentCommand.Completed ||
+                msg.cmd === ParentCommand.Failed
+              ) {
+                finished = true;
+              }
+
               try {
                 switch (msg.cmd) {
                   case ParentCommand.Completed:
@@ -173,7 +219,11 @@ const sandbox = <T, R, N extends string>(
         child.off('message', msgHandler);
         child.off('exit', exitHandler);
         if (child.exitCode === null && child.signalCode === null) {
-          childPool.release(child);
+          if (finished) {
+            childPool.release(child);
+          } else {
+            releaseWhenFinished(child, childPool);
+          }
         }
       }
     }

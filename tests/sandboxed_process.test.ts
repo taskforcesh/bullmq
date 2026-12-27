@@ -10,6 +10,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import {
@@ -266,13 +267,98 @@ describe('Sandbox error message handling', () => {
 
     const fakeChildPool: any = {
       retain: async () => fakeChild,
-      release: () => {},
+      release: vi.fn(),
     };
 
     const processFn = sandbox('fake-process-file', fakeChildPool);
     const fakeJob: any = { asJSONSandbox: () => ({}) };
 
     await expect(processFn(fakeJob)).rejects.toThrow(reason);
+
+    // A busy child sends Error to refuse a job, so it is not finished.
+    expect(fakeChildPool.release).not.toHaveBeenCalled();
+    fakeChild.emit('exit', 0, null);
+  });
+});
+
+describe('Sandbox release of a child that is still busy', () => {
+  let fakeChild: any;
+  let fakeChildPool: any;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+
+    fakeChild = new EventEmitter();
+    fakeChild.exitCode = null;
+    fakeChild.signalCode = null;
+    fakeChild.send = () => {
+      // The child reports progress and keeps running.
+      queueMicrotask(() => {
+        fakeChild.emit('message', { cmd: ParentCommand.Progress, value: 10 });
+      });
+    };
+
+    fakeChildPool = {
+      retain: async () => fakeChild,
+      release: vi.fn(),
+      kill: vi.fn(async () => {}),
+    };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // The parent gives up on the job because it cannot save the progress.
+  async function failJobWhileChildIsBusy() {
+    const processFn = sandbox('fake-process-file', fakeChildPool);
+    const fakeJob: any = {
+      asJSONSandbox: () => ({}),
+      updateProgress: async () => {
+        throw new Error('READONLY');
+      },
+    };
+
+    await expect(processFn(fakeJob)).rejects.toThrow('READONLY');
+  }
+
+  for (const command of ['Completed', 'Failed'] as const) {
+    it(`releases the child only after it sends ${command}`, async () => {
+      await failJobWhileChildIsBusy();
+      expect(fakeChildPool.release).not.toHaveBeenCalled();
+
+      fakeChild.emit('message', { cmd: ParentCommand[command] });
+      expect(fakeChildPool.release).toHaveBeenCalledWith(fakeChild);
+
+      vi.advanceTimersByTime(30_000);
+      expect(fakeChildPool.kill).not.toHaveBeenCalled();
+    });
+  }
+
+  it('kills the child if it does not finish within 30 seconds', async () => {
+    await failJobWhileChildIsBusy();
+
+    vi.advanceTimersByTime(29_999);
+    expect(fakeChildPool.kill).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1);
+    expect(fakeChildPool.kill).toHaveBeenCalledWith(fakeChild, 'SIGKILL');
+
+    fakeChild.emit('message', { cmd: ParentCommand.Completed });
+    expect(fakeChildPool.release).not.toHaveBeenCalled();
+  });
+
+  it('does nothing else if the child exits by itself', async () => {
+    await failJobWhileChildIsBusy();
+
+    fakeChild.exitCode = 1;
+    fakeChild.emit('exit', 1, null);
+    vi.advanceTimersByTime(30_000);
+
+    expect(fakeChildPool.release).not.toHaveBeenCalled();
+    expect(fakeChildPool.kill).not.toHaveBeenCalled();
+    expect(fakeChild.listenerCount('message')).toBe(0);
+    expect(fakeChild.listenerCount('exit')).toBe(0);
   });
 });
 
@@ -1510,6 +1596,49 @@ function sandboxProcessTests(
         process.env.variable = undefined;
         await worker.close();
       });
+    });
+
+    it('does not reuse a child that is still busy after a failed command', async () => {
+      const processFile =
+        __dirname + '/fixtures/fixture_processor_slow_progress.js';
+
+      const updateProgress = vi
+        .spyOn(Job.prototype, 'updateProgress')
+        .mockRejectedValueOnce(new Error('READONLY'));
+
+      const worker = new Worker(queueName, processFile, {
+        connection,
+        prefix,
+        drainDelay: 1,
+        useWorkerThreads,
+      });
+
+      try {
+        const slowFailed = new Promise<Error>(resolve => {
+          worker.once('failed', (job, err) => resolve(err));
+        });
+        await queue.add('slow', {});
+        expect((await slowFailed).message).toBe('READONLY');
+
+        const fastCompleted = new Promise((resolve, reject) => {
+          worker.once('completed', (job, value) => resolve(value));
+          worker.once('failed', (job, err) => reject(err));
+        });
+        await queue.add('fast', {});
+        expect(await fastCompleted).toBe('fast');
+
+        // The busy child goes back to the pool once its slow run ends.
+        await vi.waitFor(
+          () => {
+            expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
+            expect(worker['childPool'].getAllFree()).toHaveLength(2);
+          },
+          { timeout: 5000 },
+        );
+      } finally {
+        updateProgress.mockRestore();
+        await worker.close();
+      }
     });
 
     it('includes queueName', async () => {
