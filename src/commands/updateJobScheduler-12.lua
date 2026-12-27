@@ -52,7 +52,7 @@ if prevMillis then
     prevMillis = tonumber(prevMillis)
 
     local schedulerKey = repeatKey .. ":" .. jobSchedulerId
-    local schedulerAttributes = rcall("HMGET", schedulerKey, "name", "data", "every", "startDate", "offset")
+    local schedulerAttributes = rcall("HMGET", schedulerKey, "name", "data", "every", "startDate", "offset", "endDate")
 
     local every = tonumber(schedulerAttributes[3])
     local now = tonumber(timestamp)
@@ -74,6 +74,12 @@ if prevMillis then
             rcall("HSET", schedulerKey, "offset", newOffset)
             jobOpts['repeat']['offset'] = newOffset
         end
+    end
+
+    -- The next iteration must not be due after the scheduler's end date.
+    local endDate = tonumber(schedulerAttributes[6])
+    if endDate and nextMillis > endDate then
+        return
     end
 
     local nextDelayedJobId = "repeat:" .. jobSchedulerId .. ":" .. nextMillis
