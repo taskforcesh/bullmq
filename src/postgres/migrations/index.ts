@@ -121,6 +121,13 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 14,
+    name: '0014_event_read_horizon',
+    // Additive only (new functions and a trigger), so older clients keep working.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_event_read_horizon.sql'),
+  },
 ];
 
 /**

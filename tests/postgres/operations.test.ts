@@ -1104,6 +1104,108 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  describe('events committed out of id order', () => {
+    const outOfOrder = async (
+      read: (backend: any, cursor: string) => Promise<any>,
+    ) => {
+      const queueName = `ops-${randomUUID()}`;
+      const backend = createPostgresBackend(queueName, {
+        connection: { connectionString: url, schema, migrate: true },
+      });
+      const slow = await pool.connect();
+      try {
+        await backend.waitUntilReady();
+        let cursor = await backend.publishEvent({ event: 'start' }, 0);
+        const seen: string[] = [];
+        const drain = async () => {
+          for (;;) {
+            const res = await read(backend, cursor);
+            if (!res) {
+              return;
+            }
+            for (const [id, fields] of res[0][1]) {
+              seen.push(fields[1]);
+              cursor = id;
+            }
+          }
+        };
+
+        await slow.query('BEGIN');
+        await slow.query(
+          `SELECT "${schema}".publish_event($1, 'slow', '{}'::jsonb)`,
+          [queueName],
+        );
+        await backend.publishEvent({ event: 'fast' }, 0);
+
+        await drain();
+        await slow.query('COMMIT');
+        await drain();
+
+        return seen;
+      } finally {
+        await slow.query('ROLLBACK').catch(() => undefined);
+        slow.release();
+        await backend.close();
+      }
+    };
+
+    it('does not skip an event whose transaction commits later', async () => {
+      const seen = await outOfOrder((backend, cursor) =>
+        backend.readEvents(cursor, 1),
+      );
+      expect(seen).toEqual(['slow', 'fast']);
+    });
+
+    it('does not skip it with the $ cursor either', async () => {
+      let started = false;
+      const seen = await outOfOrder((backend, cursor) => {
+        const id = started ? cursor : '$';
+        return backend.readEvents(id, 1).then((res: any) => {
+          started = started || !!res;
+          return res;
+        });
+      });
+      expect(seen).toEqual(['slow', 'fast']);
+    });
+
+    it('does not hold back other queues', async () => {
+      const backend = createPostgresBackend(`ops-${randomUUID()}`, {
+        connection: { connectionString: url, schema, migrate: true },
+      });
+      const other = await pool.connect();
+      try {
+        await backend.waitUntilReady();
+        const cursor = await backend.publishEvent({ event: 'start' }, 0);
+        await other.query('BEGIN');
+        await other.query(
+          `SELECT "${schema}".publish_event($1, 'other', '{}'::jsonb)`,
+          [`ops-${randomUUID()}`],
+        );
+        await backend.publishEvent({ event: 'mine' }, 0);
+
+        const res = (await backend.readEvents(cursor, 1)) as any;
+        expect(res[0][1].map(([, fields]: any) => fields[1])).toEqual(['mine']);
+      } finally {
+        await other.query('ROLLBACK');
+        other.release();
+        await backend.close();
+      }
+    });
+
+    it('rejects event reads outside read committed', async () => {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+        await expect(
+          client.query(`SELECT * FROM "${schema}".read_events_page('q', 0, 1)`),
+        ).rejects.toThrow(/READ COMMITTED/);
+      } finally {
+        await client.query('ROLLBACK');
+        client.release();
+      }
+    });
+  });
+
   describe('moveJobFromActiveToWait lock check', () => {
     it('moves an active job back to wait with the right token', async () => {
       const backend = newBackend();
