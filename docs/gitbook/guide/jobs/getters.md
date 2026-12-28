@@ -79,6 +79,42 @@ println!("waiting: {}, completed: {}, failed: {}", counts.waiting, counts.comple
 
 {% endtab %}
 
+{% tab title="Go" %}
+
+```go
+package main
+
+import (
+	"context"
+	"log"
+
+	bullmq "github.com/taskforcesh/bullmq-go"
+	"github.com/taskforcesh/bullmq-go/redisbackend"
+)
+
+func main() {
+	ctx := context.Background()
+
+	backend := redisbackend.New(redisbackend.Options{Addr: "localhost:6379"})
+	queue, err := bullmq.NewQueue("Paint", &bullmq.QueueOptions{Backend: backend})
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer queue.Close()
+
+	counts, err := queue.JobCounts(ctx, bullmq.StateWaiting, bullmq.StateCompleted, bullmq.StateFailed)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// Returns a map like this {waiting: number, completed: number, failed: number}
+	log.Printf("waiting: %d, completed: %d, failed: %d",
+		counts[bullmq.StateWaiting], counts[bullmq.StateCompleted], counts[bullmq.StateFailed])
+}
+```
+
+{% endtab %}
+
 {% tab title="PHP" %}
 
 ```php
@@ -108,6 +144,21 @@ The available status are:
 - _prioritized_,
 - _paused_, and
 - _repeat_.
+
+#### Count overdue delayed jobs (TypeScript)
+
+Pass a Unix timestamp in milliseconds to `getDelayedCount` to count delayed
+jobs scheduled strictly before that time:
+
+```typescript
+const overdue = await myQueue.getDelayedCount(Date.now());
+const allDelayed = await myQueue.getDelayedCount();
+```
+
+Jobs scheduled exactly at the cutoff are excluded. Calling the method without
+an argument still counts all delayed jobs, including those scheduled for the
+future. This count only includes jobs still in delayed status; jobs already
+promoted to waiting or active are not included.
 
 #### Get Jobs
 
@@ -165,6 +216,19 @@ let completed = queue.get_jobs(&["completed"], 0, 99, true).await?;
 
 {% endtab %}
 
+{% tab title="Go" %}
+
+```go
+completed, err := queue.Jobs(ctx, 0, 99, true, bullmq.StateCompleted)
+if err != nil {
+	log.Fatal(err)
+}
+
+// returns jobs at indices 0-99 inclusive (100 jobs total)
+```
+
+{% endtab %}
+
 {% tab title="PHP" %}
 
 ```php
@@ -175,6 +239,24 @@ $completed = $myQueue->getJobsByType(['completed'], 0, 99, true);
 
 {% endtab %}
 {% endtabs %}
+
+#### Waiting jobs and delayed backlogs
+
+`getWaiting()` and `getWaitingCount()` do not include jobs that are still in
+delayed status, even when their scheduled time has passed. If workers cannot
+process jobs fast enough, a large backlog of overdue delayed jobs can accumulate.
+A small waiting count therefore does not necessarily mean there is little work
+left to process.
+
+In TypeScript, monitor both the waiting count and the overdue delayed count:
+
+```typescript
+const waiting = await myQueue.getWaitingCount();
+const overdueDelayed = await myQueue.getDelayedCount(Date.now());
+```
+
+`getWaiting()` only retrieves jobs in waiting status. To inspect jobs that are
+still delayed, use `getJobs(['delayed'], start, end)`.
 
 ## Read more:
 

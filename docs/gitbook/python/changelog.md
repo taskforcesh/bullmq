@@ -1,3 +1,101 @@
+## [3.8.3](https://github.com/taskforcesh/bullmq/compare/vpy3.8.2...vpy3.8.3) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update dependency croniter to v8 [security] [python] ([#5382](https://github.com/taskforcesh/bullmq/issues/5382)) ([3188e24](https://github.com/taskforcesh/bullmq/commit/3188e24daa7a1ef5ec804540571fa27ae4878b70))
+
+## [3.8.2](https://github.com/taskforcesh/bullmq/compare/vpy3.8.1...vpy3.8.2) (2026-12-26)
+
+### Bug Fixes
+
+* **worker:** expose the stored finish time in completed events [python] ([#5416](https://github.com/taskforcesh/bullmq/issues/5416)) ([03ac567](https://github.com/taskforcesh/bullmq/commit/03ac5675b11084bea8a6a9f9a242dea138108fa6))
+
+## [3.8.1](https://github.com/taskforcesh/bullmq/compare/vpy3.8.0...vpy3.8.1) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** never block for less than 2ms [python] [elixir] [rust] [golang] ([#5423](https://github.com/taskforcesh/bullmq/issues/5423)) ref [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([25cecd9](https://github.com/taskforcesh/bullmq/commit/25cecd9922af15710f064361af69d2ba72b74ae8))
+
+# [3.8.0](https://github.com/taskforcesh/bullmq/compare/vpy3.7.2...vpy3.8.0) (2026-12-22)
+
+
+### Features
+
+* **queue:** add count and missing state count getters [python] ([#5357](https://github.com/taskforcesh/bullmq/issues/5357)) fixes [#5356](https://github.com/taskforcesh/bullmq/issues/5356) ([7e537c5](https://github.com/taskforcesh/bullmq/commit/7e537c52116ca4af7e3d95dce8ef627401e04bd2))
+
+## [3.7.2](https://github.com/taskforcesh/bullmq/compare/vpy3.7.1...vpy3.7.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
+## [3.7.1](https://github.com/taskforcesh/bullmq/compare/vpy3.7.0...vpy3.7.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
+# [3.7.0](https://github.com/taskforcesh/bullmq/compare/vpy3.6.4...vpy3.7.0) (2026-11-26)
+
+
+### Features
+
+* **python:** add FlowProducer.getFlow, getIgnoredChildrenFailures and RateLimitError [python] ([#5209](https://github.com/taskforcesh/bullmq/issues/5209)) ([12327b2](https://github.com/taskforcesh/bullmq/commit/12327b22d1f8746e521a354c79d2ec9208495772))
+
+## [3.6.4](https://github.com/taskforcesh/bullmq/compare/vpy3.6.3...vpy3.6.4) (2026-11-24)
+
+
+### Bug Fixes
+
+* **postgres:** validate the lock token in move_active_to_wait (python) (elixir) (dotnet) ([#5215](https://github.com/taskforcesh/bullmq/issues/5215)) ([c105166](https://github.com/taskforcesh/bullmq/commit/c105166858ca2244d18130229befb920d1704927))
+
+## [3.6.3](https://github.com/taskforcesh/bullmq/compare/vpy3.6.2...vpy3.6.3) (2026-11-19)
+
+
+### Bug Fixes
+
+* **postgres:** don't report a claimable job while the queue is maxed (python)(elixir)(dotnet) ([#5163](https://github.com/taskforcesh/bullmq/issues/5163)) ([42745d5](https://github.com/taskforcesh/bullmq/commit/42745d5e29fae50bf5f255bf2285cde903c2497a))
+
+## [3.6.2](https://github.com/taskforcesh/bullmq/compare/vpy3.6.1...vpy3.6.2) (2026-11-17)
+
+
+### Bug Fixes
+
+* **worker:** stop spinning on a canceled helper task in close() and pause() [python] ([#5054](https://github.com/taskforcesh/bullmq/issues/5054)) fixes [#5053](https://github.com/taskforcesh/bullmq/issues/5053) ([9ea047f](https://github.com/taskforcesh/bullmq/commit/9ea047fd43cc530eef73a04ccab0d8519f20cbb9))
+
+## [3.6.1](https://github.com/taskforcesh/bullmq/compare/vpy3.6.0...vpy3.6.1) (2026-11-12)
+
+
+### Bug Fixes
+
+* **flow:** remove deduplication key that is associated with parent job that is removed (python) (elixir) (php) (rust) (dotnet) ([#5078](https://github.com/taskforcesh/bullmq/issues/5078)) ([2353552](https://github.com/taskforcesh/bullmq/commit/2353552f1e9f55db2bdfa5bdcf604e2cead7972a))
+
+# [3.6.0](https://github.com/taskforcesh/bullmq/compare/vpy3.5.0...vpy3.6.0) (2026-11-11)
+
+
+### Bug Fixes
+
+* **deps:** upgrade redis to v8.1.0 and msgpack to v1.2.4 [python] ([#4921](https://github.com/taskforcesh/bullmq/issues/4921)) ([5970020](https://github.com/taskforcesh/bullmq/commit/5970020a858601585e58ac603516f48e0313fa06))
+
+
+### Features
+
+* **queue:** support getMetrics method [python] ([#5024](https://github.com/taskforcesh/bullmq/issues/5024)) ([2c630c4](https://github.com/taskforcesh/bullmq/commit/2c630c4a95b41a65a5ed01271b66df47a8881c01))
+
+# [3.5.0](https://github.com/taskforcesh/bullmq/compare/vpy3.4.6...vpy3.5.0) (2026-11-04)
+
+
+### Features
+
+* **deduplication:** support schedule option (python) (elixir) (php) (rust) (dotnet) ([#5048](https://github.com/taskforcesh/bullmq/issues/5048)) ([31b151d](https://github.com/taskforcesh/bullmq/commit/31b151d3236183e3707f178a1b4c79b83f607bdf))
+
+
+### Performance Improvements
+
+* **worker:** fetch next job when moving a job to completed [python] ([#5050](https://github.com/taskforcesh/bullmq/issues/5050)) ([04be3aa](https://github.com/taskforcesh/bullmq/commit/04be3aaf2e6dfb1664d14a7f4efb19fe0b31b6b9))
+
 ## [3.4.6](https://github.com/taskforcesh/bullmq/compare/vpy3.4.5...vpy3.4.6) (2026-10-28)
 
 

@@ -1,3 +1,191 @@
+## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update security patches [node] [security] ([#5413](https://github.com/taskforcesh/bullmq/issues/5413)) ([4c918c5](https://github.com/taskforcesh/bullmq/commit/4c918c5ec9df24d1c0f8d2331015b53d40f4bace))
+
+## [6.9.2](https://github.com/taskforcesh/bullmq/compare/v6.9.1...v6.9.2) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** always use 0.002 as minimum block timeout fixes [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([#5149](https://github.com/taskforcesh/bullmq/issues/5149)) ([ecd760c](https://github.com/taskforcesh/bullmq/commit/ecd760ccd46916d632ccd0fec7ddca1fcf484c72))
+
+## [6.9.1](https://github.com/taskforcesh/bullmq/compare/v6.9.0...v6.9.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** remediate Vanta vulnerabilities ([#5407](https://github.com/taskforcesh/bullmq/issues/5407)) ([b61829c](https://github.com/taskforcesh/bullmq/commit/b61829c77d311bb177b00d0408e0ef75b6167cc6)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705)
+
+# [6.8.0](https://github.com/taskforcesh/bullmq/compare/v6.7.16...v6.8.0) (2026-12-19)
+
+
+### Bug Fixes
+
+* **worker:** keep lock renewal for re-run when earlier run finishes (python) (elixir) ([#5296](https://github.com/taskforcesh/bullmq/issues/5296)) ([6d828cc](https://github.com/taskforcesh/bullmq/commit/6d828cc1a6c0cda4776ebdf7741d5b15f4bb0dbf))
+
+
+### Features
+
+* **backend:** allow extending the Redis backend and connection ([#5358](https://github.com/taskforcesh/bullmq/issues/5358)) ([b48fae9](https://github.com/taskforcesh/bullmq/commit/b48fae90bab4a1dede9ee0ba8dd1bce97dc4b4e2))
+
+## [6.7.16](https://github.com/taskforcesh/bullmq/compare/v6.7.15...v6.7.16) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** remediate Vanta vulnerabilities ([#5346](https://github.com/taskforcesh/bullmq/issues/5346)) ([ee008a7](https://github.com/taskforcesh/bullmq/commit/ee008a781fbed509c7ae3392f196eff5acde1b1a)), closes [#5345](https://github.com/taskforcesh/bullmq/issues/5345)
+
+## [6.7.15](https://github.com/taskforcesh/bullmq/compare/v6.7.14...v6.7.15) (2026-12-16)
+
+
+### Bug Fixes
+
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+
+## [6.7.14](https://github.com/taskforcesh/bullmq/compare/v6.7.13...v6.7.14) (2026-12-12)
+
+
+### Bug Fixes
+
+* **queue-events:** ignore unsupported CLIENT command errors from node-redis ([#5269](https://github.com/taskforcesh/bullmq/issues/5269)) ([bc85a7e](https://github.com/taskforcesh/bullmq/commit/bc85a7e3880e6f6e28627964b96adc47a38ee17b))
+
+## [6.7.13](https://github.com/taskforcesh/bullmq/compare/v6.7.12...v6.7.13) (2026-12-06)
+
+
+### Bug Fixes
+
+* Nothing changed, triggered by a Rust version release ([#5267](https://github.com/taskforcesh/bullmq/issues/5267)) ([ad55224](https://github.com/taskforcesh/bullmq/commit/ad5522439afcad33c901ac4ab2401ee61a8f7b62))
+
+## [6.7.12](https://github.com/taskforcesh/bullmq/compare/v6.7.11...v6.7.12) (2026-12-03)
+
+
+### Bug Fixes
+
+* **deps:** update security patches [security] ([#5200](https://github.com/taskforcesh/bullmq/issues/5200)) ([9640692](https://github.com/taskforcesh/bullmq/commit/9640692f4ac5ed805a6a31f297c19ac524ecdb1b))
+
+## [6.7.11](https://github.com/taskforcesh/bullmq/compare/v6.7.10...v6.7.11) (2026-12-02)
+
+
+### Bug Fixes
+
+* Nothing changed, triggered by a Rust version release ([#5228](https://github.com/taskforcesh/bullmq/issues/5228)) ([808ab3b](https://github.com/taskforcesh/bullmq/commit/808ab3b3fcac3809e9c1b4dc8c856d2d4c0da55b))
+
+## [6.7.10](https://github.com/taskforcesh/bullmq/compare/v6.7.9...v6.7.10) (2026-11-24)
+
+
+### Bug Fixes
+
+* **deps:** resolve minimatch vulnerability ([#5177](https://github.com/taskforcesh/bullmq/issues/5177)) ([7479e8d](https://github.com/taskforcesh/bullmq/commit/7479e8d73e1740dccd2d0da8053a44b0fb7ada9b))
+
+## [6.7.9](https://github.com/taskforcesh/bullmq/compare/v6.7.8...v6.7.9) (2026-11-24)
+
+
+### Bug Fixes
+
+* **postgres:** validate the lock token in move_active_to_wait (python) (elixir) (dotnet) ([#5215](https://github.com/taskforcesh/bullmq/issues/5215)) ([c105166](https://github.com/taskforcesh/bullmq/commit/c105166858ca2244d18130229befb920d1704927))
+
+## [6.7.8](https://github.com/taskforcesh/bullmq/compare/v6.7.7...v6.7.8) (2026-11-19)
+
+
+### Bug Fixes
+
+* **deps:** update dependency cron-parser to v5.10.6 [security] ([#5150](https://github.com/taskforcesh/bullmq/issues/5150)) ([db233ed](https://github.com/taskforcesh/bullmq/commit/db233ed33c592d660d985f6a0fbb767a95d88a13))
+* **postgres:** don't report a claimable job while the queue is maxed (python)(elixir)(dotnet) ([#5163](https://github.com/taskforcesh/bullmq/issues/5163)) ([42745d5](https://github.com/taskforcesh/bullmq/commit/42745d5e29fae50bf5f255bf2285cde903c2497a))
+
+## [6.7.7](https://github.com/taskforcesh/bullmq/compare/v6.7.6...v6.7.7) (2026-11-17)
+
+
+### Bug Fixes
+
+* **deps:** update dependency cron-parser to v5.10.5 [security] ([#5137](https://github.com/taskforcesh/bullmq/issues/5137)) ([2c0cb51](https://github.com/taskforcesh/bullmq/commit/2c0cb519d5a4cd631574dc07dffce3807a3c38c4))
+
+## [6.7.6](https://github.com/taskforcesh/bullmq/compare/v6.7.5...v6.7.6) (2026-11-12)
+
+
+### Bug Fixes
+
+* **flow:** remove deduplication key that is associated with parent job that is removed (python) (elixir) (php) (rust) (dotnet) ([#5078](https://github.com/taskforcesh/bullmq/issues/5078)) ([2353552](https://github.com/taskforcesh/bullmq/commit/2353552f1e9f55db2bdfa5bdcf604e2cead7972a))
+
+## [6.7.5](https://github.com/taskforcesh/bullmq/compare/v6.7.4...v6.7.5) (2026-11-11)
+
+
+### Bug Fixes
+
+* **schedulers:** remove unused count option property that must be internal ([#5109](https://github.com/taskforcesh/bullmq/issues/5109)) ([09b4832](https://github.com/taskforcesh/bullmq/commit/09b48329afc70adac2cf437adaf1c448ad5538ef))
+* **telemetry:** record original job errors on the processing span ([#4915](https://github.com/taskforcesh/bullmq/issues/4915)) ([cf91c88](https://github.com/taskforcesh/bullmq/commit/cf91c887f6a0a7d383c74345f78127764161157a))
+
+## [6.7.4](https://github.com/taskforcesh/bullmq/compare/v6.7.3...v6.7.4) (2026-11-11)
+
+
+### Bug Fixes
+
+* **postgres:** count waiting jobs while the queue is paused ([#5095](https://github.com/taskforcesh/bullmq/issues/5095)) fixes [#5083](https://github.com/taskforcesh/bullmq/issues/5083) ([5228077](https://github.com/taskforcesh/bullmq/commit/52280774cf3413d10a8c970fd7dc93be6a509fea))
+
+## [6.7.3](https://github.com/taskforcesh/bullmq/compare/v6.7.2...v6.7.3) (2026-11-10)
+
+
+### Bug Fixes
+
+* **deps:** update dependency cron-parser to v5.10.4 ([#5098](https://github.com/taskforcesh/bullmq/issues/5098)) ([6b7fd10](https://github.com/taskforcesh/bullmq/commit/6b7fd10ce096d7b7b402c6996ff832df1ce38a96))
+
+## [6.7.2](https://github.com/taskforcesh/bullmq/compare/v6.7.1...v6.7.2) (2026-11-07)
+
+
+### Bug Fixes
+
+* **deps:** pin dependencies [security] ([#5002](https://github.com/taskforcesh/bullmq/issues/5002)) ([fe30cde](https://github.com/taskforcesh/bullmq/commit/fe30cde1f1f586e6824c523760cf9aa608f4f822))
+
+## [6.7.1](https://github.com/taskforcesh/bullmq/compare/v6.7.0...v6.7.1) (2026-11-06)
+
+
+### Bug Fixes
+
+* **deps:** update dependency semver to v7.8.6 ([#5077](https://github.com/taskforcesh/bullmq/issues/5077)) ([85194b6](https://github.com/taskforcesh/bullmq/commit/85194b6b8549b222e23cea6f4adc29c918565c6a))
+
+# [6.7.0](https://github.com/taskforcesh/bullmq/compare/v6.6.1...v6.7.0) (2026-11-04)
+
+
+### Features
+
+* **queue:** count delayed jobs before a timestamp ([#5026](https://github.com/taskforcesh/bullmq/issues/5026)) ([304edc3](https://github.com/taskforcesh/bullmq/commit/304edc32066f13f4bd943ce83299b09d7e202ae8))
+
+## [6.6.1](https://github.com/taskforcesh/bullmq/compare/v6.6.0...v6.6.1) (2026-11-04)
+
+
+### Bug Fixes
+
+* **deps:** update dependency cron-parser to v5.10.3 [security] ([#5061](https://github.com/taskforcesh/bullmq/issues/5061)) ([5152f03](https://github.com/taskforcesh/bullmq/commit/5152f03f80a993b1e5eaf0704e286376bcf0abcb))
+* **sandbox:** let worker threads finish their current job on close(true) ([#4991](https://github.com/taskforcesh/bullmq/issues/4991)) ([467afe5](https://github.com/taskforcesh/bullmq/commit/467afe555e3b9ff8c3a504a7da1ffee001edbde5))
+
+# [6.6.0](https://github.com/taskforcesh/bullmq/compare/v6.5.4...v6.6.0) (2026-11-04)
+
+
+### Features
+
+* **deduplication:** support schedule option (python) (elixir) (php) (rust) (dotnet) ([#5048](https://github.com/taskforcesh/bullmq/issues/5048)) ([31b151d](https://github.com/taskforcesh/bullmq/commit/31b151d3236183e3707f178a1b4c79b83f607bdf))
+
+## [6.5.4](https://github.com/taskforcesh/bullmq/compare/v6.5.3...v6.5.4) (2026-11-02)
+
+
+### Bug Fixes
+
+* **deps:** update dependency msgpackr to v2.1.3 [security] ([#5051](https://github.com/taskforcesh/bullmq/issues/5051)) ([fce8223](https://github.com/taskforcesh/bullmq/commit/fce82231be63f2d31d9e98425fd13884f365f3ec))
+
+## [6.5.3](https://github.com/taskforcesh/bullmq/compare/v6.5.2...v6.5.3) (2026-10-31)
+
+
+### Bug Fixes
+
+* **node-redis:** clear ended status when connect() reopens the client ([#4952](https://github.com/taskforcesh/bullmq/issues/4952)) ([0928d9f](https://github.com/taskforcesh/bullmq/commit/0928d9f53bf8c11b66c156d1a56822f5a9a8acd7))
+
+## [6.5.2](https://github.com/taskforcesh/bullmq/compare/v6.5.1...v6.5.2) (2026-10-30)
+
+
+### Bug Fixes
+
+* **relay:** format exclusive time bounds without precision loss ([#5043](https://github.com/taskforcesh/bullmq/issues/5043)) ([19ae429](https://github.com/taskforcesh/bullmq/commit/19ae4294dc0fd0dfb59bd61a9a62d525d6589b72))
+
 ## [6.5.1](https://github.com/taskforcesh/bullmq/compare/v6.5.0...v6.5.1) (2026-10-28)
 
 

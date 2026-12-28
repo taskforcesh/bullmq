@@ -1220,10 +1220,12 @@ describe(`Relay (${ctx.backend})`, () => {
       const backend = await newBackend(ns);
       await backend.registerNode('live', 30_000);
       await backend.subscribe('live', 'e1', 'a.b');
-      await backend.registerNode('dead', 100);
+      await backend.registerNode('dead', 30_000);
       await backend.subscribe('dead', 'e1', 'a.b');
       await backend.subscribe('dead', 'e1', 'only.dead.*');
       await backend.publish('a.b', '1', { ts: 1, retainMs: 0, maxSize: 10 });
+      // Shorten the lease only now, so it cannot expire during the setup.
+      expect(await backend.heartbeat('dead', 100)).toBe(true);
       await delay(250);
       expect(await backend.sweep(100)).toEqual(['dead']);
 

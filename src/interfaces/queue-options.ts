@@ -1,7 +1,19 @@
 import { AdvancedRepeatOptions } from './advanced-options';
 import { DefaultJobOptions } from './base-job-options';
 import { ConnectionOptions } from './redis-options';
-import { Telemetry } from './telemetry';
+import { Attributes, Telemetry } from './telemetry';
+import { JobsOptions } from '../types/job-options';
+
+/**
+ * Extra attributes (dimensions) for the `bullmq.jobs.added` metric.
+ * Either a static object or a function evaluated for every added job, which
+ * receives the job name, its data and its options.
+ * `bullmq.queue.name` and `bullmq.job.name` are always set and cannot be
+ * overridden.
+ */
+export type JobsAddedMetricAttributes =
+  | Attributes
+  | ((job: { name: string; data: any; opts?: JobsOptions }) => Attributes);
 
 export enum ClientType {
   blocking = 'blocking',
@@ -73,6 +85,15 @@ export type RedisKeyPrefixOptions = KeyPrefixOptions;
 export interface QueueOptions<ConnectionOptionsType = ConnectionOptions>
   extends QueueBaseOptions<ConnectionOptionsType>, KeyPrefixOptions {
   defaultJobOptions?: DefaultJobOptions;
+
+  /**
+   * Extra attributes (dimensions) added to the `bullmq.jobs.added` metric.
+   * Only used when the telemetry instance provides a meter.
+   *
+   * Every distinct combination of attribute values creates a new time series,
+   * so avoid high-cardinality values such as job ids.
+   */
+  jobsAddedMetricAttributes?: JobsAddedMetricAttributes;
 
   /**
    * Options for the streams used internally in BullMQ.
@@ -149,4 +170,14 @@ export type QueueEventsProducerOptions<
  * Options for the FlowProducer class.
  */
 export interface FlowProducerOptions<ConnectionOptionsType = ConnectionOptions>
-  extends QueueBaseOptions<ConnectionOptionsType>, KeyPrefixOptions {}
+  extends QueueBaseOptions<ConnectionOptionsType>, KeyPrefixOptions {
+  /**
+   * Extra attributes (dimensions) added to the `bullmq.jobs.added` metric
+   * for every job stored by the flow producer. Only used when the telemetry
+   * instance provides a meter.
+   *
+   * Every distinct combination of attribute values creates a new time series,
+   * so avoid high-cardinality values such as job ids.
+   */
+  jobsAddedMetricAttributes?: JobsAddedMetricAttributes;
+}

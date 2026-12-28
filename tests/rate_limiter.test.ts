@@ -139,6 +139,77 @@ describe('Rate Limiter', () => {
       await worker.close();
     }, 7000);
 
+    describe('when worker has its own limiter', () => {
+      it('should keep the global rate limit duration', async () => {
+        await queue.setGlobalRateLimit(1, 2000);
+
+        let processed = 0;
+        const worker = new Worker(
+          queueName,
+          async () => {
+            processed++;
+          },
+          {
+            connection,
+            prefix,
+            limiter: { max: 10, duration: 50 },
+          },
+        );
+        await worker.waitUntilReady();
+
+        const jobs = Array.from(Array(4).keys()).map(() => ({
+          name: 'rate test',
+          data: {},
+        }));
+        await queue.addBulk(jobs);
+
+        await delay(1000);
+        const ttl = await queue.getRateLimitTtl();
+        await worker.close();
+
+        expect(processed).toBe(1);
+        expect(ttl).toBeGreaterThan(500);
+      }, 5000);
+
+      it('should keep the global duration for a job fetched on completion', async () => {
+        await queue.setGlobalRateLimit(1, 1000);
+
+        let ttlOnSecondJob: number | undefined;
+        let secondJobStarted: () => void;
+        const started = new Promise<void>(
+          resolve => (secondJobStarted = resolve),
+        );
+
+        const worker = new Worker(
+          queueName,
+          async job => {
+            if (job.data.idx === 0) {
+              // Outlive the window so the next job opens a new one on completion.
+              await delay(1100);
+            } else {
+              ttlOnSecondJob = await queue.getRateLimitTtl();
+              secondJobStarted();
+            }
+          },
+          {
+            connection,
+            prefix,
+            limiter: { max: 10, duration: 50 },
+          },
+        );
+
+        await queue.addBulk([
+          { name: 'rate test', data: { idx: 0 } },
+          { name: 'rate test', data: { idx: 1 } },
+        ]);
+
+        await started;
+        await worker.close();
+
+        expect(ttlOnSecondJob).toBeGreaterThan(500);
+      }, 5000);
+    });
+
     describe('when rate limit is removed', () => {
       it('should execute jobs without rate limit', async () => {
         const numJobs = 10;

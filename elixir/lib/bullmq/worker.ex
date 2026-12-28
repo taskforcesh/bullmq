@@ -28,7 +28,16 @@ defmodule BullMQ.Worker do
     * `:ok` - Job completed successfully (no return value)
     * `{:error, reason}` - Job failed with reason
     * `{:delay, milliseconds}` - Delay job and retry later (does not increment attempts)
-    * `{:rate_limit, milliseconds}` - Move job to delayed due to rate limiting
+    * `{:rate_limit, milliseconds}` - Move **this job** to delayed for `milliseconds`
+      (does not rate limit the queue; kept for backwards compatibility)
+    * `:rate_limited` - Move the job back to wait without consuming an attempt
+      and stop fetching until the queue rate limit expires (Node.js
+      `throw Worker.RateLimitError()`, usually after `BullMQ.Queue.rate_limit/3`)
+    * `{:rate_limit_queue, milliseconds}` - Rate limit the queue for
+      `milliseconds` (`BullMQ.Queue.rate_limit/3`), then behave like `:rate_limited`
+    * `:delayed` - The processor already moved the job itself (for example with
+      `BullMQ.Job.move_to_delayed/3`); the worker leaves it alone (Node.js
+      `throw new DelayedError()`)
     * `:waiting` - Move job back to waiting queue
     * `:waiting_children` - Move job to waiting-children state (waits for child jobs)
 
@@ -207,12 +216,22 @@ defmodule BullMQ.Worker do
                  ]
                )
 
+  @type processor_result ::
+          {:ok, term()}
+          | :ok
+          | {:error, term()}
+          | {:delay, non_neg_integer()}
+          | {:rate_limit, non_neg_integer()}
+          | :rate_limited
+          | {:rate_limit_queue, pos_integer()}
+          | :delayed
+          | :waiting
+          | :waiting_children
+
   @type processor ::
-          (Job.t() -> {:ok, term()} | :ok | {:error, term()} | {:delay, non_neg_integer()})
-          | (Job.t(), String.t() ->
-               {:ok, term()} | :ok | {:error, term()} | {:delay, non_neg_integer()})
-          | (Job.t(), String.t(), BullMQ.CancellationToken.t() ->
-               {:ok, term()} | :ok | {:error, term()} | {:delay, non_neg_integer()})
+          (Job.t() -> processor_result())
+          | (Job.t(), String.t() -> processor_result())
+          | (Job.t(), String.t(), BullMQ.CancellationToken.t() -> processor_result())
 
   @type t :: %__MODULE__{
           name: atom() | nil,
@@ -298,7 +317,19 @@ defmodule BullMQ.Worker do
     opts: %{},
     drain_delay: @default_drain_delay,
     # Timestamp (ms) of next delayed job, used for calculating block timeout
-    block_until: nil
+    block_until: nil,
+    # Shared with the processes running jobs, so they stop fetching new jobs
+    # as soon as the worker is paused or closing.
+    pause_flag: nil,
+    # Callers of pause/2 waiting for the active jobs to finish.
+    pause_waiters: [],
+    # Shared with the processes running jobs: the time (ms) until which the
+    # worker must not fetch new jobs because a processor rate limited the
+    # queue (`:rate_limited` / `{:rate_limit_queue, ms}`), like Node.js
+    # `worker.limitUntil`.
+    rate_limit_until: nil,
+    # Timer that resumes fetching once `rate_limit_until` has passed.
+    rate_limit_timer: nil
   ]
 
   # Client API
@@ -335,15 +366,18 @@ defmodule BullMQ.Worker do
   Pauses the worker.
 
   When paused, the worker will not pick up new jobs but will continue
-  processing active jobs until completion.
+  processing active jobs until completion. Like the Node.js `worker.pause()`,
+  this call returns once the active jobs have finished, unless `force: true`
+  is given.
 
   ## Options
 
     * `:force` - Don't wait for active jobs to complete (default: false)
+    * `:timeout` - Max time in ms to wait for the active jobs (default: `:infinity`)
   """
   @spec pause(GenServer.server(), keyword()) :: :ok
   def pause(worker, opts \\ []) do
-    GenServer.call(worker, {:pause, opts})
+    GenServer.call(worker, {:pause, opts}, Keyword.get(opts, :timeout, :infinity))
   end
 
   @doc """
@@ -699,7 +733,9 @@ defmodule BullMQ.Worker do
       on_active: Keyword.get(opts, :on_active),
       on_progress: Keyword.get(opts, :on_progress),
       on_stalled: Keyword.get(opts, :on_stalled),
-      on_lock_renewal_failed: Keyword.get(opts, :on_lock_renewal_failed)
+      on_lock_renewal_failed: Keyword.get(opts, :on_lock_renewal_failed),
+      pause_flag: :atomics.new(1, []),
+      rate_limit_until: :atomics.new(1, [])
     }
 
     if autorun do
@@ -710,13 +746,19 @@ defmodule BullMQ.Worker do
   end
 
   @impl true
-  def handle_call({:pause, _opts}, _from, state) do
-    {:reply, :ok, %{state | paused: true}}
+  def handle_call({:pause, opts}, from, state) do
+    state = set_paused(state, true)
+
+    if Keyword.get(opts, :force, false) or not has_active_work?(state) do
+      {:reply, :ok, state}
+    else
+      {:noreply, %{state | pause_waiters: [from | state.pause_waiters]}}
+    end
   end
 
-  def handle_call(:resume, _from, %{paused: true} = state) do
+  def handle_call(:resume, _from, %{paused: true, closing: false} = state) do
     send(self(), :fetch_jobs)
-    {:reply, :ok, %{state | paused: false}}
+    {:reply, :ok, set_paused(state, false)}
   end
 
   def handle_call(:resume, _from, state) do
@@ -837,11 +879,12 @@ defmodule BullMQ.Worker do
     force = Keyword.get(opts, :force, false)
     timeout = Keyword.get(opts, :timeout, 30_000)
 
-    new_state = %{state | closing: true, paused: true}
+    new_state = set_paused(%{state | closing: true}, true)
 
-    if force or map_size(state.active_jobs) == 0 do
+    if force or not has_active_work?(state) do
+      Enum.each(new_state.pause_waiters, &GenServer.reply(&1, :ok))
       # Let terminate/2 handle cleanup
-      {:stop, :normal, :ok, new_state}
+      {:stop, :normal, :ok, %{new_state | pause_waiters: []}}
     else
       # Wait for active jobs with timeout
       Process.send_after(self(), {:close_timeout, from}, timeout)
@@ -893,9 +936,10 @@ defmodule BullMQ.Worker do
             backend: backend_module(state),
             keys: state.keys,
             lock_duration: state.lock_duration,
-            on_lock_renewal_failed: fn failed_job_ids ->
-              # Cancel jobs whose locks failed to renew
-              send(worker_pid, {:cancel_jobs_lock_lost, failed_job_ids})
+            on_locks_lost: fn lost ->
+              # Cancel jobs whose locks failed to renew; the token identifies
+              # which run of the job lost its lock.
+              send(worker_pid, {:cancel_jobs_lock_lost, lost})
             end
           )
 
@@ -957,18 +1001,25 @@ defmodule BullMQ.Worker do
     {:noreply, state}
   end
 
-  def handle_info(:fetch_jobs, state) do
-    # Count both active jobs and in-flight workers (spawned but not yet with a job)
-    # to prevent spawning more than concurrency workers
-    in_use = map_size(state.active_jobs) + MapSet.size(state.in_flight_workers)
-    available_slots = state.concurrency - in_use
+  def handle_info(:fetch_jobs, %{rate_limit_until: ref} = state) when is_reference(ref) do
+    case rate_limit_remaining(state) do
+      0 -> do_fetch_jobs(state)
+      remaining -> schedule_rate_limit_fetch(state, remaining)
+    end
+  end
 
-    if available_slots > 0 do
-      # Spawn autonomous worker processes for available slots
-      new_state = spawn_worker_processes(state, available_slots)
-      {:noreply, new_state}
+  def handle_info(:fetch_jobs, state), do: do_fetch_jobs(state)
+
+  def handle_info(:rate_limit_expired, state) do
+    state = %{state | rate_limit_timer: nil}
+
+    if state.closing || state.paused do
+      check_closing_or_fetch(state)
     else
-      {:noreply, state}
+      # Like Node.js after `limitUntil`: try to fetch right away (non-blocking
+      # moveToActive) instead of waiting on the marker, which may already
+      # have been consumed while the queue was rate limited.
+      handle_info(:fetch_jobs, state)
     end
   end
 
@@ -1037,23 +1088,23 @@ defmodule BullMQ.Worker do
      }}
   end
 
-  def handle_info({:worker_job_finished, worker_pid, job_id}, state) do
-    # Autonomous worker finished a job - clean up tracking
+  def handle_info({:worker_job_finished, worker_pid, job_id, token}, state) do
+    # Keep the process in flight until it reports its next job or stops.
     # The worker handles Redis updates itself, coordinator just tracks state
     if state.lock_manager do
-      LockManager.untrack_job(state.lock_manager, job_id)
+      LockManager.untrack_job(state.lock_manager, job_id, token)
     end
 
-    active_jobs = Map.delete(state.active_jobs, job_id)
-    worker_pids = Map.delete(state.worker_pids, worker_pid)
-    cancellation_tokens = Map.delete(state.cancellation_tokens, job_id)
-
-    new_state = %{
+    new_state =
       state
-      | active_jobs: active_jobs,
-        worker_pids: worker_pids,
-        cancellation_tokens: cancellation_tokens
-    }
+      |> release_job_owned_by(job_id, worker_pid)
+      |> then(fn state ->
+        %{
+          state
+          | worker_pids: Map.delete(state.worker_pids, worker_pid),
+            in_flight_workers: MapSet.put(state.in_flight_workers, worker_pid)
+        }
+      end)
 
     # Check if we're closing and all jobs are done
     check_closing_or_fetch(new_state)
@@ -1199,43 +1250,52 @@ defmodule BullMQ.Worker do
     {:noreply, state}
   end
 
-  def handle_info({:cancel_jobs_lock_lost, job_ids}, state) do
-    # The LockManager reports jobs whose lock could not be renewed. Record the
-    # loss independently of cancellation-token support because arity-1
-    # processors cannot be cancelled. The stalled checker remains responsible
-    # for recovering the Redis job.
-    Enum.each(job_ids, fn job_id ->
-      case Map.get(state.cancellation_tokens, job_id) do
+  def handle_info({:cancel_jobs_lock_lost, lost}, state) do
+    # The LockManager reports runs whose lock could not be renewed as
+    # `{job_id, token}`. Record the loss independently of cancellation-token
+    # support because arity-1 processors cannot be cancelled. The stalled
+    # checker remains responsible for recovering the Redis job.
+    #
+    # A job id can have two runs (it stalled and another process picked it up
+    # while the first run was still going). The failure belongs to the run
+    # that held `token`, so only act when that run is still the registered one;
+    # otherwise the newer run, which holds a healthy lock, would be cancelled.
+    Enum.each(lost, fn {job_id, token} ->
+      case lock_owner(state, job_id, token) do
         nil ->
           Logger.warning(
-            "[BullMQ.Worker] Lock lost for job #{job_id} but no cancellation token found"
+            "[BullMQ.Worker] Lock lost for job #{job_id} by a run that is no longer active, ignoring"
           )
 
-        {token, processor_pid} ->
-          Logger.warning("[BullMQ.Worker] Lock lost for job #{job_id}, cancelling processor")
-          CancellationToken.cancel(processor_pid, token, {:lock_lost, job_id})
-      end
+        owner ->
+          case Map.get(state.cancellation_tokens, job_id) do
+            {cancel_token, ^owner} ->
+              Logger.warning("[BullMQ.Worker] Lock lost for job #{job_id}, cancelling processor")
+              CancellationToken.cancel(owner, cancel_token, {:lock_lost, job_id})
 
-      # Notify the autonomous worker directly when we know which process owns
-      # the job. This is needed for processors that do not accept a cancellation token.
-      Enum.each(state.worker_pids, fn {worker_pid, active_job_id} ->
-        if active_job_id == job_id and Process.alive?(worker_pid) do
-          send(worker_pid, {:job_lock_lost, job_id})
-        end
-      end)
+            _ ->
+              Logger.warning(
+                "[BullMQ.Worker] Lock lost for job #{job_id} but no cancellation token found"
+              )
+          end
 
-      if state.max_stalled_count == 0 do
-        # Run recovery promptly. Cancel the currently scheduled check first
-        # so lock-loss recovery does not accumulate stalled-check timers.
-        if state.stalled_timer do
-          Process.cancel_timer(state.stalled_timer)
-        end
+          # Notify the autonomous worker directly. This is needed for processors
+          # that do not accept a cancellation token.
+          if Process.alive?(owner), do: send(owner, {:job_lock_lost, job_id})
 
-        send(self(), :check_stalled)
+          if state.max_stalled_count == 0 do
+            # Run recovery promptly. Cancel the currently scheduled check first
+            # so lock-loss recovery does not accumulate stalled-check timers.
+            if state.stalled_timer do
+              Process.cancel_timer(state.stalled_timer)
+            end
+
+            send(self(), :check_stalled)
+          end
       end
     end)
 
-    Enum.each(job_ids, fn job_id ->
+    Enum.each(lost, fn {job_id, _token} ->
       if state.on_lock_renewal_failed do
         try do
           state.on_lock_renewal_failed.([job_id])
@@ -1254,22 +1314,24 @@ defmodule BullMQ.Worker do
   def handle_info({:close_timeout, from}, state) do
     # Let terminate/2 handle cleanup
     GenServer.reply(from, :ok)
-    {:stop, :normal, %{state | closing: true}}
+    Enum.each(state.pause_waiters, &GenServer.reply(&1, :ok))
+    {:stop, :normal, %{state | closing: true, pause_waiters: []}}
   end
 
   # Handle EXIT signals from autonomous worker processes
   # Note: LockManager exits are handled separately above
   def handle_info({:EXIT, pid, reason}, state) do
-    # Check if this is an in-flight worker (spawned but hasn't got a job yet)
+    # Check if this worker is between jobs.
     if MapSet.member?(state.in_flight_workers, pid) do
       Logger.warning(
-        "[BullMQ.Worker] In-flight worker #{inspect(pid)} crashed before getting a job: #{inspect(reason)}"
+        "[BullMQ.Worker] Worker #{inspect(pid)} crashed without an active job: #{inspect(reason)}"
       )
 
       in_flight_workers = MapSet.delete(state.in_flight_workers, pid)
       # Schedule replacement worker
       send(self(), :fetch_jobs)
-      {:noreply, %{state | in_flight_workers: in_flight_workers}}
+      new_state = %{state | in_flight_workers: in_flight_workers}
+      check_closing_or_fetch(new_state)
     else
       case Map.get(state.worker_pids, pid) do
         nil ->
@@ -1284,16 +1346,24 @@ defmodule BullMQ.Worker do
           )
 
           if state.lock_manager do
-            LockManager.untrack_job(state.lock_manager, job_id)
+            case Map.get(state.active_jobs, job_id) do
+              {tracked_job, ^pid} ->
+                LockManager.untrack_job(state.lock_manager, job_id, tracked_job.token)
+
+              _ ->
+                :ok
+            end
           end
 
-          active_jobs = Map.delete(state.active_jobs, job_id)
-          worker_pids = Map.delete(state.worker_pids, pid)
+          new_state =
+            state
+            |> release_job_owned_by(job_id, pid)
+            |> then(&%{&1 | worker_pids: Map.delete(&1.worker_pids, pid)})
 
           # Schedule replacement worker
           send(self(), :fetch_jobs)
 
-          {:noreply, %{state | active_jobs: active_jobs, worker_pids: worker_pids}}
+          check_closing_or_fetch(new_state)
       end
     end
   end
@@ -1377,6 +1447,22 @@ defmodule BullMQ.Worker do
 
   # Private functions
 
+  defp do_fetch_jobs(state) do
+    # Count active jobs and workers that have not yet registered their next job
+    # to prevent spawning more than concurrency workers.
+    # Count running processes, not job ids: two runs of the same job share an id.
+    in_use = map_size(state.worker_pids) + MapSet.size(state.in_flight_workers)
+    available_slots = state.concurrency - in_use
+
+    if available_slots > 0 do
+      # Spawn autonomous worker processes for available slots
+      new_state = spawn_worker_processes(state, available_slots)
+      {:noreply, new_state}
+    else
+      {:noreply, state}
+    end
+  end
+
   # Spawn autonomous worker processes that handle their own job lifecycle
   defp spawn_worker_processes(state, 0), do: state
 
@@ -1399,6 +1485,8 @@ defmodule BullMQ.Worker do
       remove_on_complete: state.remove_on_complete || %{"count" => -1},
       remove_on_fail: state.remove_on_fail || %{"count" => -1},
       coordinator: self(),
+      pause_flag: state.pause_flag,
+      rate_limit_until: state.rate_limit_until,
       # Include callbacks so autonomous workers can emit events
       on_completed: state.on_completed,
       on_failed: state.on_failed,
@@ -1410,7 +1498,12 @@ defmodule BullMQ.Worker do
     # Track them immediately to prevent over-spawning on concurrent :fetch_jobs
     spawned_pids =
       for _ <- 1..count do
-        spawn_link(fn -> autonomous_worker_init(worker_ctx) end)
+        # Each process locks its jobs with its own token. A job that stalls and
+        # is picked up again by another process of this worker then holds a
+        # different token than the stale run, which can no longer be mistaken
+        # for (or finish) the current one.
+        slot_ctx = %{worker_ctx | token: "#{state.token}:#{System.unique_integer([:positive])}"}
+        spawn_link(fn -> autonomous_worker_init(slot_ctx) end)
       end
 
     # Add spawned workers to in_flight set
@@ -1433,7 +1526,9 @@ defmodule BullMQ.Worker do
     try do
       maybe_handle_autonomous_shutdown(ctx)
 
-      case do_fetch_job(ctx) do
+      fetched = if fetch_allowed?(ctx), do: do_fetch_job(ctx), else: {:ok, nil}
+
+      case fetched do
         {:ok, nil} ->
           # No jobs available
           send(ctx.coordinator, {:worker_stopped, self()})
@@ -1447,8 +1542,10 @@ defmodule BullMQ.Worker do
           send(ctx.coordinator, {:worker_got_job, self(), job, cancel_token})
           autonomous_worker_loop(job, ctx, cancel_token)
 
-        {:rate_limited, _delay} ->
-          # Rate limited on first fetch, notify and exit
+        {:rate_limited, delay} ->
+          # Rate limited: like Node.js `limitUntil`, do not fetch again until
+          # the limiter window has passed, then notify and exit.
+          set_rate_limit_until(ctx, System.system_time(:millisecond) + delay)
           send(ctx.coordinator, {:worker_stopped, self()})
 
         {:error, _reason} ->
@@ -1562,7 +1659,7 @@ defmodule BullMQ.Worker do
     case handle_job_result(job, result, ctx) do
       {:continue, next_job} ->
         # Notify coordinator: old job finished
-        send(ctx.coordinator, {:worker_job_finished, self(), job.id})
+        send(ctx.coordinator, {:worker_job_finished, self(), job.id, job.token})
 
         # Create new cancellation token for next job if processor supports it
         next_cancel_token =
@@ -1574,12 +1671,12 @@ defmodule BullMQ.Worker do
 
       :stop ->
         # No more jobs, notify job finished and stopped
-        send(ctx.coordinator, {:worker_job_finished, self(), job.id})
+        send(ctx.coordinator, {:worker_job_finished, self(), job.id, job.token})
         send(ctx.coordinator, {:worker_stopped, self()})
 
       :retry ->
         # Job moved to delayed for retry, notify finished and try to get next job
-        send(ctx.coordinator, {:worker_job_finished, self(), job.id})
+        send(ctx.coordinator, {:worker_job_finished, self(), job.id, job.token})
 
         case try_get_next_job(ctx) do
           {:ok, next_job} ->
@@ -1598,10 +1695,14 @@ defmodule BullMQ.Worker do
 
   # Try to get next job directly (for retry case)
   defp try_get_next_job(ctx) do
-    case do_fetch_job(ctx) do
-      {:ok, nil} -> :no_jobs
-      {:ok, job} -> {:ok, job}
-      _ -> :error
+    if not fetch_allowed?(ctx) do
+      :no_jobs
+    else
+      case do_fetch_job(ctx) do
+        {:ok, nil} -> :no_jobs
+        {:ok, job} -> {:ok, job}
+        _ -> :error
+      end
     end
   end
 
@@ -1659,8 +1760,24 @@ defmodule BullMQ.Worker do
         :stop
 
       {:rate_limit, delay_ms} ->
+        # Kept for backwards compatibility: moves the job to *delayed* for
+        # `delay_ms` (see `:rate_limited` for the Node.js-like behaviour).
         Backend.move_to_delayed(ctx.backend, job.id, job.token, delay_ms, skip_attempt: true)
 
+        :stop
+
+      :delayed ->
+        # The processor already moved the job (e.g. `Job.move_to_delayed/3`),
+        # like throwing a `DelayedError` in Node.js: leave the job alone.
+        :stop
+
+      :rate_limited ->
+        move_limited_back_to_wait(job, ctx)
+        :stop
+
+      {:rate_limit_queue, expire_ms} ->
+        Backend.set_rate_limit(ctx.backend, expire_ms)
+        move_limited_back_to_wait(job, ctx, expire_ms)
         :stop
 
       :waiting ->
@@ -1741,7 +1858,7 @@ defmodule BullMQ.Worker do
              effective_delay,
              failed_reason: error_msg,
              stacktrace: format_stacktrace(stacktrace),
-             fetch_next: true,
+             fetch_next: fetch_allowed?(ctx),
              lock_duration: ctx.lock_duration,
              limiter: ctx.limiter
            ) do
@@ -1819,17 +1936,20 @@ defmodule BullMQ.Worker do
   defp normalize_result({:rate_limit, delay_ms}), do: {:rate_limit, delay_ms}
   defp normalize_result(:waiting), do: :waiting
   defp normalize_result(:waiting_children), do: :waiting_children
+  defp normalize_result(:delayed), do: :delayed
+  defp normalize_result(:rate_limited), do: :rate_limited
+  defp normalize_result({:rate_limit_queue, ms}), do: {:rate_limit_queue, ms}
   defp normalize_result(other), do: other
 
   defp build_worker_move_opts(ctx, job) do
     [
       lock_duration: ctx.lock_duration,
-      fetch_next: true,
+      fetch_next: fetch_allowed?(ctx),
       name: name_as_string(ctx.name),
       attempts: get_job_opt(job, :attempts, "attempts", 0),
       limiter: ctx.limiter,
-      remove_on_complete: ctx.remove_on_complete,
-      remove_on_fail: ctx.remove_on_fail,
+      remove_on_complete: keep_jobs_opt(job, :remove_on_complete, ctx.remove_on_complete),
+      remove_on_fail: keep_jobs_opt(job, :remove_on_fail, ctx.remove_on_fail),
       fail_parent_on_failure:
         get_job_opt(job, :fail_parent_on_failure, "fail_parent_on_failure", false),
       continue_parent_on_failure:
@@ -2080,6 +2200,9 @@ defmodule BullMQ.Worker do
         {:rate_limit, delay_ms} -> {:rate_limit, delay_ms}
         :waiting -> :waiting
         :waiting_children -> :waiting_children
+        :delayed -> :delayed
+        :rate_limited -> :rate_limited
+        {:rate_limit_queue, ms} -> {:rate_limit_queue, ms}
         other -> other
       end
 
@@ -2108,6 +2231,19 @@ defmodule BullMQ.Worker do
             skip_attempt: true
           )
 
+          nil
+
+        :delayed ->
+          # Already moved by the processor (Node.js DelayedError semantics).
+          nil
+
+        :rate_limited ->
+          move_limited_back_to_wait(job, state)
+          nil
+
+        {:rate_limit_queue, expire_ms} ->
+          Backend.set_rate_limit(state.backend, expire_ms)
+          move_limited_back_to_wait(job, state, expire_ms)
           nil
 
         :waiting ->
@@ -2150,6 +2286,8 @@ defmodule BullMQ.Worker do
         is_soft_return =
           match?({:delay, _}, return_value) or
             match?({:rate_limit, _}, return_value) or
+            match?({:rate_limit_queue, _}, return_value) or
+            return_value in [:delayed, :rate_limited] or
             return_value == :waiting or
             return_value == :waiting_children
 
@@ -2170,7 +2308,7 @@ defmodule BullMQ.Worker do
 
         # Untrack job from LockManager
         if state.lock_manager do
-          LockManager.untrack_job(state.lock_manager, job.id)
+          LockManager.untrack_job(state.lock_manager, job.id, job.token)
         end
 
         # Remove completed job from active jobs and clean up cancellation token
@@ -2242,7 +2380,7 @@ defmodule BullMQ.Worker do
                effective_delay,
                failed_reason: error_message,
                stacktrace: formatted_stacktrace,
-               fetch_next: true,
+               fetch_next: not state.paused and rate_limit_remaining(state) == 0,
                lock_duration: state.lock_duration,
                limiter: state.limiter
              ) do
@@ -2283,7 +2421,7 @@ defmodule BullMQ.Worker do
 
     # Untrack job from LockManager
     if state.lock_manager do
-      LockManager.untrack_job(state.lock_manager, job.id)
+      LockManager.untrack_job(state.lock_manager, job.id, job.token)
     end
 
     # Remove from active jobs, clean up cancellation token, and handle next job
@@ -2310,7 +2448,7 @@ defmodule BullMQ.Worker do
 
     # Untrack job from LockManager
     if state.lock_manager do
-      LockManager.untrack_job(state.lock_manager, job.id)
+      LockManager.untrack_job(state.lock_manager, job.id, job.token)
     end
 
     # Remove from active jobs, clean up cancellation token, and handle next job
@@ -2319,10 +2457,12 @@ defmodule BullMQ.Worker do
   end
 
   defp check_closing_or_fetch(state) do
+    state = maybe_release_pause_waiters(state)
+
     cond do
       is_reference(state.closing) or is_tuple(state.closing) ->
         # We're waiting to close
-        if map_size(state.active_jobs) == 0 do
+        if not has_active_work?(state) do
           cleanup(state)
           GenServer.reply(state.closing, :ok)
           {:stop, :normal, %{state | closing: true}}
@@ -2337,8 +2477,12 @@ defmodule BullMQ.Worker do
         # Already waiting, don't start another wait or spawn more workers
         {:noreply, state}
 
-      map_size(state.worker_pids) == 0 and map_size(state.active_jobs) == 0 ->
-        # All workers have stopped AND no active jobs - start blocking wait
+      rate_limit_remaining(state) > 0 ->
+        # A processor rate limited the queue: resume once the window ends.
+        schedule_rate_limit_fetch(state, rate_limit_remaining(state))
+
+      not has_active_work?(state) ->
+        # No active work remains - start blocking wait
         # This matches Node.js behavior: only one blocking call when queue is empty
         start_blocking_wait(state)
 
@@ -2445,12 +2589,12 @@ defmodule BullMQ.Worker do
   defp build_move_opts(state, job) do
     [
       lock_duration: state.lock_duration,
-      fetch_next: true,
+      fetch_next: not state.paused and rate_limit_remaining(state) == 0,
       name: name_as_string(state.name),
       attempts: get_job_opt(job, :attempts, "attempts", 0),
       limiter: state.limiter,
-      remove_on_complete: state.remove_on_complete || %{"count" => -1},
-      remove_on_fail: state.remove_on_fail || %{"count" => -1},
+      remove_on_complete: keep_jobs_opt(job, :remove_on_complete, state.remove_on_complete),
+      remove_on_fail: keep_jobs_opt(job, :remove_on_fail, state.remove_on_fail),
       fail_parent_on_failure:
         get_job_opt(job, :fail_parent_on_failure, "fail_parent_on_failure", false),
       continue_parent_on_failure:
@@ -2479,8 +2623,157 @@ defmodule BullMQ.Worker do
 
   defp get_job_opt(_, _, _, default), do: default
 
+  # The job's own removal setting takes precedence over the worker's, like in
+  # the Node.js implementation.
+  defp keep_jobs_opt(%Job{} = job, key, worker_value) do
+    case Job.removal_opt(job, key) do
+      nil -> worker_value || %{"count" => -1}
+      value -> value
+    end
+  end
+
+  defp keep_jobs_opt(_job, _key, worker_value), do: worker_value || %{"count" => -1}
+
+  defp set_paused(state, paused) do
+    if state.pause_flag, do: :atomics.put(state.pause_flag, 1, if(paused, do: 1, else: 0))
+    %{state | paused: paused}
+  end
+
+  # Read by the processes running jobs, which only have the worker context.
+  defp paused_flag_set?(%{pause_flag: nil}), do: false
+  defp paused_flag_set?(%{pause_flag: flag}), do: :atomics.get(flag, 1) == 1
+  defp paused_flag_set?(_ctx), do: false
+
+  # Whether a worker process may fetch a new job: not paused and not inside a
+  # rate limit window set by a processor.
+  defp fetch_allowed?(ctx), do: not paused_flag_set?(ctx) and rate_limit_remaining(ctx) == 0
+
+  # Milliseconds left in the processor-triggered rate limit window (0 if none).
+  defp rate_limit_remaining(%{rate_limit_until: ref}) when is_reference(ref) do
+    max(:atomics.get(ref, 1) - System.system_time(:millisecond), 0)
+  end
+
+  defp rate_limit_remaining(_ctx), do: 0
+
+  # Node.js `moveLimitedBackToWait`: put the job back in wait without
+  # consuming an attempt or emitting `failed`, and stop fetching until the
+  # limiter's remaining TTL (returned by the backend) has elapsed.
+  #
+  # Fetching is blocked *before* the job is moved back (for `expected_ms`, or
+  # provisionally when the window is not known yet) so that no other process of
+  # this worker can pick the job up again in between.
+  @provisional_rate_limit_ms 60_000
+  defp move_limited_back_to_wait(job, ctx, expected_ms \\ @provisional_rate_limit_ms) do
+    set_rate_limit_until(ctx, System.system_time(:millisecond) + expected_ms)
+
+    pttl =
+      try do
+        case Backend.move_job_from_active_to_wait(ctx.backend, job.id, job.token) do
+          {:ok, pttl} when is_integer(pttl) and pttl > 0 ->
+            pttl
+
+          {:ok, _} ->
+            0
+
+          {:error, reason} ->
+            # The job stays active without a lock: the stalled jobs check
+            # moves it back. Don't keep the worker idle meanwhile.
+            Logger.error(
+              "[BullMQ.Worker] Could not move rate limited job #{job.id} back to wait: " <>
+                inspect(reason)
+            )
+
+            0
+        end
+      rescue
+        e ->
+          set_rate_limit_until(ctx, 0)
+          reraise e, __STACKTRACE__
+      end
+
+    set_rate_limit_until(ctx, System.system_time(:millisecond) + pttl)
+  end
+
+  defp set_rate_limit_until(%{rate_limit_until: ref}, until_ms) when is_reference(ref) do
+    :atomics.put(ref, 1, until_ms)
+  end
+
+  defp set_rate_limit_until(_ctx, _until_ms), do: :ok
+
+  # While rate limited, arm (once) a timer that resumes fetching when the
+  # window ends instead of spawning workers or starting a blocking wait.
+  defp schedule_rate_limit_fetch(state, remaining_ms) do
+    case state.rate_limit_timer && Process.read_timer(state.rate_limit_timer) do
+      nil ->
+        arm_rate_limit_timer(state, remaining_ms)
+
+      # Fired: `:rate_limit_expired` is on its way and checks the window again
+      false ->
+        {:noreply, state}
+
+      left when left <= remaining_ms ->
+        {:noreply, state}
+
+      _later ->
+        # The window got shorter (e.g. the provisional deadline of
+        # `move_limited_back_to_wait/3` was replaced by the actual TTL)
+        Process.cancel_timer(state.rate_limit_timer)
+        arm_rate_limit_timer(state, remaining_ms)
+    end
+  end
+
+  defp arm_rate_limit_timer(state, remaining_ms) do
+    timer = Process.send_after(self(), :rate_limit_expired, remaining_ms)
+    {:noreply, %{state | rate_limit_timer: timer}}
+  end
+
+  defp has_active_work?(state) do
+    map_size(state.worker_pids) > 0 or map_size(state.active_jobs) > 0 or
+      MapSet.size(state.in_flight_workers) > 0
+  end
+
+  defp maybe_release_pause_waiters(%{pause_waiters: []} = state), do: state
+
+  defp maybe_release_pause_waiters(state) do
+    if has_active_work?(state) do
+      state
+    else
+      Enum.each(state.pause_waiters, &GenServer.reply(&1, :ok))
+      %{state | pause_waiters: []}
+    end
+  end
+
   defp find_job_by_ref(active_jobs, ref) do
     Enum.find(active_jobs, fn {_id, {_job, task_ref}} -> task_ref == ref end)
+  end
+
+  # Returns the process running `job_id` when it is the run that holds `token`,
+  # or nil when the job is not registered or a newer run replaced that run.
+  defp lock_owner(state, job_id, token) do
+    case Map.get(state.active_jobs, job_id) do
+      {%{token: ^token}, owner} when is_pid(owner) -> owner
+      _ -> nil
+    end
+  end
+
+  # Drops the coordinator's per-job-id entries for `job_id`, but only the ones
+  # registered by `worker_pid`. When a job stalls and another process picks it
+  # up while the first run is still going, the entries belong to the newer run
+  # and must survive the older run finishing or crashing.
+  defp release_job_owned_by(state, job_id, worker_pid) do
+    active_jobs =
+      case Map.get(state.active_jobs, job_id) do
+        {_job, ^worker_pid} -> Map.delete(state.active_jobs, job_id)
+        _ -> state.active_jobs
+      end
+
+    cancellation_tokens =
+      case Map.get(state.cancellation_tokens, job_id) do
+        {_token, ^worker_pid} -> Map.delete(state.cancellation_tokens, job_id)
+        _ -> state.cancellation_tokens
+      end
+
+    %{state | active_jobs: active_jobs, cancellation_tokens: cancellation_tokens}
   end
 
   # Clean up resources for a completed/failed job

@@ -129,6 +129,13 @@
       "commitMessageSuffix": "[dotnet]"
     },
     {
+      "description": "Group every Go (gomod) update into a single PR",
+      "matchCategories": ["golang"],
+      "groupName": "Go dependencies",
+      "groupSlug": "golang",
+      "commitMessageSuffix": "[golang]"
+    },
+    {
       "description": "Group every GitHub Actions / CI update into a single PR",
       "matchManagers": ["github-actions"],
       "groupName": "CI dependencies",
@@ -227,6 +234,14 @@
       "commitMessageSuffix": "[dotnet]"
     },
     {
+      "description": "Separate Go major updates into their own PR",
+      "matchCategories": ["golang"],
+      "matchUpdateTypes": ["major"],
+      "groupName": "Go dependencies (major)",
+      "groupSlug": "golang-major",
+      "commitMessageSuffix": "[golang]"
+    },
+    {
       "description": "Separate GitHub Actions / CI major updates into their own PR",
       "matchManagers": ["github-actions"],
       "matchUpdateTypes": ["major"],
@@ -246,37 +261,124 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "🚨 Group runtime security vulnerabilities (OSV/GitHub alerts) into a single daily PR (overrides the per-runtime groups above)",
+      "description": "🚨 Node.js security patches (OSV/GitHub alerts) in a single daily PR (overrides the Node.js groups above)",
       "isVulnerabilityAlert": true,
+      "matchCategories": ["js", "node"],
       "matchUpdateTypes": ["major", "minor", "patch"],
-      "matchDepTypes": ["dependencies"],
       "vulnerabilityFixVersion": true,
-      "groupName": "security patches",
-      "groupSlug": "security-patches",
+      "groupName": "security patches [node]",
+      "groupSlug": "security-patches-node",
       "prPriority": 100,
       "labels": ["security", "osv"],
       "commitMessageSuffix": "[SECURITY]",
       "schedule": ["before 9am"]
     },
     {
-      "description": "🚨 Group dev-only security vulnerabilities into a single daily PR and mark them as chores",
+      "description": "🚨 Node.js dev-only security patches in a single daily PR, marked as chores",
       "isVulnerabilityAlert": true,
+      "matchCategories": ["js", "node"],
+      "matchDepTypes": ["devDependencies"],
       "matchUpdateTypes": ["major", "minor", "patch"],
-      "matchDepTypes": [
-        "devDependencies",
-        "require-dev",
-        "dev-dependencies",
-        "dev",
-        "test"
-      ],
       "vulnerabilityFixVersion": true,
-      "groupName": "security dev patches",
-      "groupSlug": "security-dev-patches",
+      "groupName": "security dev patches [node]",
+      "groupSlug": "security-dev-patches-node",
       "prPriority": 100,
       "labels": ["security", "osv"],
       "commitMessageSuffix": "[SECURITY]",
       "semanticCommitType": "chore",
       "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 PHP security patches in a single daily PR; the [php] suffix keeps them out of the Node release",
+      "isVulnerabilityAlert": true,
+      "matchCategories": ["php"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "vulnerabilityFixVersion": true,
+      "groupName": "security patches [php]",
+      "groupSlug": "security-patches-php",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY] [php]",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 Python security patches in a single daily PR; the [python] suffix keeps them out of the Node release",
+      "isVulnerabilityAlert": true,
+      "matchCategories": ["python"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "vulnerabilityFixVersion": true,
+      "groupName": "security patches [python]",
+      "groupSlug": "security-patches-python",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY] [python]",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 Elixir security patches in a single daily PR; the [elixir] suffix keeps them out of the Node release",
+      "isVulnerabilityAlert": true,
+      "matchCategories": ["elixir"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "vulnerabilityFixVersion": true,
+      "groupName": "security patches [elixir]",
+      "groupSlug": "security-patches-elixir",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY] [elixir]",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 .NET security patches in a single daily PR; the [dotnet] suffix keeps them out of the Node release",
+      "isVulnerabilityAlert": true,
+      "matchCategories": ["dotnet"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "vulnerabilityFixVersion": true,
+      "groupName": "security patches [dotnet]",
+      "groupSlug": "security-patches-dotnet",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY] [dotnet]",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 Go security patches in a single daily PR; the [golang] suffix keeps them out of the Node release",
+      "isVulnerabilityAlert": true,
+      "matchCategories": ["golang"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "vulnerabilityFixVersion": true,
+      "groupName": "security patches [golang]",
+      "groupSlug": "security-patches-golang",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY] [golang]",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "🚨 GitHub Actions security patches: CI-only, so chores that never trigger a Node release",
+      "isVulnerabilityAlert": true,
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["major", "minor", "patch"],
+      "vulnerabilityFixVersion": true,
+      "groupName": "security patches [ci]",
+      "groupSlug": "security-patches-ci",
+      "prPriority": 100,
+      "labels": ["security", "osv"],
+      "commitMessageSuffix": "[SECURITY] [ci]",
+      "semanticCommitType": "chore",
+      "schedule": ["before 9am"]
+    },
+    {
+      "description": "Security fixes in dev-only dependencies of the non-Node ports are chores (they never trigger a release)",
+      "isVulnerabilityAlert": true,
+      "matchCategories": ["php", "python", "elixir", "dotnet", "golang"],
+      "matchDepTypes": [
+        "require-dev",
+        "dev-dependencies",
+        "project.optional-dependencies",
+        "dev",
+        "test"
+      ],
+      "semanticCommitType": "chore"
     },
     {
       "description": "Do not pin peerDependencies, keep range strategy as-is",
@@ -323,7 +425,7 @@
       "groupSlug": "security-patches-rust",
       "prPriority": 100,
       "labels": ["security", "osv"],
-      "commitMessageSuffix": "[SECURITY]",
+      "commitMessageSuffix": "[SECURITY] [rust]",
       "schedule": ["before 9am"]
     },
     {
@@ -337,9 +439,6 @@
   "vulnerabilityAlerts": {
     "enabled": true,
     "labels": ["security", "osv"],
-    "groupName": "security patches",
-    "groupSlug": "security-patches",
-    "commitMessageSuffix": "[SECURITY]",
     "schedule": ["before 9am"]
   },
   "osvVulnerabilityAlerts": true,

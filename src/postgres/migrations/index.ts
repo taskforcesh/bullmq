@@ -69,6 +69,58 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0005_flow_parent_release.sql'),
   },
+  {
+    version: 6,
+    name: '0006_dedup_reschedule',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0006_dedup_reschedule.sql'),
+  },
+  {
+    version: 7,
+    name: '0007_obliterate_dedup_lock_order',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0007_obliterate_dedup_lock_order.sql'),
+  },
+  {
+    version: 8,
+    name: '0008_bulk_dedup_lock_order',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0008_bulk_dedup_lock_order.sql'),
+  },
+  {
+    version: 9,
+    name: '0009_obliterate_bounded_dedup_locks',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0009_obliterate_bounded_dedup_locks.sql'),
+  },
+  {
+    version: 10,
+    name: '0010_obliterate_finalization_lock',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0010_obliterate_finalization_lock.sql'),
+  },
+  {
+    version: 11,
+    name: '0011_obliterate_producer_lock',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0011_obliterate_producer_lock.sql'),
+  },
+  {
+    version: 12,
+    name: '0012_move_active_to_wait_lock_check',
+    // Function-body fix only (CREATE OR REPLACE, identical signature). The
+    // only behaviour change is on a wrong or missing lock token, where the
+    // function now returns -2/-6 instead of silently skipping the move, so
+    // clients from the same major keep working against the updated schema.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0012_move_active_to_wait_lock_check.sql'),
+  },
+  {
+    version: 13,
+    name: '0013_get_range_ascending',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0013_get_range_ascending.sql'),
+  },
 ];
 
 /**

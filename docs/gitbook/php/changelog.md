@@ -1,3 +1,31 @@
+## [2.1.3](https://github.com/taskforcesh/bullmq/compare/vphp2.1.2...vphp2.1.3) (2026-12-20)
+
+
+### Bug Fixes
+
+* **deps:** update dependency rybakit/msgpack to ^0.9 || ^0.11 || ^0.12 [security] [php] ([#5375](https://github.com/taskforcesh/bullmq/issues/5375)) ([8f2f2be](https://github.com/taskforcesh/bullmq/commit/8f2f2be4cb153b1683a5a82df25bdf8367edfc74))
+
+## [2.1.2](https://github.com/taskforcesh/bullmq/compare/vphp2.1.1...vphp2.1.2) (2026-11-26)
+
+
+### Bug Fixes
+
+* **php:** parent failure flags and deduplicated job id [php] ([#5212](https://github.com/taskforcesh/bullmq/issues/5212)) ([fd7bf34](https://github.com/taskforcesh/bullmq/commit/fd7bf342e852d5aa285f9491c622513f5b33d7bd))
+
+## [2.1.1](https://github.com/taskforcesh/bullmq/compare/vphp2.1.0...vphp2.1.1) (2026-11-12)
+
+
+### Bug Fixes
+
+* **flow:** remove deduplication key that is associated with parent job that is removed (python) (elixir) (php) (rust) (dotnet) ([#5078](https://github.com/taskforcesh/bullmq/issues/5078)) ([2353552](https://github.com/taskforcesh/bullmq/commit/2353552f1e9f55db2bdfa5bdcf604e2cead7972a))
+
+# [2.1.0](https://github.com/taskforcesh/bullmq/compare/vphp2.0.4...vphp2.1.0) (2026-11-04)
+
+
+### Features
+
+* **deduplication:** support schedule option (python) (elixir) (php) (rust) (dotnet) ([#5048](https://github.com/taskforcesh/bullmq/issues/5048)) ([31b151d](https://github.com/taskforcesh/bullmq/commit/31b151d3236183e3707f178a1b4c79b83f607bdf))
+
 ## [2.0.4](https://github.com/taskforcesh/bullmq/compare/vphp2.0.3...vphp2.0.4) (2026-10-20)
 
 
