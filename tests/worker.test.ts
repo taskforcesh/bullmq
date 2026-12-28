@@ -725,6 +725,99 @@ describe('workers', () => {
     await worker.close();
   });
 
+  it.each([
+    { reason: null, message: 'null' },
+    { reason: undefined, message: 'undefined' },
+    { reason: 'boom', message: 'boom' },
+    { reason: { message: 'bad input' }, message: 'bad input' },
+    { reason: Object.create(null), message: 'Unprintable rejection' },
+  ])(
+    'fails the job with "$message" for a non-Error rejection',
+    async ({ reason, message }) => {
+      const worker = new Worker(queueName, () => Promise.reject(reason), {
+        connection,
+        prefix,
+        autorun: false,
+      });
+      const failed = sandbox.spy();
+      const error = sandbox.spy();
+      worker.on('failed', failed);
+      worker.on('error', error);
+
+      try {
+        await queue.add('test', {}, { attempts: 1 });
+        const job = await worker.getNextJob('token');
+        await worker.processJob(job, 'token', () => false);
+
+        expect(await job.getState()).toBe('failed');
+        const stored = await queue.getJob(job.id);
+        expect(stored.failedReason).toBe(message);
+        expect(stored.attemptsMade).toBe(1);
+        expect(error.called).toBe(false);
+        expect(failed.calledOnce).toBe(true);
+        const [failedJob, err] = failed.firstCall.args;
+        expect(err).toBeInstanceOf(Error);
+        expect(err.message).toBe(message);
+        expect(failedJob.failedReason).toBe(err.message);
+      } finally {
+        await worker.close();
+      }
+    },
+  );
+
+  it('passes on an error of a class without the Error constructor as it is', async () => {
+    function LegacyError() {
+      this.message = 'legacy';
+      this.code = 'E_LEGACY';
+    }
+    LegacyError.prototype = Object.create(Error.prototype);
+    const reason = new LegacyError();
+    const worker = new Worker(queueName, () => Promise.reject(reason), {
+      connection,
+      prefix,
+      autorun: false,
+    });
+    const failed = sandbox.spy();
+    worker.on('failed', failed);
+
+    try {
+      await queue.add('test', {});
+      const job = await worker.getNextJob('token');
+      await worker.processJob(job, 'token', () => false);
+
+      expect(await job.getState()).toBe('failed');
+      expect(failed.calledOnce).toBe(true);
+      expect(failed.firstCall.args[1]).toBe(reason);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('honors a delayed job signaled by name', async () => {
+    const worker = new Worker(
+      queueName,
+      async (job, token) => {
+        await job.moveToDelayed(Date.now() + 60000, token);
+        throw { name: 'DelayedError' };
+      },
+      { connection, prefix, autorun: false },
+    );
+    const error = sandbox.spy();
+    worker.on('error', error);
+
+    try {
+      await queue.add('test', {});
+      const job = await worker.getNextJob('token');
+      await worker.processJob(job, 'token', () => false);
+
+      expect(error.called).toBe(false);
+      expect(await job.getState()).toBe('delayed');
+      expect(job.attemptsMade).toBe(0);
+    } finally {
+      await worker.close();
+    }
+  });
+
   it('sets the worker name on the job upon processing', async () => {
     let worker;
     const processing = new Promise<void>(async (resolve, reject) => {
