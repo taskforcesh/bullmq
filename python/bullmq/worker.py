@@ -220,7 +220,7 @@ class Worker(EventEmitter):
                     pending.update(processing_jobs)
                     self.processing = pending
 
-                    if (len(jobs) == 0 or len(self.processing) == 0) and self.closing:
+                    if self.closing and not self.processing:
                         # We are done processing so we can close the queue
                         break
 
