@@ -134,6 +134,18 @@ if removedPrevJob then
     -- The jobs has been removed and we want to replace it, so lets use the same millis.
     if every and not updatedEvery then
         nextMillis = prevMillis
+
+        -- If the first run is still waiting for its startDate, and that date was
+        -- removed or moved earlier, bring the run forward.
+        local prevStartDate, prevCount = unpack(rcall("HMGET", schedulerKey, "startDate", "ic"))
+        if tonumber(prevCount) == 1 and (tonumber(prevStartDate) or 0) >= prevMillis then
+            local firstMillis, firstOffset =
+                getJobSchedulerEveryNextMillis(nil, every, now, offset, schedulerOpts['startDate'])
+            if firstMillis < prevMillis then
+                nextMillis = firstMillis
+                schedulerOpts['offset'] = firstOffset
+            end
+        end
     end
 else
     -- Special case where no job was removed, and we need to add the next iteration.
