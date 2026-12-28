@@ -42,6 +42,9 @@ const logger = debuglog('bull');
 
 export const PRIORITY_LIMIT = 2 ** 21 - 1;
 
+// The longest delay setTimeout supports (about 24.8 days)
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
 /**
  * The view of a queue (or worker) that a {@link Job} depends on.
  */
@@ -1139,7 +1142,8 @@ export class Job<
               `Job wait ${this.name} timed out before finishing, no finish notification arrived after ${ttl}ms (id=${jobId})`,
               /* eslint-enable max-len */
             ),
-          ttl,
+          // setTimeout fires a longer delay, such as Infinity, after 1 ms
+          Math.min(ttl, MAX_TIMER_DELAY),
         );
       }
 

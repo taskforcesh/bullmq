@@ -1559,6 +1559,28 @@ describe('Job', () => {
       await worker.close();
     });
 
+    it.each([Infinity, 2 ** 31])(
+      'should not time out early when ttl is %s',
+      async ttl => {
+        const worker = new Worker(
+          queueName,
+          async () => {
+            await delay(200);
+            return 'qux';
+          },
+          { connection, prefix },
+        );
+
+        const job = await queue.add('test', { foo: 'bar' });
+
+        const result = await job.waitUntilFinished(queueEvents, ttl);
+
+        expect(result).toBe('qux');
+
+        await worker.close();
+      },
+    );
+
     describe('when job was added with removeOnComplete', async () => {
       it('rejects with missing key for job message', async () => {
         const worker = new Worker(
