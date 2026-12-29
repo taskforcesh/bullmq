@@ -342,7 +342,7 @@ defmodule BullMQ.Backends.Postgres do
     s = to_string(id)
 
     case Integer.parse(s) do
-      {n, ""} when n < 0 -> {:error, n}
+      {n, ""} when n < 0 and is_nil(status) -> {:error, n}
       _ -> {:ok, {s, BullMQ.Job.parse_add_status(status)}}
     end
   end
