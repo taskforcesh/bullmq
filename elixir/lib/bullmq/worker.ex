@@ -1013,13 +1013,22 @@ defmodule BullMQ.Worker do
   def handle_info(:rate_limit_expired, state) do
     state = %{state | rate_limit_timer: nil}
 
-    if state.closing || state.paused do
-      check_closing_or_fetch(state)
-    else
+    remaining = rate_limit_remaining(state)
+
+    cond do
+      state.closing || state.paused ->
+        check_closing_or_fetch(state)
+
+      remaining > 0 ->
+        schedule_rate_limit_fetch(state, remaining)
+
       # Like Node.js after `limitUntil`: try to fetch right away (non-blocking
       # moveToActive) instead of waiting on the marker, which may already
-      # have been consumed while the queue was rate limited.
-      handle_info(:fetch_jobs, state)
+      # have been consumed while the queue was rate limited. A blocking wait
+      # may still be parked for a spare slot; fetch anyway, since a job moved
+      # back to prioritized adds no marker that would wake it.
+      true ->
+        do_fetch_jobs(state)
     end
   end
 
@@ -1031,13 +1040,13 @@ defmodule BullMQ.Worker do
       {:job_available, block_until} ->
         # Job is available, spawn workers to fetch it
         # Update block_until for next blocking wait calculation
-        send(self(), :fetch_jobs)
-        {:noreply, %{new_state | block_until: block_until}}
+        # Fetch directly: behind a queued `:worker_stopped`, a `:fetch_jobs`
+        # message would be discarded, because that stop starts another wait.
+        handle_info(:fetch_jobs, %{new_state | block_until: block_until})
 
       :job_available ->
         # Legacy format (no block_until info) - just fetch jobs
-        send(self(), :fetch_jobs)
-        {:noreply, new_state}
+        handle_info(:fetch_jobs, new_state)
 
       :timeout ->
         # Timeout - spawn workers to check for jobs. This is important because:
@@ -1046,8 +1055,7 @@ defmodule BullMQ.Worker do
         # Don't just start another blocking wait - let workers do the actual check
         # Note: Use ! instead of not because closing can be a GenServer.from() tuple
         if !new_state.closing and !new_state.paused do
-          send(self(), :fetch_jobs)
-          {:noreply, new_state}
+          handle_info(:fetch_jobs, new_state)
         else
           {:noreply, new_state}
         end
@@ -1448,19 +1456,16 @@ defmodule BullMQ.Worker do
   # Private functions
 
   defp do_fetch_jobs(state) do
-    # Count active jobs and workers that have not yet registered their next job
-    # to prevent spawning more than concurrency workers.
-    # Count running processes, not job ids: two runs of the same job share an id.
-    in_use = map_size(state.worker_pids) + MapSet.size(state.in_flight_workers)
-    available_slots = state.concurrency - in_use
+    # Spawn autonomous worker processes for available slots
+    {:noreply, spawn_worker_processes(state, available_slots(state))}
+  end
 
-    if available_slots > 0 do
-      # Spawn autonomous worker processes for available slots
-      new_state = spawn_worker_processes(state, available_slots)
-      {:noreply, new_state}
-    else
-      {:noreply, state}
-    end
+  # Count active jobs and workers that have not yet registered their next job
+  # to prevent spawning more than concurrency workers.
+  # Count running processes, not job ids: two runs of the same job share an id.
+  defp available_slots(state) do
+    in_use = map_size(state.worker_pids) + MapSet.size(state.in_flight_workers)
+    max(state.concurrency - in_use, 0)
   end
 
   # Spawn autonomous worker processes that handle their own job lifecycle
@@ -2473,13 +2478,19 @@ defmodule BullMQ.Worker do
       state.closing == true or state.paused ->
         {:noreply, state}
 
+      rate_limit_remaining(state) > 0 ->
+        # A processor rate limited the queue: resume once the window ends, also
+        # when a spare slot is already parked in the blocking wait.
+        schedule_rate_limit_fetch(state, rate_limit_remaining(state))
+
       state.waiting_for_jobs ->
         # Already waiting, don't start another wait or spawn more workers
         {:noreply, state}
 
-      rate_limit_remaining(state) > 0 ->
-        # A processor rate limited the queue: resume once the window ends.
-        schedule_rate_limit_fetch(state, rate_limit_remaining(state))
+      available_slots(state) == 0 ->
+        # Every slot is busy: waiting would consume the marker of a job that
+        # this worker cannot fetch. The next slot that frees up gets here again.
+        {:noreply, state}
 
       not has_active_work?(state) ->
         # No active work remains - start blocking wait

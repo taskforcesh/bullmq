@@ -689,6 +689,150 @@ defmodule BullMQ.BlockingWaitTest do
     end
   end
 
+  describe "blocking wait with other work in flight" do
+    # Longer than every assertion below, so a job that misses its wake-up is not
+    # rescued by the blocking wait timing out.
+    @long_drain_delay 5
+
+    @tag :integration
+    @tag timeout: 30_000
+    test "a worker with every slot busy does not consume the marker", %{
+      conn: conn,
+      queue_name: queue_name
+    } do
+      test_pid = self()
+      opts = [connection: conn, prefix: @test_prefix]
+
+      for name <- ["first", "second", "third"] do
+        {:ok, _} = Queue.add(queue_name, name, %{}, opts)
+      end
+
+      {:ok, worker} =
+        Worker.start_link(
+          queue: queue_name,
+          connection: conn,
+          prefix: @test_prefix,
+          concurrency: 1,
+          drain_delay: @long_drain_delay,
+          processor: fn job ->
+            send(test_pid, {:started, job.name, self()})
+
+            receive do
+              :finish -> {:ok, :done}
+            end
+          end
+        )
+
+      # The only slot goes straight from the first job to the second one.
+      assert_receive {:started, "first", pid}, 2_000
+      send(pid, :finish)
+      assert_receive {:started, "second", ^pid}, 2_000
+      Process.sleep(200)
+
+      # "third" is still waiting: its marker must be left for an idle worker.
+      marker = "#{@test_prefix}:#{queue_name}:marker"
+      assert {:ok, ["0"]} = RedisConnection.command(conn, ["ZRANGE", marker, 0, -1])
+
+      send(pid, :finish)
+      assert_receive {:started, "third", ^pid}, 2_000
+      send(pid, :finish)
+      Worker.close(worker)
+    end
+
+    @tag :integration
+    @tag timeout: 30_000
+    test "a queued stop notification does not discard a woken fetch", %{
+      conn: conn,
+      queue_name: queue_name
+    } do
+      test_pid = self()
+
+      {:ok, worker} =
+        Worker.start_link(
+          queue: queue_name,
+          connection: conn,
+          prefix: @test_prefix,
+          concurrency: 3,
+          drain_delay: @long_drain_delay,
+          processor: fn job ->
+            send(test_pid, {:started, job.name, self()})
+
+            if job.name == "long" do
+              receive do
+                :finish -> :ok
+              end
+            end
+
+            {:ok, :done}
+          end
+        )
+
+      opts = [connection: conn, prefix: @test_prefix]
+      {:ok, _} = Queue.add(queue_name, "long", %{}, opts)
+      assert_receive {:started, "long", long_pid}, 2_000
+      Process.sleep(300)
+      assert :sys.get_state(worker).waiting_for_jobs
+
+      # Queue a stop notification right behind the result of the blocking wait.
+      :ok = :sys.suspend(worker)
+      {:ok, _} = Queue.add(queue_name, "next", %{}, opts)
+      Process.sleep(300)
+      send(worker, {:worker_stopped, spawn(fn -> :ok end)})
+      :ok = :sys.resume(worker)
+
+      assert_receive {:started, "next", _}, 1_000
+
+      send(long_pid, :finish)
+      Worker.close(worker)
+    end
+
+    @tag :integration
+    @tag timeout: 30_000
+    test "a rate limited queue resumes when the limit ends while a slot is parked", %{
+      conn: conn,
+      queue_name: queue_name
+    } do
+      test_pid = self()
+      attempts = :counters.new(1, [])
+
+      {:ok, worker} =
+        Worker.start_link(
+          queue: queue_name,
+          connection: conn,
+          prefix: @test_prefix,
+          concurrency: 2,
+          drain_delay: @long_drain_delay,
+          processor: fn _job ->
+            :counters.add(attempts, 1, 1)
+            attempt = :counters.get(attempts, 1)
+            send(test_pid, {:attempt, attempt})
+
+            if attempt == 1 do
+              # Give the spare slot time to park.
+              Process.sleep(300)
+              {:rate_limit_queue, 100}
+            else
+              {:ok, :done}
+            end
+          end
+        )
+
+      Process.sleep(200)
+
+      {:ok, _} =
+        Queue.add(queue_name, "limited", %{},
+          connection: conn,
+          prefix: @test_prefix,
+          priority: 1
+        )
+
+      assert_receive {:attempt, 1}, 2_000
+      assert_receive {:attempt, 2}, 1_500
+
+      Worker.close(worker)
+    end
+  end
+
   # Helper to flush any stale messages from previous tests
   defp flush_messages do
     receive do
