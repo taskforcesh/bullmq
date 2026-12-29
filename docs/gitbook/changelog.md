@@ -4,6 +4,24 @@
 
 * **job:** reject custom job ids that match queue key names ([#5474](https://github.com/taskforcesh/bullmq/issues/5474)) ([744699b](https://github.com/taskforcesh/bullmq/commit/744699b5d06561a913bdb7d7710ed6d259076b6d))
 
+## [6.9.6](https://github.com/taskforcesh/bullmq/compare/v6.9.5...v6.9.6) (2026-12-29)
+
+### Bug Fixes
+
+* **worker:** fail the job when a processor rejects with a non-Error value ([#5457](https://github.com/taskforcesh/bullmq/issues/5457)) ([fafbf23](https://github.com/taskforcesh/bullmq/commit/fafbf23d1a92e1ba4526a8621c31b0bccea2d02c))
+
+## [6.9.5](https://github.com/taskforcesh/bullmq/compare/v6.9.4...v6.9.5) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject waitUntilFinished when readiness or status checks fail ([#5438](https://github.com/taskforcesh/bullmq/issues/5438)) ([5a60779](https://github.com/taskforcesh/bullmq/commit/5a607793f078c958f4c65e704030b3990d022393)), closes [#5436](https://github.com/taskforcesh/bullmq/issues/5436)
+
+## [6.9.4](https://github.com/taskforcesh/bullmq/compare/v6.9.3...v6.9.4) (2026-12-29)
+
+### Bug Fixes
+
+* **flow-producer:** propagate telemetry context to nodes without opts ([#5421](https://github.com/taskforcesh/bullmq/issues/5421)) ([b440bd4](https://github.com/taskforcesh/bullmq/commit/b440bd4e7cd7cb037d45ca69e6253a19aeab00da))
+
 ## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
 
 ### Bug Fixes
