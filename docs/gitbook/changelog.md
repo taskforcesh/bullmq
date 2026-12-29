@@ -1,3 +1,9 @@
+## [6.9.8](https://github.com/taskforcesh/bullmq/compare/v6.9.7...v6.9.8) (2026-12-29)
+
+### Bug Fixes
+
+* **postgres:** serialize job scheduler functions per scheduler in the database ([#5395](https://github.com/taskforcesh/bullmq/issues/5395)) ([aea9cee](https://github.com/taskforcesh/bullmq/commit/aea9cee577ca8316f555977e0d2ec8dc7a3dab5e))
+
 ## [6.9.7](https://github.com/taskforcesh/bullmq/compare/v6.9.6...v6.9.7) (2026-12-29)
 
 ### Bug Fixes
