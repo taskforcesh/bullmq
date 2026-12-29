@@ -26,12 +26,16 @@ const RESERVED_JOB_IDS = new Set([
 
 /**
  * Whether a custom job id would share its key with one of the queue's own keys.
- * The last check covers `metrics:<type>:data`, `de:<deduplicationId>` and
- * `dn:<deduplicationId>`, which three-part ids (allowed for old repeatable jobs)
- * could otherwise match.
+ * Besides the plain names, three-part ids could match `metrics:<type>:data`,
+ * `de:<deduplicationId>`, `dn:<deduplicationId>` or `repeat:<schedulerId>`. Only
+ * ids of scheduler jobs, `repeat:<schedulerId>:<timestamp in ms>`, are allowed.
  */
 export function isReservedJobId(jobId: string): boolean {
-  return RESERVED_JOB_IDS.has(jobId) || /^(metrics|de|dn):/.test(jobId);
+  return (
+    RESERVED_JOB_IDS.has(jobId) ||
+    /^(metrics|de|dn):/.test(jobId) ||
+    (jobId.startsWith('repeat:') && !/^repeat:[^:]*:\d{13}$/.test(jobId))
+  );
 }
 
 export class QueueKeys {

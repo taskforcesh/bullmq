@@ -180,6 +180,7 @@ describe('queues', () => {
         'metrics:completed:data',
         'de:some:id',
         'dn:some:id',
+        'repeat:tenant:task',
       ])(
         'rejects the reserved name %s and leaves the queue usable',
         async id => {
@@ -198,6 +199,12 @@ describe('queues', () => {
           expect(await queue.getWaitingCount()).toBe(1);
         },
       );
+
+      it('accepts the id of a job created by a job scheduler', async () => {
+        const jobId = 'repeat:scheduler-id:1700000000000';
+        const job = await queue.add('test', {}, { jobId });
+        expect(job.id).toBe(jobId);
+      });
     });
 
     describe('when auto-generated job id counter reaches scientific notation threshold', () => {
