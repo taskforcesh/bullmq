@@ -30,4 +30,11 @@ describe('ConnectionClosedError', () => {
   it('treats an unrelated error as not a connection error', () => {
     expect(isNotConnectionError(new Error('some other error'))).to.be.true;
   });
+
+  it('treats non-Error thrown values as not a connection error', () => {
+    expect(isNotConnectionError('boom' as any)).to.be.true;
+    expect(isNotConnectionError(null as any)).to.be.true;
+    expect(isNotConnectionError(undefined as any)).to.be.true;
+    expect(isNotConnectionError({} as any)).to.be.true;
+  });
 });
