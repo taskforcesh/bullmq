@@ -1668,9 +1668,7 @@ function normalizeProcessorError(reason: unknown): Error {
 
   try {
     const { name, message, stack } = (reason ?? {}) as Partial<Error>;
-    const error = new Error(
-      typeof message === 'string' ? message : String(reason),
-    );
+    const error = new Error(String(message ?? reason), { cause: reason });
     // BullMQ also recognizes control-flow errors by name.
     if (typeof name === 'string') {
       error.name = name;
@@ -1681,6 +1679,6 @@ function normalizeProcessorError(reason: unknown): Error {
     return error;
   } catch {
     // Even converting a rejection to a string can throw.
-    return new Error('Unprintable rejection');
+    return new Error('Unprintable rejection', { cause: reason });
   }
 }

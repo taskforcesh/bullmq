@@ -729,7 +729,8 @@ describe('workers', () => {
     { reason: null, message: 'null' },
     { reason: undefined, message: 'undefined' },
     { reason: 'boom', message: 'boom' },
-    { reason: { message: 'bad input' }, message: 'bad input' },
+    { reason: { message: 'bad input', code: 'E_BAD' }, message: 'bad input' },
+    { reason: { message: 7 }, message: '7' },
     { reason: Object.create(null), message: 'Unprintable rejection' },
   ])(
     'fails the job with "$message" for a non-Error rejection',
@@ -758,6 +759,7 @@ describe('workers', () => {
         const [failedJob, err] = failed.firstCall.args;
         expect(err).toBeInstanceOf(Error);
         expect(err.message).toBe(message);
+        expect(err.cause).toBe(reason);
         expect(failedJob.failedReason).toBe(err.message);
       } finally {
         await worker.close();
