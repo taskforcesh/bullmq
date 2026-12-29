@@ -116,6 +116,13 @@ export class FlowProducer<
   public opts: FlowProducerOptions<ConnectionOptionsType>;
 
   protected backend: B;
+
+  /**
+   * Job instance that produced each collected flow entry, so the add result
+   * of every entry can be applied back to its own node regardless of the
+   * order in which (concurrently collected) entries were pushed.
+   */
+  private readonly flowEntryJobs = new WeakMap<FlowJobEntry, Job>();
   protected telemetry: {
     tracer: Tracer | undefined;
     contextManager: ContextManager | undefined;
@@ -288,15 +295,34 @@ export class FlowProducer<
           if (typeof jobId === 'number' && jobId < 0) {
             throw this.toFlowError(jobId, parentKey);
           }
-          if (typeof jobId === 'object') {
-            jobsTree.job.id = jobId.id;
-            jobsTree.job.addStatus = jobId.status;
-          }
         }
+        this.applyAddResults(entries, results);
 
         return jobsTree;
       },
     );
+  }
+
+  /**
+   * Sets the id and add status reported by the backend on the job instance of
+   * every flow node (parents and children). Entries that failed, coming back
+   * as an error or a negative error code, are left untouched.
+   */
+  private applyAddResults(
+    entries: FlowJobEntry[],
+    results: [Error | null, AddJobResult | number][] | undefined,
+  ): void {
+    results?.forEach(([err, result], index) => {
+      if (err || typeof result !== 'object') {
+        return;
+      }
+
+      const job = this.flowEntryJobs.get(entries[index]);
+      if (job) {
+        job.id = result.id;
+        job.addStatus = result.status;
+      }
+    });
   }
 
   /**
@@ -401,18 +427,7 @@ export class FlowProducer<
 
         const results = await this.backend.addFlow(entries);
         this.recordJobsAddedMetric(entries, results);
-        for (let index = 0; index < jobsTrees.length; ++index) {
-          const result = results?.[index];
-          if (!result) {
-            continue;
-          }
-
-          const [err, jobResult] = result;
-          if (!err && typeof jobResult === 'object') {
-            jobsTrees[index].job.id = jobResult.id;
-            jobsTrees[index].job.addStatus = jobResult.status;
-          }
-        }
+        this.applyAddResults(entries, results);
 
         return jobsTrees;
       },
@@ -548,7 +563,9 @@ export class FlowProducer<
     job: Job,
     parentOpts: ParentKeyOpts,
   ): Promise<void> {
-    entries.push(job.toFlowEntry(parentOpts));
+    const entry = job.toFlowEntry(parentOpts);
+    this.flowEntryJobs.set(entry, job);
+    entries.push(entry);
   }
 
   protected addNodes(

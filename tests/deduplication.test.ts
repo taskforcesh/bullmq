@@ -8,7 +8,7 @@ import {
   expect,
 } from 'vitest';
 
-import { Job, Queue, QueueEvents, Worker } from '../src/classes';
+import { FlowProducer, Job, Queue, QueueEvents, Worker } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
 import { createTestConnection } from './utils/connection-factory';
 import { cleanupQueue } from './utils/cleanup-queue';
@@ -181,8 +181,11 @@ describe('deduplication', () => {
     });
 
     it('returns the add status for delayed and prioritized jobs', async () => {
-      for (const opts of [{ delay: 10000 }, { priority: 1 }]) {
-        const dedupId = `dedup-${JSON.stringify(opts)}`;
+      for (const [kind, opts] of [
+        ['delayed', { delay: 10000 }],
+        ['prioritized', { priority: 1 }],
+      ] as const) {
+        const dedupId = `dedup-${kind}`;
         const added = await queue.add(
           'test',
           {},
@@ -210,6 +213,74 @@ describe('deduplication', () => {
           { ...opts, jobId: `custom-${dedupId}` },
         );
         expect(again.addStatus).toBe('duplicated');
+      }
+    });
+
+    it('returns the add status of every node of a flow', async () => {
+      const deduplication = { id: 'flow-dedup' };
+      const winner = await queue.add('winner', {}, { deduplication });
+      await queue.add('existing', {}, { jobId: 'existing-child' });
+      await queue.add('existing', {}, { jobId: 'other-existing-child' });
+
+      const flowProducer = new FlowProducer({ connection, prefix });
+      try {
+        const tree = await flowProducer.add({
+          name: 'parent',
+          queueName,
+          data: {},
+          children: [
+            {
+              name: 'child',
+              queueName,
+              data: {},
+              children: [{ name: 'grandchild', queueName, data: {} }],
+            },
+            {
+              name: 'existing',
+              queueName,
+              data: {},
+              opts: { jobId: 'existing-child' },
+            },
+          ],
+        });
+
+        expect(tree.job.addStatus).toBe('added');
+        const [child, existing] = tree.children!;
+        expect(child.job.addStatus).toBe('added');
+        expect(child.children![0].job.addStatus).toBe('added');
+        expect(existing.job.id).toBe('existing-child');
+        expect(existing.job.addStatus).toBe('duplicated');
+
+        const [deduplicated, otherTree] = await flowProducer.addBulk([
+          {
+            name: 'deduplicated',
+            queueName,
+            data: {},
+            opts: { deduplication },
+          },
+          {
+            name: 'otherParent',
+            queueName,
+            data: {},
+            children: [
+              { name: 'otherChild', queueName, data: {} },
+              {
+                name: 'existing',
+                queueName,
+                data: {},
+                opts: { jobId: 'other-existing-child' },
+              },
+            ],
+          },
+        ]);
+
+        expect(deduplicated.job.id).toBe(winner.id);
+        expect(deduplicated.job.addStatus).toBe('deduplicated');
+        expect(otherTree.job.addStatus).toBe('added');
+        expect(otherTree.children![0].job.addStatus).toBe('added');
+        expect(otherTree.children![1].job.addStatus).toBe('duplicated');
+      } finally {
+        await flowProducer.close();
       }
     });
 

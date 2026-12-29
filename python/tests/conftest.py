@@ -33,6 +33,7 @@ _REDIS_ONLY_FILES = [
 
 _POSTGRES_ONLY_FILES = [
     "postgres_backend_test.py",
+    "postgres_add_job_status_test.py",
 ]
 
 collect_ignore = _REDIS_ONLY_FILES if PG_ENABLED else _POSTGRES_ONLY_FILES

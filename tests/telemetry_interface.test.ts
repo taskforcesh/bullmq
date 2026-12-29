@@ -1435,17 +1435,19 @@ describe('Telemetry', () => {
           prefix,
           telemetry: metricsTelemetryClient,
         });
+        // Deduplication cannot be combined with a parent or children, so the
+        // deduplicated flow node is a standalone one.
+        await flowProducer.add({
+          name: 'flowDeduplicated',
+          queueName,
+          data: {},
+          opts: { deduplication },
+        });
         await flowProducer.add({
           name: 'flowParent',
           queueName,
           data: {},
           children: [
-            {
-              name: 'flowDeduplicated',
-              queueName,
-              data: {},
-              opts: { deduplication },
-            },
             {
               name: 'flowDuplicated',
               queueName,
