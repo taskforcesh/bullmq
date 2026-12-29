@@ -19,6 +19,16 @@ public class Job
     /// <summary>The job id (assigned by the backend when added).</summary>
     public string? Id { get; set; }
 
+    /// <summary>
+    /// Outcome of adding this job: <see cref="AddJobStatus.Added"/> when a new
+    /// job was stored, <see cref="AddJobStatus.Deduplicated"/> when it matched a
+    /// live deduplication id (<see cref="Id"/> is then the existing job's id) or
+    /// <see cref="AddJobStatus.Duplicated"/> when a job with the same custom id
+    /// already existed. <c>null</c> for jobs that were not added by this instance
+    /// (e.g. fetched with <c>GetJobAsync</c>).
+    /// </summary>
+    public AddJobStatus? AddStatus { get; internal set; }
+
     /// <summary>The job name.</summary>
     public string Name { get; }
 
@@ -171,8 +181,9 @@ public class Job
     {
         ValidateOptions(opts, hasParent: opts.Parent is not null);
         var job = new Job(backend, queueName, name, data, opts);
-        var id = await backend.AddJobAsync(job).ConfigureAwait(false);
-        job.Id = id;
+        var result = await backend.AddJobAsync(job).ConfigureAwait(false);
+        job.Id = result.Id;
+        job.AddStatus = result.Status;
         return job;
     }
 

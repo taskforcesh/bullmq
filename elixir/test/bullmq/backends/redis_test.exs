@@ -52,7 +52,7 @@ defmodule BullMQ.Backends.RedisTest do
   test "add_job -> get_state -> get_job_data -> remove", %{backend: backend, queue_name: queue_name} do
     job = Job.new(queue_name, "greet", %{"hello" => "world"}, [])
 
-    assert {:ok, job_id} = Backend.add_job(backend, job)
+    assert {:ok, {job_id, :added}} = Backend.add_job(backend, job)
     assert is_binary(job_id)
 
     assert {:ok, state} = Backend.get_state(backend, job_id)
@@ -81,7 +81,7 @@ defmodule BullMQ.Backends.RedisTest do
           deduplication: deduplication
         )
 
-      assert {:ok, id} = Backend.add_job(backend, original)
+      assert {:ok, {id, :added}} = Backend.add_job(backend, original)
       assert {:ok, stored} = Backend.get_job_data(backend, id)
       assert stored["delay"] == "60000"
       assert stored["timestamp"] == Integer.to_string(original.timestamp)
@@ -93,7 +93,7 @@ defmodule BullMQ.Backends.RedisTest do
             deduplication: deduplication
           )
 
-        assert {:ok, ^id} = Backend.add_job(backend, incoming)
+        assert {:ok, {^id, :deduplicated}} = Backend.add_job(backend, incoming)
         assert {:ok, stored} = Backend.get_job_data(backend, id)
         assert stored["name"] == "original"
         assert Jason.decode!(stored["data"]) == %{"foo" => "bar"}
@@ -139,7 +139,7 @@ defmodule BullMQ.Backends.RedisTest do
 
   test "get_ranges returns waiting ids", %{backend: backend, queue_name: queue_name} do
     job = Job.new(queue_name, "r", %{}, [])
-    assert {:ok, job_id} = Backend.add_job(backend, job)
+    assert {:ok, {job_id, :added}} = Backend.add_job(backend, job)
     assert {:ok, ids} = Backend.get_ranges(backend, [:waiting], 0, -1)
     assert job_id in ids
   end

@@ -74,11 +74,11 @@ func (q *Queue) Add(ctx context.Context, name string, data any, opts *JobOptions
 	if err != nil {
 		return nil, err
 	}
-	id, err := q.backend.AddJob(ctx, nj)
+	res, err := q.backend.AddJob(ctx, nj)
 	if err != nil {
 		return nil, err
 	}
-	return q.newAddedJob(id, nj)
+	return q.newAddedJob(res, nj)
 }
 
 // AddBulk inserts every job in one backend operation. On PostgreSQL that is
@@ -100,17 +100,17 @@ func (q *Queue) AddBulk(ctx context.Context, specs []JobSpec) ([]*Job, error) {
 		prepared[i] = nj
 	}
 
-	ids, err := q.backend.AddJobs(ctx, prepared)
+	results, err := q.backend.AddJobs(ctx, prepared)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) != len(prepared) {
-		return nil, configError("backend returned %d job ids for %d jobs", len(ids), len(prepared))
+	if len(results) != len(prepared) {
+		return nil, configError("backend returned %d job ids for %d jobs", len(results), len(prepared))
 	}
 
 	jobs := make([]*Job, len(prepared))
 	for i, nj := range prepared {
-		if jobs[i], err = q.newAddedJob(ids[i], nj); err != nil {
+		if jobs[i], err = q.newAddedJob(results[i], nj); err != nil {
 			return nil, err
 		}
 	}
@@ -118,9 +118,10 @@ func (q *Queue) AddBulk(ctx context.Context, specs []JobSpec) ([]*Job, error) {
 }
 
 // newAddedJob builds the Job returned to the caller of Add or AddBulk.
-func (q *Queue) newAddedJob(id string, nj NewJob) (*Job, error) {
+func (q *Queue) newAddedJob(res AddJobResult, nj NewJob) (*Job, error) {
 	job := &Job{
-		ID:        id,
+		ID:        res.ID,
+		AddStatus: res.Status,
 		Name:      nj.Name,
 		Data:      nj.Data,
 		Opts:      nj.Opts,

@@ -1,5 +1,6 @@
 import { debuglog } from 'node:util';
 import {
+  AddJobResult,
   BackoffOptions,
   BulkJobOptions,
   DependenciesOpts,
@@ -17,6 +18,7 @@ import {
   Span,
 } from '../interfaces';
 import {
+  AddJobStatus,
   FinishedStatus,
   JobsOptions,
   JobState,
@@ -171,6 +173,15 @@ export class Job<
   deduplicationId?: string;
 
   /**
+   * Outcome of adding this job to the queue: `added` when a new job was
+   * stored, `deduplicated` when it was deduplicated into an existing job
+   * (whose id is then this job's `id`), or `duplicated` when a job with the
+   * same `jobId` already existed. Only set on instances returned when adding
+   * jobs.
+   */
+  addStatus?: AddJobStatus;
+
+  /**
    * Base repeat job key.
    */
   repeatJobKey?: string;
@@ -276,12 +287,14 @@ export class Job<
     const jobData = job.asJSON();
     job.validateOptions(jobData);
 
-    job.id = await job.backend.addJob(jobData, job.id, {
+    const { id, status } = await job.backend.addJob(jobData, job.id, {
       parentKey: job.parentKey,
       parentDependenciesKey: job.parentKey
         ? `${job.parentKey}:dependencies`
         : '',
     });
+    job.id = id;
+    job.addStatus = status;
 
     return job;
   }
@@ -291,7 +304,8 @@ export class Job<
    *
    * @param queue - the queue where to add the jobs.
    * @param jobs - an array of jobs to be added to the queue.
-   * @param onJobAdded - optional callback invoked for every job that was stored.
+   * @param onJobAdded - optional callback invoked for every job that was stored
+   * (deduplicated and duplicated jobs are not reported).
    * @returns The created Job instances
    */
   static async createBulk<T = any, R = any, N extends string = string>(
@@ -325,13 +339,21 @@ export class Job<
       };
     });
 
-    const ids = await scripts.addJobs(entries, (index, id) => {
+    const results = await scripts.addJobs(entries, (index, id) => {
       jobInstances[index].id = id;
+      jobInstances[index].addStatus = 'added';
       onJobAdded?.(jobInstances[index]);
     });
 
     jobInstances.forEach((job, index) => {
-      job.id = ids[index];
+      const result = results[index];
+      if (typeof result === 'number') {
+        // Error code (e.g. missing parent): the job was not added.
+        job.id = String(result);
+      } else {
+        job.id = result.id;
+        job.addStatus = result.status;
+      }
     });
 
     return jobInstances;
@@ -1284,12 +1306,12 @@ export class Job<
    *
    * @param client - The Redis client to use for adding the job.
    * @param parentOpts - Options for the parent-child relationship.
-   * @returns The job ID
+   * @returns The job id and its add status
    */
   addJob(
     client: RedisClient | IRedisTransaction,
     parentOpts?: ParentKeyOpts,
-  ): Promise<string> {
+  ): Promise<AddJobResult> {
     const jobData = this.asJSON();
 
     this.validateOptions(jobData);

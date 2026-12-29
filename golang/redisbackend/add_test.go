@@ -11,19 +11,31 @@ func TestParseAddReplyTreatsStringRepliesAsJobIDs(t *testing.T) {
 	a := redisAdd{scriptName: "addStandardJob"}
 
 	for _, id := range []string{"1", "custom", "-01", "-1", "0"} {
-		got, err := a.parseReply(id)
+		got, err := a.parseReply([]any{id, "added"})
 		if err != nil {
 			t.Errorf("parseReply(%q) returned error: %v", id, err)
 			continue
 		}
-		if got != id {
-			t.Errorf("parseReply(%q) = %q, want the same id", id, got)
+		if got.ID != id || got.Status != bullmq.AddJobStatusAdded {
+			t.Errorf("parseReply(%q) = %+v, want the same id, added", id, got)
 		}
 	}
 
-	got, err := a.parseReply([]byte("-01"))
-	if err != nil || got != "-01" {
-		t.Errorf("parseReply([]byte(\"-01\")) = %q, %v; want \"-01\", nil", got, err)
+	got, err := a.parseReply([]any{[]byte("-01"), []byte("added")})
+	if err != nil || got.ID != "-01" {
+		t.Errorf("parseReply([]byte(\"-01\")) = %+v, %v; want \"-01\", nil", got, err)
+	}
+}
+
+func TestParseAddReplyReadsTheStatus(t *testing.T) {
+	a := redisAdd{scriptName: "addStandardJob"}
+	for _, status := range []bullmq.AddJobStatus{
+		bullmq.AddJobStatusAdded, bullmq.AddJobStatusDeduplicated, bullmq.AddJobStatusDuplicated,
+	} {
+		got, err := a.parseReply([]any{"7", string(status)})
+		if err != nil || got != (bullmq.AddJobResult{ID: "7", Status: status}) {
+			t.Errorf("parseReply(7, %s) = %+v, %v", status, got, err)
+		}
 	}
 }
 
@@ -43,7 +55,9 @@ func TestParseAddReplyTreatsNegativeIntegersAsStatusCodes(t *testing.T) {
 
 func TestParseAddReplyRejectsUnexpectedReplies(t *testing.T) {
 	a := redisAdd{scriptName: "addStandardJob"}
-	if _, err := a.parseReply(nil); err == nil {
-		t.Error("parseReply(nil) succeeded, want an error")
+	for _, reply := range []any{nil, "1", []any{"1"}, []any{"1", "unknown"}, []any{"1", nil}} {
+		if _, err := a.parseReply(reply); err == nil {
+			t.Errorf("parseReply(%#v) succeeded, want an error", reply)
+		}
 	}
 }

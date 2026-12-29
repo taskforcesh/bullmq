@@ -65,11 +65,46 @@ describe('PostgreSQL backend operations', () => {
         onJobAdded,
       );
 
-      expect(ids).toEqual(['-5', 'stored']);
+      expect(ids).toEqual([-5, { id: 'stored', status: 'added' }]);
       expect(onJobAdded).toHaveBeenCalledTimes(1);
       expect(onJobAdded).toHaveBeenCalledWith(1, 'stored');
       expect(await backend.getJobData('stored')).toBeDefined();
       expect(await backend.getJobData('orphan')).toBeUndefined();
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it('reports duplicated jobs of an independent bulk without counting them', async () => {
+    const backend = newBackend();
+    const onJobAdded = vi.fn();
+    try {
+      await backend.waitUntilReady();
+      expect(await backend.addJob(makeJob(), 'existing')).toEqual({
+        id: 'existing',
+        status: 'added',
+      });
+      expect(await backend.addJob(makeJob(), 'existing')).toEqual({
+        id: 'existing',
+        status: 'duplicated',
+      });
+
+      const results = await backend.addJobs(
+        [
+          { job: makeJob(), jobId: 'existing' },
+          { job: makeJob(), jobId: 'fresh' },
+          { job: makeJob(), jobId: 'fresh' },
+        ],
+        onJobAdded,
+      );
+
+      expect(results).toEqual([
+        { id: 'existing', status: 'duplicated' },
+        { id: 'fresh', status: 'added' },
+        { id: 'fresh', status: 'duplicated' },
+      ]);
+      expect(onJobAdded).toHaveBeenCalledTimes(1);
+      expect(onJobAdded).toHaveBeenCalledWith(1, 'fresh');
     } finally {
       await backend.close();
     }
@@ -978,7 +1013,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
 
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       expect(id).toBe('1'); // per-queue numeric id starts at 1
 
       const data = await backend.getJobData(id);
@@ -1001,7 +1036,7 @@ describe('PostgreSQL backend operations', () => {
       await backend.waitUntilReady();
       const token = randomUUID();
 
-      const id = await backend.addJob(makeJob({ name: 'a' }), '');
+      const { id } = await backend.addJob(makeJob({ name: 'a' }), '');
 
       const [jobData, claimedId, rateLimit, delayUntil] =
         await backend.moveToActive(token);
@@ -1052,8 +1087,8 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id1 = await backend.addJob(makeJob({ name: 'first' }), '');
-      const id2 = await backend.addJob(makeJob({ name: 'second' }), '');
+      const { id: id1 } = await backend.addJob(makeJob({ name: 'first' }), '');
+      const { id: id2 } = await backend.addJob(makeJob({ name: 'second' }), '');
 
       const [j1] = await backend.moveToActive(token);
       const [j2] = await backend.moveToActive(token);
@@ -1069,7 +1104,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       const { finishedOn } = await backend.moveToFailed(
@@ -1093,7 +1128,7 @@ describe('PostgreSQL backend operations', () => {
     const backend = newBackend();
     try {
       await backend.waitUntilReady();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive('right-token');
 
       await expect(
@@ -1109,7 +1144,7 @@ describe('PostgreSQL backend operations', () => {
       const backend = newBackend();
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
 
         await expect(
@@ -1125,7 +1160,7 @@ describe('PostgreSQL backend operations', () => {
       const backend = newBackend();
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
 
         await expect(
@@ -1144,7 +1179,7 @@ describe('PostgreSQL backend operations', () => {
       });
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
         // Expire the lock without clearing lock_token, as happens before
         // stalled recovery runs.
@@ -1170,7 +1205,7 @@ describe('PostgreSQL backend operations', () => {
       const backend = newBackend();
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
         // Token '0' bypasses the lock check and releases the lock.
         await backend.moveJobFromActiveToWait(id, '0');
@@ -1189,7 +1224,7 @@ describe('PostgreSQL backend operations', () => {
     const backend = newBackend();
     try {
       await backend.waitUntilReady();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
 
       expect(await backend.addLog(id, 'line 1')).toBe(1);
       expect(await backend.addLog(id, 'line 2')).toBe(2);
@@ -1227,7 +1262,10 @@ describe('PostgreSQL backend operations', () => {
       await backend.waitUntilReady();
       await backend.setQueueMeta({ concurrency: 1 });
       const token = randomUUID();
-      const first = await backend.addJob(makeJob({ name: 'first' }), '');
+      const { id: first } = await backend.addJob(
+        makeJob({ name: 'first' }),
+        '',
+      );
       await backend.addJob(makeJob({ name: 'second' }), '');
 
       const [claimed] = await backend.moveToActive(token);
@@ -1261,7 +1299,7 @@ describe('PostgreSQL backend operations', () => {
       await backend.waitUntilReady();
       const token = randomUUID();
       // Long enough for the checks below to run before the job is due.
-      const id = await backend.addJob(makeJob({ delay: 1000 }), '');
+      const { id } = await backend.addJob(makeJob({ delay: 1000 }), '');
       expect(await backend.getState(id)).toBe('delayed');
 
       // Not due yet.
@@ -1314,7 +1352,7 @@ describe('PostgreSQL backend operations', () => {
             });
             expect(
               await backend.addJobs([{ job: incoming, jobId: randomUUID() }]),
-            ).toEqual([id]);
+            ).toEqual([{ id, status: 'deduplicated' }]);
             const stored = await backend.getJobData(id);
             expect(stored?.name).toBe('test-job');
             expect(JSON.parse(stored!.data)).toEqual({ foo: 'bar' });
@@ -1349,7 +1387,7 @@ describe('PostgreSQL backend operations', () => {
       try {
         await backend.waitUntilReady();
         const deduplication = { id: 'reschedule-add-job' };
-        const id = await backend.addJob(
+        const { id } = await backend.addJob(
           makeJob({
             delay: 10000,
             opts: { delay: 10000, deduplication },
@@ -1370,7 +1408,7 @@ describe('PostgreSQL backend operations', () => {
             }),
             'incoming',
           ),
-        ).toBe(id);
+        ).toEqual({ id, status: 'deduplicated' });
         expect((await backend.getJobData(id))?.delay).toBe(20000);
       } finally {
         await backend.close();
@@ -1382,7 +1420,7 @@ describe('PostgreSQL backend operations', () => {
       try {
         await backend.waitUntilReady();
         const deduplication = { id: 'due', reschedule: true };
-        const id = await backend.addJob(
+        const { id } = await backend.addJob(
           makeJob({
             delay: 60000,
             opts: { delay: 60000, deduplication },
@@ -1398,7 +1436,7 @@ describe('PostgreSQL backend operations', () => {
             }),
             'incoming',
           ),
-        ).toBe(id);
+        ).toEqual({ id, status: 'deduplicated' });
         const [, claimedId] = await backend.moveToActive(randomUUID());
         expect(claimedId).toBe(id);
         await backend.addJob(
@@ -1422,7 +1460,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       await backend.moveToCompleted({ id } as any, 1, true, token, false);
@@ -1441,7 +1479,7 @@ describe('PostgreSQL backend operations', () => {
       const token = randomUUID();
       const ids: string[] = [];
       for (let i = 0; i < 3; i++) {
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive(token);
         // keep at most 2 completed jobs
         await backend.moveToCompleted({ id } as any, i, 2, token, false);
@@ -1463,7 +1501,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       await backend.moveToFailed({ id } as any, 'boom', true, token, false);
@@ -1479,7 +1517,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       // A negative keep-count is the "keep everything" sentinel (-1). It must
@@ -1498,7 +1536,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       await backend.moveToCompleted(
@@ -1529,7 +1567,10 @@ describe('PostgreSQL backend operations', () => {
         await backend.waitUntilReady();
         const dedupId = 'stale-single';
 
-        expect(await backend.addJob(dedupJob(dedupId), 'a1')).toBe('a1');
+        expect(await backend.addJob(dedupJob(dedupId), 'a1')).toEqual({
+          id: 'a1',
+          status: 'added',
+        });
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('a1');
 
         // `drain` deletes the job row but leaves the deduplication row behind,
@@ -1538,7 +1579,10 @@ describe('PostgreSQL backend operations', () => {
         expect(await backend.getJobData('a1')).toBeUndefined();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('a1');
 
-        expect(await backend.addJob(dedupJob(dedupId), 'a2')).toBe('a2');
+        expect(await backend.addJob(dedupJob(dedupId), 'a2')).toEqual({
+          id: 'a2',
+          status: 'added',
+        });
         expect(await backend.getJobData('a2')).toBeTruthy();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('a2');
       } finally {
@@ -1554,7 +1598,7 @@ describe('PostgreSQL backend operations', () => {
 
         expect(
           await backend.addJobs([{ job: dedupJob(dedupId), jobId: 'b1' }]),
-        ).toEqual(['b1']);
+        ).toEqual([{ id: 'b1', status: 'added' }]);
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('b1');
 
         // `clean` also deletes the job row without clearing the dedup row.
@@ -1566,7 +1610,7 @@ describe('PostgreSQL backend operations', () => {
 
         expect(
           await backend.addJobs([{ job: dedupJob(dedupId), jobId: 'b2' }]),
-        ).toEqual(['b2']);
+        ).toEqual([{ id: 'b2', status: 'added' }]);
         expect(await backend.getJobData('b2')).toBeTruthy();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('b2');
       } finally {
@@ -1580,14 +1624,20 @@ describe('PostgreSQL backend operations', () => {
         await backend.waitUntilReady();
         const dedupId = 'live-winner';
 
-        expect(await backend.addJob(dedupJob(dedupId), 'c1')).toBe('c1');
+        expect(await backend.addJob(dedupJob(dedupId), 'c1')).toEqual({
+          id: 'c1',
+          status: 'added',
+        });
         // The winner is still there, so the second add is deduplicated.
-        expect(await backend.addJob(dedupJob(dedupId), 'c2')).toBe('c1');
+        expect(await backend.addJob(dedupJob(dedupId), 'c2')).toEqual({
+          id: 'c1',
+          status: 'deduplicated',
+        });
         expect(await backend.getJobData('c2')).toBeUndefined();
 
         expect(
           await backend.addJobs([{ job: dedupJob(dedupId), jobId: 'c3' }]),
-        ).toEqual(['c1']);
+        ).toEqual([{ id: 'c1', status: 'deduplicated' }]);
         expect(await backend.getJobData('c3')).toBeUndefined();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('c1');
       } finally {

@@ -90,14 +90,16 @@ type Backend interface {
 
 	// AddJob adds a single job, routing it to its initial state (wait,
 	// delayed, prioritized, waiting-children) based on its options, and
-	// returns its id.
-	AddJob(ctx context.Context, job NewJob) (string, error)
+	// returns its id with the outcome of the add (see [AddJobStatus]); a
+	// deduplicated job reports the id of the existing job.
+	AddJob(ctx context.Context, job NewJob) (AddJobResult, error)
 
 	// AddJobs adds many jobs in a single efficient operation (a Redis
-	// transaction, an SQL transaction, ...) and returns their ids in order.
+	// transaction, an SQL transaction, ...) and returns their ids and add
+	// outcomes in order.
 	// When the datastore rejects a job, it returns an error; as for AddFlow,
 	// PostgreSQL then adds none of them, while Redis keeps those it accepted.
-	AddJobs(ctx context.Context, jobs []NewJob) ([]string, error)
+	AddJobs(ctx context.Context, jobs []NewJob) ([]AddJobResult, error)
 
 	// ------------------------------------------------------------------
 	// Job state transitions
@@ -335,8 +337,8 @@ type Backend interface {
 	ForQueue(name string) (Backend, error)
 
 	// AddFlow inserts the jobs of one or more flows in a single operation (a
-	// Redis transaction, an SQL transaction) and returns their ids in
-	// order. Each entry names its own queue, which may differ from this
+	// Redis transaction, an SQL transaction) and returns their ids and add
+	// outcomes in order. Each entry names its own queue, which may differ from this
 	// backend's. Entries are ordered so that a parent comes before its
 	// children, and a parent is released from waiting-children only once the
 	// whole tree has been inserted, if none of its children is pending.
@@ -347,7 +349,7 @@ type Backend interface {
 	// returns an error for the first rejected entry. A datastore that can
 	// roll back, such as PostgreSQL, then adds none of the entries; Redis
 	// keeps those it accepted.
-	AddFlow(ctx context.Context, entries []FlowEntry) ([]string, error)
+	AddFlow(ctx context.Context, entries []FlowEntry) ([]AddJobResult, error)
 
 	// GetDependencies returns the children of a parent job grouped by
 	// status, identified by their keys (`{QualifiedName}:{id}`). With nil

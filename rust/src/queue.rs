@@ -15,6 +15,7 @@ use crate::keys::{
 use crate::options::{DeduplicationOptions, JobOptions, ParentOptions, QueueOptions};
 use crate::paginate::{paginate_item_key, parse_paginate_reply, value_to_string};
 use crate::redis_connection::RedisConnection;
+use crate::scripts::parse_add_job_result;
 use crate::types::{
     BackoffStrategy, DependenciesCount, JobCounts, JobState, QueueMeta, RemoveOnFinish,
 };
@@ -277,7 +278,7 @@ impl Queue {
                     let argv2_bytes = argv2.into_bytes();
                     let args: Vec<&[u8]> = vec![&argv1, &argv2_bytes, &argv3];
                     let result = script.execute(&mut conn, &keys, &args).await?;
-                    Self::parse_added_job_id(result)
+                    parse_add_job_result(&result)
                 }
             })
             .collect();
@@ -286,8 +287,9 @@ impl Queue {
 
         let ctx = self.make_script_context();
         for (job, result) in job_objects.iter_mut().zip(results.into_iter()) {
-            let id = result?;
+            let (id, status) = result?;
             job.set_id(id);
+            job.set_add_status(status);
             job.set_context(ctx.clone());
         }
 
@@ -339,10 +341,11 @@ impl Queue {
         let mut conn = self.conn.connection();
         let result = script.execute(&mut conn, &keys, &args).await?;
 
-        let returned_job_id = Self::parse_added_job_id(result)?;
+        let (returned_job_id, status) = parse_add_job_result(&result)?;
         job.set_id(returned_job_id);
+        job.set_add_status(status);
 
-        debug!(job_id = %job.id(), name = %job.name(), "job added");
+        debug!(job_id = %job.id(), name = %job.name(), status = %status, "job added");
         Ok(())
     }
 
@@ -710,19 +713,6 @@ impl Queue {
         }
 
         b
-    }
-
-    fn parse_added_job_id(result: redis::Value) -> Result<String, Error> {
-        match result {
-            redis::Value::BulkString(bytes) => Ok(String::from_utf8_lossy(&bytes).to_string()),
-            redis::Value::SimpleString(value) => Ok(value),
-            redis::Value::Int(code) if code < 0 => Err(Error::from_script_code(code)),
-            redis::Value::Int(job_id) => Ok(job_id.to_string()),
-            value => Err(Error::InvalidConfig(format!(
-                "unexpected add job script result: {:?}",
-                value
-            ))),
-        }
     }
 
     /// Update queue metadata (version).

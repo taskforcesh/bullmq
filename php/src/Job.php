@@ -100,6 +100,14 @@ class Job
     public ?array $parent = null;
 
     /**
+     * Result of adding this job to the queue: "added" when a new job was stored,
+     * "deduplicated" when it matched a live deduplication id (the id is then the
+     * existing job's id) or "duplicated" when a job with the same custom jobId
+     * already existed. Null for jobs that were not added by this instance.
+     */
+    public ?string $addStatus = null;
+
+    /**
      * Reference to the queue this job belongs to.
      */
     private Queue $queue;

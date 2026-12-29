@@ -439,9 +439,20 @@ The `Job` returned for a duplicate carries the existing job's `ID`, but the
 data and options of the call; read it back with `Queue.Job` to see what is
 stored. Deduplication can't be combined with `Parent`.
 
-`Add` doesn't say whether it deduplicated the job, as in Node.js: listen to
-the `deduplicated` event, or compare the returned `ID` with `JobID` when you
-set one. `DeduplicationJobID` tells which job holds a deduplication id, and
+The returned `Job.AddStatus` tells what happened: `AddJobStatusAdded` when a
+new job was stored, `AddJobStatusDeduplicated` when the job matched a live
+deduplication id (`ID` is then the existing job's), or
+`AddJobStatusDuplicated` when a job with the same custom `JobID` already
+existed. `AddBulk` and `FlowProducer.Add` set it on every job they return.
+
+```go
+job, err := queue.Add(ctx, "sync", data, opts)
+if err == nil && job.AddStatus == bullmq.AddJobStatusDeduplicated {
+	log.Printf("already queued as job %s", job.ID)
+}
+```
+
+`DeduplicationJobID` tells which job holds a deduplication id, and
 the id can be released before the job finishes, so the next job with it is
 added:
 

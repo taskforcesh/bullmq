@@ -3,6 +3,31 @@ defmodule BullMQ.JobTest do
 
   alias BullMQ.Job
 
+  describe "add status parsing" do
+    test "parse_add_status/1 maps script statuses to atoms" do
+      assert Job.parse_add_status("added") == :added
+      assert Job.parse_add_status("deduplicated") == :deduplicated
+      assert Job.parse_add_status("duplicated") == :duplicated
+      assert Job.parse_add_status(nil) == nil
+    end
+
+    test "Scripts.parse_add_job_result/1 parses [job_id, status] results" do
+      assert BullMQ.Scripts.parse_add_job_result(["1", "added"]) == {"1", :added}
+      assert BullMQ.Scripts.parse_add_job_result(["7", "deduplicated"]) == {"7", :deduplicated}
+
+      assert BullMQ.Scripts.parse_add_job_result(["custom", "duplicated"]) ==
+               {"custom", :duplicated}
+    end
+
+    test "Scripts.parse_add_job_result/1 keeps bare error codes" do
+      assert BullMQ.Scripts.parse_add_job_result(-5) == {"-5", nil}
+    end
+
+    test "new jobs have no add status until added" do
+      assert Job.new("q", "n", %{}).add_status == nil
+    end
+  end
+
   describe "new/4" do
     test "creates a job with name and data" do
       job = Job.new("test-queue", "send-email", %{to: "user@example.com"})

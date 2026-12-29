@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import {
+  AddJobResult,
   BackendFactory,
   FlowJob,
   FlowProducerOptions,
@@ -287,8 +288,9 @@ export class FlowProducer<
           if (typeof jobId === 'number' && jobId < 0) {
             throw this.toFlowError(jobId, parentKey);
           }
-          if (typeof jobId === 'string') {
-            jobsTree.job.id = jobId;
+          if (typeof jobId === 'object') {
+            jobsTree.job.id = jobId.id;
+            jobsTree.job.addStatus = jobId.status;
           }
         }
 
@@ -300,14 +302,15 @@ export class FlowProducer<
   /**
    * Records the `bullmq.jobs.added` metric for every job (parents and
    * children) that the backend reports as stored. Failed entries, which come
-   * back as an error or a negative error code, are not counted.
+   * back as an error or a negative error code, and deduplicated or duplicated
+   * entries are not counted.
    */
   private recordJobsAddedMetric(
     entries: FlowJobEntry[],
-    results: [Error | null, string | number][] | undefined,
+    results: [Error | null, AddJobResult | number][] | undefined,
   ): void {
-    results?.forEach(([err, id], index) => {
-      if (err || typeof id !== 'string') {
+    results?.forEach(([err, result], index) => {
+      if (err || typeof result !== 'object' || result.status !== 'added') {
         return;
       }
 
@@ -404,9 +407,10 @@ export class FlowProducer<
             continue;
           }
 
-          const [err, jobId] = result;
-          if (!err && typeof jobId === 'string') {
-            jobsTrees[index].job.id = jobId;
+          const [err, jobResult] = result;
+          if (!err && typeof jobResult === 'object') {
+            jobsTrees[index].job.id = jobResult.id;
+            jobsTrees[index].job.addStatus = jobResult.status;
           }
         }
 

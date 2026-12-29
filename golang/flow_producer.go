@@ -213,17 +213,18 @@ func (fp *FlowProducer) addFlows(ctx context.Context, flows []FlowJob, queuesOpt
 		trees[i] = tree
 	}
 
-	ids, err := fp.backend.AddFlow(ctx, build.entries)
+	results, err := fp.backend.AddFlow(ctx, build.entries)
 	if err != nil {
 		return nil, err
 	}
-	if len(ids) != len(build.entries) {
-		return nil, configError("backend returned %d job ids for %d flow jobs", len(ids), len(build.entries))
+	if len(results) != len(build.entries) {
+		return nil, configError("backend returned %d job ids for %d flow jobs", len(results), len(build.entries))
 	}
 	// A root without children may have been deduplicated into an existing
 	// job; every other id is the one that was sent.
-	for i, id := range ids {
-		build.jobs[i].ID = id
+	for i, res := range results {
+		build.jobs[i].ID = res.ID
+		build.jobs[i].AddStatus = res.Status
 	}
 	return trees, nil
 }
@@ -259,7 +260,7 @@ func (fp *FlowProducer) addNode(build *flowBuild, node FlowJob, parent *ParentOp
 	if jobID == "" {
 		jobID = randomUUID()
 	}
-	job, err := q.newAddedJob(jobID, nj)
+	job, err := q.newAddedJob(AddJobResult{ID: jobID}, nj)
 	if err != nil {
 		return nil, err
 	}

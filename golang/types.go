@@ -348,3 +348,24 @@ type Metrics struct {
 	// getMetrics API returns it as `count`).
 	NumPoints int64
 }
+
+// AddJobStatus is the outcome of adding a job, as reported by the datastore.
+type AddJobStatus string
+
+const (
+	// AddJobStatusAdded means a new job was stored.
+	AddJobStatusAdded AddJobStatus = "added"
+	// AddJobStatusDeduplicated means the job matched a live deduplication id:
+	// nothing was stored and the id is the one of the existing job.
+	AddJobStatusDeduplicated AddJobStatus = "deduplicated"
+	// AddJobStatusDuplicated means a job with the same custom job id already
+	// existed: nothing was stored.
+	AddJobStatusDuplicated AddJobStatus = "duplicated"
+)
+
+// AddJobResult is what a Backend returns for each job it was asked to add:
+// the job id (the existing job's id when deduplicated) and the outcome.
+type AddJobResult struct {
+	ID     string
+	Status AddJobStatus
+}

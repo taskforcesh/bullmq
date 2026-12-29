@@ -45,7 +45,7 @@ func (b *Backend) forQueue(name string) (*Backend, error) {
 // a parent whose children all exist already and are completed (ARGV[1] entry
 // 10): every parent of the flow is released at the end of the transaction
 // instead, if it has no pending child left.
-func (b *Backend) AddFlow(ctx context.Context, entries []bullmq.FlowEntry) ([]string, error) {
+func (b *Backend) AddFlow(ctx context.Context, entries []bullmq.FlowEntry) ([]bullmq.AddJobResult, error) {
 	if len(entries) == 0 {
 		return nil, nil
 	}
@@ -96,19 +96,19 @@ func (b *Backend) AddFlow(ctx context.Context, entries []bullmq.FlowEntry) ([]st
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, len(entries))
+	results := make([]bullmq.AddJobResult, len(entries))
 	for i, e := range entries {
 		res, err := cmds[i].Result()
 		if err != nil && err != redis.Nil {
 			return nil, err
 		}
-		id, err := prepared[i].parseReply(res)
+		r, err := prepared[i].parseReply(res)
 		if err != nil {
 			return nil, fmt.Errorf("bullmq: flow job %s of queue %s was not added: %w", e.JobID, e.QueueName, err)
 		}
-		ids[i] = id
+		results[i] = r
 	}
-	return ids, nil
+	return results, nil
 }
 
 // dependencyKeys returns the keys holding a parent job's children: the

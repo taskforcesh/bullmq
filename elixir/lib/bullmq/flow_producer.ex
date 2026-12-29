@@ -117,7 +117,9 @@ defmodule BullMQ.FlowProducer do
 
   ## Returns
 
-  Returns `{:ok, flow_result}` with the created job hierarchy.
+  Returns `{:ok, flow_result}` with the created job hierarchy. Every job in
+  the tree carries its `:add_status` (`:added`, `:deduplicated` or
+  `:duplicated`, see `t:BullMQ.Job.add_status/0`).
   """
   @spec add(flow_node(), keyword()) :: {:ok, flow_result()} | {:error, term()}
   def add(flow, opts \\ []) do
@@ -146,7 +148,7 @@ defmodule BullMQ.FlowProducer do
 
             if Enum.empty?(errors) do
               # Extract job IDs from results and populate the job tree
-              job_ids = Enum.map(job_results, fn {:ok, id} -> to_string(id) end)
+              job_ids = Enum.map(job_results, &add_result_to_id_status/1)
               populated_tree = populate_job_ids(job_tree, job_ids, conn, prefix, backend.__struct__)
               {:ok, populated_tree}
             else
@@ -221,7 +223,7 @@ defmodule BullMQ.FlowProducer do
               Enum.reduce(queued, {[], results}, fn {tree, root_index, job_count},
                                                     {acc, remaining_results} ->
                 root_results = Enum.take(Enum.drop(remaining_results, root_index), job_count)
-                job_ids = Enum.map(root_results, fn {:ok, id} -> to_string(id) end)
+                job_ids = Enum.map(root_results, &add_result_to_id_status/1)
                 populated = populate_job_ids(tree, job_ids, conn, prefix, backend.__struct__)
                 {acc ++ [populated], remaining_results}
               end)
@@ -619,9 +621,10 @@ defmodule BullMQ.FlowProducer do
     populated
   end
 
-  defp do_populate_job_ids(template, [job_id | rest_ids], conn, prefix, backend_module) do
+  defp do_populate_job_ids(template, [{job_id, status} | rest_ids], conn, prefix, backend_module) do
     job = %Job{
       id: job_id,
+      add_status: status,
       name: template.name,
       data: template.data,
       queue_name: template.queue_name,
@@ -648,6 +651,9 @@ defmodule BullMQ.FlowProducer do
   end
 
   # Helper functions
+
+  defp add_result_to_id_status({:ok, {id, status}}), do: {to_string(id), status}
+  defp add_result_to_id_status({:ok, id}), do: {to_string(id), nil}
 
   defp build_parent_from_info(nil), do: nil
 

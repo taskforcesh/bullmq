@@ -77,6 +77,7 @@ defmodule BullMQ.FlowProducerTest do
       assert result.job.data[:value] == 42 || result.job.data["value"] == 42
       assert result.job.queue_name == queue_name
       assert result.children == []
+      assert result.job.add_status == :added
 
       # Verify job is in waiting state
       ctx = Keys.new(queue_name, prefix: "bull")
@@ -208,6 +209,28 @@ defmodule BullMQ.FlowProducerTest do
 
     assert {:ok, "waiting-children"} =
              Queue.get_job_state(queue_name, "shared-bulk-parent", connection: conn)
+  end
+
+  test "reports the add status of every job in the flow", %{queue_name: queue_name, conn: conn} do
+    flow = %{
+      name: "parent",
+      queue_name: queue_name,
+      opts: %{job_id: "status-parent"},
+      children: [
+        %{name: "child", queue_name: queue_name, opts: %{job_id: "status-child"}}
+      ]
+    }
+
+    {:ok, first} = FlowProducer.add(flow, connection: conn)
+    assert first.job.add_status == :added
+    assert hd(first.children).job.add_status == :added
+
+    # Re-adding the same custom ids stores nothing new.
+    {:ok, second} = FlowProducer.add(flow, connection: conn)
+    assert second.job.id == "status-parent"
+    assert second.job.add_status == :duplicated
+    assert hd(second.children).job.id == "status-child"
+    assert hd(second.children).job.add_status == :duplicated
   end
 
   describe "add/2 - nested flows" do

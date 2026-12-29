@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import {
+  AddJobResult,
   DependenciesOpts,
   IQueueBackend,
   JobJson,
@@ -15,6 +16,7 @@ import {
   WorkerOptions,
 } from '../interfaces';
 import {
+  AddJobStatus,
   FinishedStatus,
   JobProgress,
   JobsOptions,
@@ -566,13 +568,13 @@ export class PostgresQueueBackend
     job: JobJson,
     jobId: string,
     parentKeyOpts: ParentKeyOpts = {},
-  ): Promise<string> {
+  ): Promise<AddJobResult> {
     const opts = (job.opts ?? {}) as JobsOptions;
     const jobOpts = job.delay == null ? opts : { ...opts, delay: job.delay };
     const parentKey = parentKeyOpts.parentKey ?? job.parentKey ?? null;
-    let rows: { id: string }[];
+    let rows: AddStatusRow[];
     try {
-      ({ rows } = await this.run<{ id: string }>('add_job', [
+      ({ rows } = await this.run<AddStatusRow>('add_job_status', [
         this.queueName,
         jobId || job.id || '',
         job.name,
@@ -600,7 +602,7 @@ export class PostgresQueueBackend
       }
       throw err;
     }
-    return rows[0].id;
+    return toAddJobResult(rows[0].result);
   }
 
   async addJobs(
@@ -610,7 +612,7 @@ export class PostgresQueueBackend
       parentKeyOpts?: ParentKeyOpts;
     }[],
     onJobAdded?: (index: number, id: string) => void,
-  ): Promise<string[]> {
+  ): Promise<(AddJobResult | number)[]> {
     // Insert the whole batch in a single atomic statement so they all become
     // visible together (FIFO/priority ordering otherwise breaks: a worker could
     // claim an earlier-inserted lower-priority job before the rest land).
@@ -629,27 +631,26 @@ export class PostgresQueueBackend
     const independent = payload.every(
       e => e.parentId == null && e.parentQueue == null && e.dedupId == null,
     );
-    if (independent) {
-      const { rows } = await this.run<{ id: string }>('add_jobs_bulk', [
-        this.queueName,
-        JSON.stringify(payload),
-      ]);
-      const ids = rows.map(r => r.id);
-      ids.forEach((id, index) => onJobAdded?.(index, id));
-      return ids;
-    }
+    const { rows } = independent
+      ? await this.run<AddStatusRow>('add_jobs_bulk_status', [
+          this.queueName,
+          JSON.stringify(payload),
+        ])
+      : await this.run<AddStatusRow>('add_flow_status', [
+          JSON.stringify(payload),
+        ]);
 
-    const { rows } = await this.run<{ id: string }>('add_flow', [
-      JSON.stringify(payload),
-    ]);
-    const ids = rows.map(r => r.id);
-    ids.forEach((id, index) => {
-      const code = Number(id);
-      if (!(Number.isInteger(code) && code < 0)) {
-        onJobAdded?.(index, id);
+    return rows.map(({ result: [id, status] }, index) => {
+      // An entry without status carries an error code (e.g. -5 = missing parent).
+      if (!status) {
+        return Number(id);
       }
+      const result = toAddJobResult([id, status]);
+      if (result.status === 'added') {
+        onJobAdded?.(index, result.id);
+      }
+      return result;
     });
-    return ids;
   }
 
   /** Builds one entry of the JSONB batch consumed by `add_flow`. */
@@ -688,7 +689,7 @@ export class PostgresQueueBackend
       prefix: string;
       queueName: string;
     }[],
-  ): Promise<[Error | null, string | number][]> {
+  ): Promise<[Error | null, AddJobResult | number][]> {
     // Build an ordered (roots-first) JSON array; the SQL function inserts the
     // whole tree in a single atomic statement. Each entry is self-describing
     // (carries its own queue), so the flow can span multiple queues.
@@ -702,18 +703,19 @@ export class PostgresQueueBackend
     );
 
     try {
-      const { rows } = await this.run<{ id: string }>('add_flow', [
+      const { rows } = await this.run<AddStatusRow>('add_flow_status', [
         JSON.stringify(payload),
       ]);
-      // A negative-integer id is an error/skip code (e.g. -5 = missing parent),
-      // mirroring the Redis addFlow `[err, idOrCode]` convention; a real job id
-      // is a positive counter or a custom string.
-      return rows.map(r => {
-        const code = Number(r.id);
-        return Number.isInteger(code) && code < 0
-          ? ([null, code] as [Error | null, number])
-          : ([null, r.id] as [Error | null, string]);
-      });
+      // An entry without status carries an error/skip code (e.g. -5 = missing
+      // parent), mirroring the Redis addFlow `[err, resultOrCode]` convention.
+      return rows.map(({ result: [id, status] }) =>
+        status
+          ? ([null, toAddJobResult([id, status])] as [
+              Error | null,
+              AddJobResult,
+            ])
+          : ([null, Number(id)] as [Error | null, number]),
+      );
     } catch (err) {
       // The single-statement function is atomic: on failure nothing was
       // inserted, so report the same error for every entry.
@@ -2307,4 +2309,13 @@ export class PostgresQueueBackend
     this.blockingDisconnected = false;
     this.listening = false;
   }
+}
+
+/** Row returned by the `*_status` add commands: `[id, status]`. */
+interface AddStatusRow {
+  result: [string, string | null];
+}
+
+function toAddJobResult([id, status]: [string, string]): AddJobResult {
+  return { id, status: status as AddJobStatus };
 }

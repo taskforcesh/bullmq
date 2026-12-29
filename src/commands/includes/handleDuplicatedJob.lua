@@ -27,5 +27,5 @@ local function handleDuplicatedJob(jobKey, jobId, currentParentKey, currentParen
   rcall("XADD", eventsKey, "MAXLEN", "~", maxEvents, "*", "event",
     "duplicated", "jobId", jobId)
 
-  return jobId .. "" -- convert to string
+  return {jobId .. "", "duplicated"}
 end

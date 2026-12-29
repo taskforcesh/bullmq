@@ -1,3 +1,4 @@
+export * from './add-job-result';
 export * from './advanced-options';
 export * from './backoff-options';
 export * from './base-job-options';

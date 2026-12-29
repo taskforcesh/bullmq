@@ -1418,6 +1418,51 @@ describe('Telemetry', () => {
         expect(meter.counters.get(MetricNames.JobsAdded)).toBeUndefined();
       });
 
+      it('does not record deduplicated or duplicated jobs', async () => {
+        const deduplication = { id: 'dedup' };
+        await metricsQueue.add('first', {}, { deduplication });
+        await metricsQueue.add('deduplicated', {}, { deduplication });
+        await metricsQueue.add('custom', {}, { jobId: 'custom' });
+        await metricsQueue.add('duplicated', {}, { jobId: 'custom' });
+        await metricsQueue.addBulk([
+          { name: 'bulkDeduplicated', data: {}, opts: { deduplication } },
+          { name: 'bulkDuplicated', data: {}, opts: { jobId: 'custom' } },
+          { name: 'bulkAdded', data: {} },
+        ]);
+
+        const flowProducer = new FlowProducer({
+          connection,
+          prefix,
+          telemetry: metricsTelemetryClient,
+        });
+        await flowProducer.add({
+          name: 'flowParent',
+          queueName,
+          data: {},
+          children: [
+            {
+              name: 'flowDeduplicated',
+              queueName,
+              data: {},
+              opts: { deduplication },
+            },
+            {
+              name: 'flowDuplicated',
+              queueName,
+              data: {},
+              opts: { jobId: 'custom' },
+            },
+          ],
+        });
+        await flowProducer.close();
+
+        const meter = metricsTelemetryClient.meter as MockMeter;
+        const counter = meter.counters.get(MetricNames.JobsAdded)!;
+        expect(
+          counter.values.map(v => v.attributes?.[TelemetryAttributes.JobName]),
+        ).toEqual(['first', 'custom', 'bulkAdded', 'flowParent']);
+      });
+
       it('only records the jobs stored by a partially failing addBulk', async () => {
         await metricsQueue.addBulk([
           { name: 'stored', data: {} },

@@ -14,6 +14,7 @@ const packer = new Packr({
 const pack = packer.pack;
 
 import {
+  AddJobResult,
   BaseJobOptions,
   DependenciesOpts,
   IQueueBackend,
@@ -32,6 +33,7 @@ import {
   StreamReadRaw,
 } from '../interfaces';
 import {
+  AddJobStatus,
   CompressableJobOptions,
   DeduplicationOptions,
   JobsOptions,
@@ -551,7 +553,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     encodedOpts: any,
     args: (string | number | Record<string, any>)[],
     keys: KeysMap = this.queue.keys,
-  ): Promise<string | number> {
+  ): Promise<[string, AddJobStatus] | number> {
     const argsList = this.addDelayedJobArgs(job, encodedOpts, args, keys);
 
     return this.execCommand(client, 'addDelayedJob', argsList);
@@ -587,7 +589,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     encodedOpts: any,
     args: (string | number | Record<string, any>)[],
     keys: KeysMap = this.queue.keys,
-  ): Promise<string | number> {
+  ): Promise<[string, AddJobStatus] | number> {
     const argsList = this.addPrioritizedJobArgs(job, encodedOpts, args, keys);
 
     return this.execCommand(client, 'addPrioritizedJob', argsList);
@@ -620,7 +622,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     encodedOpts: any,
     args: (string | number | Record<string, any>)[],
     keys: KeysMap = this.queue.keys,
-  ): Promise<string | number> {
+  ): Promise<[string, AddJobStatus] | number> {
     const argsList = this.addParentJobArgs(job, encodedOpts, args, keys);
 
     return this.execCommand(client, 'addParentJob', argsList);
@@ -656,7 +658,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     encodedOpts: any,
     args: (string | number | Record<string, any>)[],
     keys: KeysMap = this.queue.keys,
-  ): Promise<string | number> {
+  ): Promise<[string, AddJobStatus] | number> {
     const argsList = this.addStandardJobArgs(job, encodedOpts, args, keys);
 
     return this.execCommand(client, 'addStandardJob', argsList);
@@ -677,7 +679,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     jobId: string,
     parentKeyOpts: ParentKeyOpts = {},
     keys: KeysMap = this.queue.keys,
-  ): Promise<string> {
+  ): Promise<AddJobResult> {
     const opts = job.opts;
     const queueKeys = keys;
 
@@ -698,7 +700,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
 
     const encodedOpts = pack(optsAsJSON(opts));
 
-    let result: string | number;
+    let result: [string, AddJobStatus] | number;
 
     if (parentKeyOpts.addToWaitingChildren) {
       result = await this.addParentJob(client, job, encodedOpts, args, keys);
@@ -724,14 +726,18 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       });
     }
 
-    return <string>result;
+    // When queued on a pipeline/transaction the reply is only available once
+    // it is executed, so there is nothing to parse yet.
+    return Array.isArray(result)
+      ? toAddJobResult(result)
+      : (result as unknown as AddJobResult);
   }
 
   async addJob(
     job: JobJson,
     jobId: string,
     parentKeyOpts: ParentKeyOpts = {},
-  ): Promise<string> {
+  ): Promise<AddJobResult> {
     const client = await this.queue.client;
     return this.addJobToTransaction(client, job, jobId, parentKeyOpts);
   }
@@ -743,7 +749,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       parentKeyOpts?: ParentKeyOpts;
     }[],
     onJobAdded?: (index: number, id: string) => void,
-  ): Promise<string[]> {
+  ): Promise<(AddJobResult | number)[]> {
     const client = await this.queue.client;
     const pipeline = client.pipeline();
 
@@ -760,27 +766,32 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
 
     const results = (await pipeline.exec()) as [
       null | Error,
-      string | number,
+      [string, AddJobStatus] | number,
     ][];
 
     // A pipeline is not atomic, so report every stored job before failing.
-    const ids: string[] = [];
+    const addResults: (AddJobResult | number)[] = [];
     let firstError: Error | undefined;
-    results.forEach(([err, id], index) => {
+    results.forEach(([err, reply], index) => {
       if (err) {
         firstError ??= err;
         return;
       }
-      ids.push(id as string);
-      if (typeof id !== 'number') {
-        onJobAdded?.(index, id);
+      if (!Array.isArray(reply)) {
+        addResults.push(reply);
+        return;
+      }
+      const result = toAddJobResult(reply);
+      addResults.push(result);
+      if (result.status === 'added') {
+        onJobAdded?.(index, result.id);
       }
     });
 
     if (firstError) {
       throw firstError;
     }
-    return ids;
+    return addResults;
   }
 
   /**
@@ -801,7 +812,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       prefix: string;
       queueName: string;
     }[],
-  ): Promise<[Error | null, string | number][]> {
+  ): Promise<[Error | null, AddJobResult | number][]> {
     const client = await this.queue.client;
     const multi = client.multi();
 
@@ -852,7 +863,10 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       ]);
     }
 
-    const results = (await multi.exec()) as [Error | null, string | number][];
+    const results = (await multi.exec()) as [
+      Error | null,
+      [string, AddJobStatus] | number,
+    ][];
 
     // Callers index the results by entry, so drop the trailing parent-release
     // replies.
@@ -861,7 +875,12 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
         throw err;
       }
     }
-    return results.slice(0, entries.length);
+    return results
+      .slice(0, entries.length)
+      .map(([err, reply]) => [
+        err,
+        Array.isArray(reply) ? toAddJobResult(reply) : reply,
+      ]);
   }
 
   protected pauseArgs(pause: boolean, emitEvent = true): (string | number)[] {
@@ -3206,4 +3225,11 @@ function optsAsJSON(
     }
   }
   return options as RedisJobOptions;
+}
+
+/**
+ * Parses the `{jobId, status}` reply of the add job scripts.
+ */
+function toAddJobResult(reply: [string, AddJobStatus]): AddJobResult {
+  return { id: String(reply[0]), status: String(reply[1]) as AddJobStatus };
 }

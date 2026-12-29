@@ -134,6 +134,85 @@ describe('deduplication', () => {
       expect(deduplicatedJob).toBeUndefined();
     });
 
+    it('returns the add status of each job', async () => {
+      const dedupId = 'dedupId';
+
+      const added = await queue.add(
+        'test',
+        { foo: 'bar' },
+        { jobId: 'a1', deduplication: { id: dedupId } },
+      );
+      expect(added.id).toBe('a1');
+      expect(added.addStatus).toBe('added');
+
+      const deduplicated = await queue.add(
+        'test',
+        { foo: 'baz' },
+        { jobId: 'a2', deduplication: { id: dedupId } },
+      );
+      expect(deduplicated.id).toBe('a1');
+      expect(deduplicated.addStatus).toBe('deduplicated');
+
+      const duplicated = await queue.add(
+        'test',
+        { foo: 'bar' },
+        { jobId: 'a1' },
+      );
+      expect(duplicated.id).toBe('a1');
+      expect(duplicated.addStatus).toBe('duplicated');
+
+      const [bulkAdded, bulkDeduplicated, bulkDuplicated] = await queue.addBulk(
+        [
+          { name: 'test', data: {}, opts: { jobId: 'b1' } },
+          {
+            name: 'test',
+            data: {},
+            opts: { jobId: 'b2', deduplication: { id: dedupId } },
+          },
+          { name: 'test', data: {}, opts: { jobId: 'a1' } },
+        ],
+      );
+      expect(bulkAdded.id).toBe('b1');
+      expect(bulkAdded.addStatus).toBe('added');
+      expect(bulkDeduplicated.id).toBe('a1');
+      expect(bulkDeduplicated.addStatus).toBe('deduplicated');
+      expect(bulkDuplicated.id).toBe('a1');
+      expect(bulkDuplicated.addStatus).toBe('duplicated');
+    });
+
+    it('returns the add status for delayed and prioritized jobs', async () => {
+      for (const opts of [{ delay: 10000 }, { priority: 1 }]) {
+        const dedupId = `dedup-${JSON.stringify(opts)}`;
+        const added = await queue.add(
+          'test',
+          {},
+          { ...opts, deduplication: { id: dedupId } },
+        );
+        expect(added.addStatus).toBe('added');
+
+        const deduplicated = await queue.add(
+          'test',
+          {},
+          { ...opts, deduplication: { id: dedupId } },
+        );
+        expect(deduplicated.id).toBe(added.id);
+        expect(deduplicated.addStatus).toBe('deduplicated');
+
+        const duplicated = await queue.add(
+          'test',
+          {},
+          { ...opts, jobId: `custom-${dedupId}` },
+        );
+        expect(duplicated.addStatus).toBe('added');
+        const again = await queue.add(
+          'test',
+          {},
+          { ...opts, jobId: `custom-${dedupId}` },
+        );
+        expect(again.addStatus).toBe('duplicated');
+      }
+    });
+
     describe('when reschedule is provided as true', () => {
       it.each([
         { ttl: undefined, extend: false, keepLastIfActive: false },

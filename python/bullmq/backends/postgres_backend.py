@@ -78,6 +78,24 @@ def _bm_error(code: int, command: str, job_id=None, parent_key=None, state=None)
     return TypeError(f"Unknown code {code} error for {job_id}. {command}")
 
 
+def _parse_status_row(value: Any) -> tuple[str, Optional[str]]:
+    """Split a ``[id, status]`` row of the ``*_status`` add commands.
+
+    ``status`` is ``None`` when ``id`` carries a negative error code.
+    """
+    job_id = value[0] if value else None
+    status = value[1] if value and len(value) > 1 else None
+    return str(job_id), (str(status) if status is not None else None)
+
+
+def _apply_status_row(job: Any, value: Any) -> str:
+    job_id, status = _parse_status_row(value)
+    job.id = job_id
+    if status is not None:
+        job.add_status = status
+    return job_id
+
+
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -339,7 +357,7 @@ class PostgresBackend(Backend):
             parent_queue = parent.get("queue") or parent.get("queueKey")
             parent_id = parent.get("id")
         result = await self._run(
-            "add_job",
+            "add_job_status",
             [
                 self.queue_name,
                 job.id or "",
@@ -361,7 +379,9 @@ class PostgresBackend(Backend):
             job_id=job.id,
             parent_key=getattr(job, "parentKey", None),
         )
-        return str(result.first_map()["id"])
+        job_id, status = _parse_status_row(result.first_map()["result"])
+        job.add_status = status
+        return job_id
 
     async def addJobs(self, jobs: list["Job"]) -> list[str]:
         entries = [self._batch_entry(job, False) for job in jobs]
@@ -370,21 +390,21 @@ class PostgresBackend(Backend):
             for e in entries
         )
         if independent:
-            result = await self._run("add_jobs_bulk", [self.queue_name, _jsonb(entries)])
+            result = await self._run("add_jobs_bulk_status", [self.queue_name, _jsonb(entries)])
         else:
-            result = await self._run("add_flow", [_jsonb(entries)], op="addJob")
-        ids = [str(row[0]) for row in result.rows]
-        for index, job_id in enumerate(ids):
-            jobs[index].id = job_id
-        return ids
+            result = await self._run("add_flow_status", [_jsonb(entries)], op="addJob")
+        return [
+            _apply_status_row(jobs[index], row[0])
+            for index, row in enumerate(result.rows)
+        ]
 
     async def addFlow(self, entries: list[dict]) -> list[str]:
         batch = [self._batch_entry(e["job"], e.get("is_parent", False)) for e in entries]
-        result = await self._run("add_flow", [_jsonb(batch)], op="addJob")
-        ids = [str(row[0]) for row in result.rows]
-        for index, job_id in enumerate(ids):
-            entries[index]["job"].id = job_id
-        return ids
+        result = await self._run("add_flow_status", [_jsonb(batch)], op="addJob")
+        return [
+            _apply_status_row(entries[index]["job"], row[0])
+            for index, row in enumerate(result.rows)
+        ]
 
     # ============================================================
     # Job state transitions

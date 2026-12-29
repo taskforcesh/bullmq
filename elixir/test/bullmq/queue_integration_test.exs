@@ -158,6 +158,90 @@ defmodule BullMQ.QueueIntegrationTest do
     end
   end
 
+  describe "add status" do
+    @tag :integration
+    test "a normal add reports :added", %{conn: conn, queue_name: queue_name, prefix: prefix} do
+      {:ok, job} = Queue.add(queue_name, "status", %{}, connection: conn, prefix: prefix)
+
+      assert job.add_status == :added
+    end
+
+    @tag :integration
+    test "a second add with the same deduplication id reports :deduplicated", %{
+      conn: conn,
+      queue_name: queue_name,
+      prefix: prefix
+    } do
+      opts = [connection: conn, prefix: prefix, deduplication: %{id: "dedup-status"}]
+
+      {:ok, first} = Queue.add(queue_name, "status", %{n: 1}, opts)
+      {:ok, second} = Queue.add(queue_name, "status", %{n: 2}, opts)
+
+      assert first.add_status == :added
+      assert second.add_status == :deduplicated
+      assert second.id == first.id
+
+      # Delayed and prioritized adds go through their own scripts.
+      {:ok, delayed} = Queue.add(queue_name, "status", %{}, Keyword.put(opts, :delay, 60_000))
+      assert delayed.add_status == :deduplicated
+      assert delayed.id == first.id
+
+      {:ok, prioritized} = Queue.add(queue_name, "status", %{}, Keyword.put(opts, :priority, 3))
+      assert prioritized.add_status == :deduplicated
+      assert prioritized.id == first.id
+
+      {:ok, count} = Queue.count(queue_name, connection: conn, prefix: prefix)
+      assert count == 1
+    end
+
+    @tag :integration
+    test "re-adding the same custom job id reports :duplicated", %{
+      conn: conn,
+      queue_name: queue_name,
+      prefix: prefix
+    } do
+      opts = [connection: conn, prefix: prefix, job_id: "custom-status-id"]
+
+      {:ok, first} = Queue.add(queue_name, "status", %{n: 1}, opts)
+      {:ok, second} = Queue.add(queue_name, "status", %{n: 2}, opts)
+
+      assert first.add_status == :added
+      assert second.add_status == :duplicated
+      assert second.id == "custom-status-id"
+
+      {:ok, stored} =
+        Queue.get_job(queue_name, "custom-status-id", connection: conn, prefix: prefix)
+
+      assert stored.data["n"] == 1
+    end
+
+    @tag :integration
+    test "add_bulk reports the status of every job", %{
+      conn: conn,
+      queue_name: queue_name,
+      prefix: prefix
+    } do
+      {:ok, _} =
+        Queue.add(queue_name, "status", %{}, connection: conn, prefix: prefix, job_id: "bulk-dup")
+
+      jobs = [
+        {"status", %{}, [job_id: "bulk-dup"]},
+        {"status", %{}, [job_id: "bulk-new"]},
+        {"status", %{}, [deduplication: %{id: "bulk-dedup"}]},
+        {"status", %{}, [deduplication: %{id: "bulk-dedup"}]},
+        {"status", %{}, [job_id: "bulk-dup", delay: 1_000]}
+      ]
+
+      {:ok, added} = Queue.add_bulk(queue_name, jobs, connection: conn, prefix: prefix)
+
+      assert Enum.map(added, & &1.add_status) ==
+               [:duplicated, :added, :added, :deduplicated, :duplicated]
+
+      [_, _, deduped_first, deduped_second, _] = added
+      assert deduped_second.id == deduped_first.id
+    end
+  end
+
   describe "Queue.add_bulk/3" do
     @tag :integration
     test "adds multiple jobs in single operation", %{

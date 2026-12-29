@@ -178,18 +178,18 @@ public sealed class RedisBackend : IQueueBackend
     // Adding jobs
     // ============================================================
 
-    public async Task<string> AddJobAsync(Job job)
+    public async Task<AddJobResult> AddJobAsync(Job job)
     {
         var (cmd, keys, args) = BuildAddJob(job);
         var result = await _connection.EvalAsync(cmd, keys, args).ConfigureAwait(false);
         return ParseAddJobResult(result, job);
     }
 
-    public async Task<IReadOnlyList<string>> AddJobsAsync(IReadOnlyList<Job> jobs)
+    public async Task<IReadOnlyList<AddJobResult>> AddJobsAsync(IReadOnlyList<Job> jobs)
     {
         if (jobs.Count == 0)
         {
-            return Array.Empty<string>();
+            return Array.Empty<AddJobResult>();
         }
 
         var batch = _connection.Db.CreateBatch();
@@ -204,14 +204,15 @@ public sealed class RedisBackend : IQueueBackend
         batch.Execute();
         var results = await Task.WhenAll(tasks).ConfigureAwait(false);
 
-        var ids = new string[jobs.Count];
+        var added = new AddJobResult[jobs.Count];
         for (var i = 0; i < jobs.Count; i++)
         {
-            ids[i] = ParseAddJobResult(results[i], jobs[i]);
-            jobs[i].Id = ids[i];
+            added[i] = ParseAddJobResult(results[i], jobs[i]);
+            jobs[i].Id = added[i].Id;
+            jobs[i].AddStatus = added[i].Status;
         }
 
-        return ids;
+        return added;
     }
 
     private (string cmd, RedisKey[] keys, RedisValue[] args) BuildAddJob(Job job)
@@ -232,7 +233,11 @@ public sealed class RedisBackend : IQueueBackend
         return ("addStandardJob", standardKeys, AddJobArgs(job, job.Timestamp));
     }
 
-    private static string ParseAddJobResult(RedisResult result, Job job)
+    /// <summary>
+    /// Parses the reply of the add-job scripts: a <c>[jobId, status]</c> pair on
+    /// success, or a negative integer error code (thrown).
+    /// </summary>
+    private static AddJobResult ParseAddJobResult(RedisResult result, Job job)
     {
         if (result.Resp2Type == ResultType.Integer)
         {
@@ -242,10 +247,16 @@ public sealed class RedisBackend : IQueueBackend
                 throw FinishedErrors.Create((int)code, jobId: job.Id, parentKey: job.ParentKey, command: "addJob");
             }
 
-            return code.ToString();
+            throw new BullMQException($"addJob returned an unexpected reply '{code}'");
         }
 
-        return (string?)result ?? throw new BullMQException("addJob returned no job id");
+        if (result.Resp2Type != ResultType.Array || result.Length < 2)
+        {
+            throw new BullMQException("addJob returned no [jobId, status] pair");
+        }
+
+        var id = (string?)result[0] ?? throw new BullMQException("addJob returned no job id");
+        return new AddJobResult(id, AddJobStatusParser.Parse((string?)result[1]));
     }
 
     private RedisValue[] AddJobArgs(Job job, long trailingValue)
@@ -277,11 +288,11 @@ public sealed class RedisBackend : IQueueBackend
         };
     }
 
-    public async Task<IReadOnlyList<string>> AddFlowAsync(IReadOnlyList<FlowJobEntry> entries)
+    public async Task<IReadOnlyList<AddJobResult>> AddFlowAsync(IReadOnlyList<FlowJobEntry> entries)
     {
         if (entries.Count == 0)
         {
-            return Array.Empty<string>();
+            return Array.Empty<AddJobResult>();
         }
 
         var tran = _connection.Db.CreateTransaction();
@@ -324,11 +335,12 @@ public sealed class RedisBackend : IQueueBackend
             throw new BullMQException("addFlow transaction was not committed");
         }
 
-        var ids = new string[entries.Count];
+        var added = new AddJobResult[entries.Count];
         for (var i = 0; i < entries.Count; i++)
         {
-            ids[i] = ParseAddJobResult(await tasks[i].ConfigureAwait(false), entries[i].Job);
-            entries[i].Job.Id = ids[i];
+            added[i] = ParseAddJobResult(await tasks[i].ConfigureAwait(false), entries[i].Job);
+            entries[i].Job.Id = added[i].Id;
+            entries[i].Job.AddStatus = added[i].Status;
         }
 
         // Drain the trailing parent-release replies so none is left unobserved.
@@ -337,7 +349,7 @@ public sealed class RedisBackend : IQueueBackend
             await tasks[i].ConfigureAwait(false);
         }
 
-        return ids;
+        return added;
     }
 
     private static (string cmd, RedisKey[] keys, RedisValue[] args) BuildAddJobForFlow(

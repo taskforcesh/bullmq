@@ -1,3 +1,4 @@
+import { AddJobResult } from './add-job-result';
 import { JobJson } from './job-json';
 import { KeysMap } from '../classes/queue-keys';
 import {
@@ -207,12 +208,15 @@ export interface IQueueBackend {
    * (wait / delayed / prioritized / waiting-children) based on its options.
    *
    * The backend uses its own connection — callers never pass one in.
+   *
+   * @returns The job id and whether the job was `added`, `deduplicated` (the
+   * id is then the one of the existing job) or `duplicated`.
    */
   addJob(
     job: JobJson,
     jobId: string,
     parentKeyOpts?: ParentKeyOpts,
-  ): Promise<string>;
+  ): Promise<AddJobResult>;
 
   /**
    * Adds many jobs to the queue in a single, efficient operation.
@@ -223,11 +227,14 @@ export interface IQueueBackend {
    * returned in order.
    *
    * @param onJobAdded - Optional callback invoked once for every job that was
-   * actually stored, with its index in `entries` and its id. Non-atomic
+   * actually stored (status `added`), with its index in `entries` and its id.
+   * Deduplicated and duplicated jobs are not reported. Non-atomic
    * backends invoke it for the stored entries even if the call eventually
    * rejects. Backends that do not call it will not report `bullmq.jobs.added`
    * metrics for bulk additions.
-   * @returns The generated ids, in the same order as `entries`.
+   * @returns One {@link AddJobResult} per entry, in the same order as
+   * `entries`, or a negative error code for the entries that could not be
+   * added (e.g. `-5` when the parent is missing).
    */
   addJobs(
     entries: {
@@ -236,13 +243,15 @@ export interface IQueueBackend {
       parentKeyOpts?: ParentKeyOpts;
     }[],
     onJobAdded?: (index: number, id: string) => void,
-  ): Promise<string[]>;
+  ): Promise<(AddJobResult | number)[]>;
 
   /**
    * Atomically inserts a flow (tree) of jobs that may span multiple queues,
-   * returning one `[error, idOrCode]` tuple per entry, in the same order they
-   * were provided. Each entry is self-describing (it carries its own queue
-   * `prefix`/`queueName`), so the operation is not bound to a single queue.
+   * returning one `[error, resultOrCode]` tuple per entry, in the same order
+   * they were provided, where `resultOrCode` is either an {@link AddJobResult}
+   * or a negative error code. Each entry is self-describing (it carries its
+   * own queue `prefix`/`queueName`), so the operation is not bound to a single
+   * queue.
    *
    * For the Redis adapter this is a single `MULTI`; a SQL backend would use a
    * single transaction.
@@ -255,7 +264,7 @@ export interface IQueueBackend {
       prefix: string;
       queueName: string;
     }[],
-  ): Promise<[Error | null, string | number][]>;
+  ): Promise<[Error | null, AddJobResult | number][]>;
 
   /**
    * Registers a job scheduler and enqueues its next delayed iteration.

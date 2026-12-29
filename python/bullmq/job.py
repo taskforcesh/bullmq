@@ -93,6 +93,9 @@ class Job:
         # Extract deduplication ID from options
         deduplication = opts.get("deduplication")
         self.deduplication_id = deduplication.get("id") if deduplication and isinstance(deduplication, dict) else None
+        # Outcome of adding this job: "added", "deduplicated" or "duplicated".
+        # None until the job has been added through a Queue/FlowProducer.
+        self.add_status: Optional[str] = None
         # Route all datastore operations through the queue's backend.
         self.backend = queue.backend
         self.queueQualifiedName = queue.qualifiedName

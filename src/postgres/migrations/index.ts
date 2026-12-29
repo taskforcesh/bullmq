@@ -121,6 +121,15 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 14,
+    name: '0014_add_job_status',
+    // Additive only: new `*_status` add functions. The existing add functions
+    // keep their signatures and results (they now delegate to the new ones),
+    // so instances on the previous code keep working.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_add_job_status.sql'),
+  },
 ];
 
 /**

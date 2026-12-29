@@ -46,6 +46,8 @@ defmodule BullMQ.Backend do
 
   @typedoc "A job identifier."
   @type job_id :: String.t()
+  @typedoc "Result of adding one job: its id and what the add did."
+  @type add_result :: {job_id, BullMQ.Job.add_status() | nil}
 
   @typedoc "The queue key context (`%{prefix: ..., name: ...}`)."
   @type context :: Keys.queue_context()
@@ -108,17 +110,25 @@ defmodule BullMQ.Backend do
   @doc """
   Adds a single job, routing it to the correct initial state
   (wait / delayed / prioritized / waiting-children) based on `opts`.
+
+  Returns `{:ok, {job_id, add_status}}`, where `add_status` is `:added`,
+  `:deduplicated` (job_id is the existing job's id) or `:duplicated`
+  (see `t:BullMQ.Job.add_status/0`).
   """
   @callback add_job(t, job :: struct(), opts :: keyword()) ::
-              {:ok, job_id} | {:error, term()}
+              {:ok, add_result} | {:error, term()}
 
-  @doc "Adds many jobs in a single efficient operation (pipeline / bulk)."
+  @doc """
+  Adds many jobs in a single efficient operation (pipeline / bulk). Each
+  per-job result is `{:ok, {job_id, add_status}}` or `{:error, reason}`.
+  """
   @callback add_jobs(t, jobs_with_opts :: list(), opts :: keyword()) ::
-              {:ok, [{:ok, job_id} | {:error, term()}]} | {:error, term()}
+              {:ok, [{:ok, add_result} | {:error, term()}]} | {:error, term()}
 
   @doc """
   Atomically inserts a flow (tree) of jobs that may span multiple queues.
-  Each entry carries its own `prefix`/`queue_name`.
+  Each entry carries its own `prefix`/`queue_name`. Results for job entries
+  are `{:ok, {job_id, add_status}}` (or an error/negative code).
   """
   @callback add_flow(t, entries :: list(), opts :: keyword()) ::
               {:ok, term()} | {:error, term()}
@@ -566,11 +576,11 @@ defmodule BullMQ.Backend do
   def client_name(b, suffix \\ nil), do: dispatch(b, :client_name, [suffix])
 
   # -- Adding jobs --
-  @spec add_job(t, struct(), keyword()) :: {:ok, job_id} | {:error, term()}
+  @spec add_job(t, struct(), keyword()) :: {:ok, add_result} | {:error, term()}
   def add_job(b, job, opts \\ []), do: dispatch(b, :add_job, [job, opts])
 
   @spec add_jobs(t, list(), keyword()) ::
-          {:ok, [{:ok, job_id} | {:error, term()}]} | {:error, term()}
+          {:ok, [{:ok, add_result} | {:error, term()}]} | {:error, term()}
   def add_jobs(b, jobs_with_opts, opts \\ []), do: dispatch(b, :add_jobs, [jobs_with_opts, opts])
 
   @spec add_flow(t, list(), keyword()) :: {:ok, term()} | {:error, term()}

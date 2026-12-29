@@ -78,6 +78,11 @@ type Job struct {
 	DeduplicationID string
 	// QueueName is the name of the owning queue.
 	QueueName string
+	// AddStatus is the outcome of the add that returned this job (Queue.Add,
+	// Queue.AddBulk or FlowProducer.Add): added, deduplicated into an existing
+	// job, or duplicated (a job with the same custom id already existed). It
+	// is empty on jobs read back from the datastore.
+	AddStatus AddJobStatus
 
 	backend      Backend
 	worker       *Worker

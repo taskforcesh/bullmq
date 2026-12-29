@@ -79,8 +79,8 @@ pub use queue::Queue;
 pub use queue::QueueDependencies;
 pub use queue_events::{QueueEvent, QueueEventEntry, QueueEvents, QueueEventsOptions};
 pub use types::{
-    DependenciesCount, DependenciesResult, JobProgress, JobState, Metrics, MetricsMeta, QueueMeta,
-    RetryOptions,
+    AddJobStatus, DependenciesCount, DependenciesResult, JobProgress, JobState, Metrics,
+    MetricsMeta, QueueMeta, RetryOptions,
 };
 pub use worker::{IntoProcessor, Worker};
 

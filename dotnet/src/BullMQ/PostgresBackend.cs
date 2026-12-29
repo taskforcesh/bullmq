@@ -139,11 +139,11 @@ public sealed class PostgresBackend : IQueueBackend
     // Adding jobs
     // ============================================================
 
-    public async Task<string> AddJobAsync(Job job)
+    public async Task<AddJobResult> AddJobAsync(Job job)
     {
         var (parentQueue, parentId) = ParentParts(job.Parent);
         var result = await RunAsync(
-            "add_job",
+            "add_job_status",
             new object?[]
             {
                 Name,
@@ -164,78 +164,94 @@ public sealed class PostgresBackend : IQueueBackend
             },
             op: "addJob", jobId: job.Id, parentKey: job.ParentKey).ConfigureAwait(false);
 
-        return Str(result.FirstMap()!["id"])!;
+        return ParseAddResult(result.FirstMap()!["result"])
+            ?? throw new BullMQException("add_job_status returned no status");
     }
 
-    public async Task<IReadOnlyList<string>> AddJobsAsync(IReadOnlyList<Job> jobs)
+    public async Task<IReadOnlyList<AddJobResult>> AddJobsAsync(IReadOnlyList<Job> jobs)
     {
         if (jobs.Count == 0)
         {
-            return Array.Empty<string>();
+            return Array.Empty<AddJobResult>();
         }
 
         var entries = jobs.Select(j => BatchEntry(j, Name, addToWaitingChildren: false)).ToList();
-        // add_jobs_bulk only inserts independent jobs: dedup and children
-        // (registered on their parent) go through add_flow
+        // add_jobs_bulk_status only inserts independent jobs: dedup and children
+        // (registered on their parent) go through add_flow_status
         var viaFlow = jobs.Any(j => j.DeduplicationId is not null || j.ParentKey is not null);
         var result = viaFlow
-            ? await RunAsync("add_flow", new object?[] { JsonUtil.Serialize(entries) }, op: "addJob")
+            ? await RunAsync("add_flow_status", new object?[] { JsonUtil.Serialize(entries) }, op: "addJob")
                 .ConfigureAwait(false)
-            : await RunAsync("add_jobs_bulk", new object?[] { Name, JsonUtil.Serialize(entries) })
+            : await RunAsync("add_jobs_bulk_status", new object?[] { Name, JsonUtil.Serialize(entries) })
             .ConfigureAwait(false);
 
-        var ids = result.Rows.Select(r => Str(r[0])!).ToArray();
-        if (viaFlow)
-        {
-            ThrowFlowErrors(ids, jobs);
-        }
-
-        for (var i = 0; i < ids.Length && i < jobs.Count; i++)
-        {
-            jobs[i].Id = ids[i];
-        }
-
-        return ids;
+        return ApplyAddResults(result, jobs);
     }
 
-    /// <summary>
-    /// add_flow returns its error codes in place of ids: "-5" (missing parent)
-    /// and "-7" (failed parent). Throws them as the Redis backend does. Other
-    /// values are ids, custom ones included ("-42"). A job whose custom id is
-    /// "-5" or "-7" itself is read as added: the SQL reply can't tell them apart.
-    /// </summary>
-    private static void ThrowFlowErrors(IReadOnlyList<string> ids, IReadOnlyList<Job> jobs)
-    {
-        for (var i = 0; i < ids.Count && i < jobs.Count; i++)
-        {
-            if (ids[i] is "-5" or "-7" && ids[i] != jobs[i].Id)
-            {
-                throw FinishedErrors.Create(
-                    int.Parse(ids[i]), jobId: jobs[i].Id, parentKey: jobs[i].ParentKey, command: "addJob");
-            }
-        }
-    }
-
-    public async Task<IReadOnlyList<string>> AddFlowAsync(IReadOnlyList<FlowJobEntry> entries)
+    public async Task<IReadOnlyList<AddJobResult>> AddFlowAsync(IReadOnlyList<FlowJobEntry> entries)
     {
         if (entries.Count == 0)
         {
-            return Array.Empty<string>();
+            return Array.Empty<AddJobResult>();
         }
 
         var batch = entries.Select(e => BatchEntry(e.Job, e.QueueName, e.IsParent)).ToList();
-        var result = await RunAsync("add_flow", new object?[] { JsonUtil.Serialize(batch) }, op: "addJob")
+        var result = await RunAsync("add_flow_status", new object?[] { JsonUtil.Serialize(batch) }, op: "addJob")
             .ConfigureAwait(false);
 
-        var ids = result.Rows.Select(r => Str(r[0])!).ToArray();
-        ThrowFlowErrors(ids, entries.Select(e => e.Job).ToList());
-        for (var i = 0; i < ids.Length && i < entries.Count; i++)
+        return ApplyAddResults(result, entries.Select(e => e.Job).ToList());
+    }
+
+    /// <summary>
+    /// Reads the <c>[id, status]</c> rows of add_flow_status/add_jobs_bulk_status
+    /// in input order. A row without status carries an error code in place of
+    /// the id ("-5" missing parent, "-7" failed parent), thrown as the Redis
+    /// backend does. Sets each job's id and add status.
+    /// </summary>
+    private static IReadOnlyList<AddJobResult> ApplyAddResults(PgResult result, IReadOnlyList<Job> jobs)
+    {
+        var added = new AddJobResult[Math.Min(result.Rows.Count, jobs.Count)];
+        for (var i = 0; i < added.Length; i++)
         {
-            entries[i].Job.Id = ids[i];
+            var parsed = ParseAddResult(result.Rows[i][0]);
+            if (parsed is null)
+            {
+                var code = Str(ResultPair(result.Rows[i][0])[0]);
+                throw FinishedErrors.Create(
+                    int.Parse(code!, System.Globalization.CultureInfo.InvariantCulture),
+                    jobId: jobs[i].Id, parentKey: jobs[i].ParentKey, command: "addJob");
+            }
+
+            added[i] = parsed.Value;
         }
 
-        return ids;
+        for (var i = 0; i < added.Length; i++)
+        {
+            jobs[i].Id = added[i].Id;
+            jobs[i].AddStatus = added[i].Status;
+        }
+
+        return added;
     }
+
+    /// <summary>
+    /// Parses a <c>text[]</c> <c>[id, status]</c> reply. Returns <c>null</c> when
+    /// the status is NULL (the id is then a negative error code).
+    /// </summary>
+    private static AddJobResult? ParseAddResult(object? value)
+    {
+        var pair = ResultPair(value);
+        var id = Str(pair[0]) ?? throw new BullMQException("addJob returned no job id");
+        var status = pair.Length > 1 ? Str(pair[1]) : null;
+        return status is null ? null : new AddJobResult(id, AddJobStatusParser.Parse(status));
+    }
+
+    private static object?[] ResultPair(object? value) => value switch
+    {
+        string?[] strings => strings.Cast<object?>().ToArray(),
+        Array array when array.Length > 0 => array.Cast<object?>().ToArray(),
+        _ => throw new BullMQException("addJob returned no [id, status] pair"),
+    };
 
     private Dictionary<string, object?> BatchEntry(Job job, string queueName, bool addToWaitingChildren)
     {

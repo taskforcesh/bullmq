@@ -228,10 +228,11 @@ func TestMigrationsRunAgainWhenTheSchemaWasDropped(t *testing.T) {
 	}
 
 	second := newBackend(t, opts, "dropped", bullmq.BackendOptions{})
-	id, err := second.AddJob(ctx, bullmq.NewJob{Name: "b", Data: []byte(`{}`), Opts: &bullmq.JobOptions{}})
+	added, err := second.AddJob(ctx, bullmq.NewJob{Name: "b", Data: []byte(`{}`), Opts: &bullmq.JobOptions{}})
 	if err != nil {
 		t.Fatalf("AddJob after the schema was dropped: %v", err)
 	}
+	id := added.ID
 	if job, err := second.GetJob(ctx, id); err != nil || job == nil || job.Name != "b" {
 		t.Fatalf("GetJob(%s) = %+v, %v", id, job, err)
 	}
@@ -384,10 +385,11 @@ func TestDedicatedConnectionsDoNotTakePoolSlots(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 
 	start := time.Now()
-	id, err := producer.AddJob(ctx, bullmq.NewJob{Name: "n", Data: []byte(`1`), Opts: &bullmq.JobOptions{}})
+	added, err := producer.AddJob(ctx, bullmq.NewJob{Name: "n", Data: []byte(`1`), Opts: &bullmq.JobOptions{}})
 	if err != nil {
 		t.Fatalf("AddJob with both LISTEN connections open: %v", err)
 	}
+	id := added.ID
 	select {
 	case res := <-woken:
 		if !res.Woken {
@@ -588,10 +590,11 @@ func TestACountOfZeroRemovesOnlyTheFinishedJob(t *testing.T) {
 
 	finish := func(keep *bullmq.RemoveOnFinish) string {
 		t.Helper()
-		id, err := b.AddJob(ctx, bullmq.NewJob{Name: "j", Data: []byte(`{}`), Opts: &bullmq.JobOptions{}})
+		added, err := b.AddJob(ctx, bullmq.NewJob{Name: "j", Data: []byte(`{}`), Opts: &bullmq.JobOptions{}})
 		if err != nil {
 			t.Fatal(err)
 		}
+		id := added.ID
 		res, err := b.MoveToActive(ctx, bullmq.MoveToActiveOptions{Token: "tok", LockDuration: time.Minute})
 		if err != nil || res.Job == nil || res.Job.ID != id {
 			t.Fatalf("MoveToActive = %+v, %v; want job %s", res, err, id)
@@ -621,10 +624,11 @@ func TestFinishingReportsTheSharedErrorCodes(t *testing.T) {
 	if _, err := b.MoveToCompleted(ctx, "missing", nil, bullmq.FinishOptions{Token: "t"}); !errors.Is(err, bullmq.ErrJobNotFound) {
 		t.Fatalf("MoveToCompleted on a missing job: err = %v, want ErrJobNotFound", err)
 	}
-	id, err := b.AddJob(ctx, bullmq.NewJob{Name: "j", Data: []byte(`{}`), Opts: &bullmq.JobOptions{}})
+	added, err := b.AddJob(ctx, bullmq.NewJob{Name: "j", Data: []byte(`{}`), Opts: &bullmq.JobOptions{}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	id := added.ID
 	if _, err := b.MoveToFailed(ctx, id, bullmq.FailureInfo{Reason: "x"}, bullmq.FinishOptions{Token: "t"}); !errors.Is(err, bullmq.ErrJobNotInState) {
 		t.Fatalf("MoveToFailed on a waiting job: err = %v, want ErrJobNotInState", err)
 	}
@@ -713,10 +717,11 @@ func TestACallerSuppliedPool(t *testing.T) {
 
 func addTestJob(t *testing.T, ctx context.Context, b *Backend, delay int64) string {
 	t.Helper()
-	id, err := b.AddJob(ctx, bullmq.NewJob{Name: "j", Data: []byte(`{}`), Opts: &bullmq.JobOptions{Delay: bullmq.Int64(delay)}})
+	added, err := b.AddJob(ctx, bullmq.NewJob{Name: "j", Data: []byte(`{}`), Opts: &bullmq.JobOptions{Delay: bullmq.Int64(delay)}})
 	if err != nil {
 		t.Fatalf("AddJob: %v", err)
 	}
+	id := added.ID
 	return id
 }
 

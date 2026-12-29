@@ -238,7 +238,7 @@ defmodule BullMQ.Backends.Postgres do
     opts = job.opts || %{}
 
     result =
-      run(b, "add_job", [
+      run(b, "add_job_status", [
         b.queue_name,
         job.id || "",
         job.name,
@@ -256,8 +256,8 @@ defmodule BullMQ.Backends.Postgres do
         opts[:lifo] || false
       ])
 
-    %{"id" => id} = first_map(result)
-    {:ok, to_string(id)}
+    %{"result" => [id, status]} = first_map(result)
+    {:ok, {to_string(id), BullMQ.Job.parse_add_status(status)}}
   end
 
   defp parent_queue_key(job) do
@@ -277,7 +277,8 @@ defmodule BullMQ.Backends.Postgres do
   @impl true
   def add_jobs(%__MODULE__{} = b, jobs_with_opts, _opts) do
     # jobs_with_opts: list of {job, encoded_opts}. The whole batch is inserted
-    # atomically; results (`{:ok, id} | {:error, code}`) are returned in input
+    # atomically; results (`{:ok, {id, add_status}} | {:error, code}`) are
+    # returned in input
     # order.
     entries =
       Enum.map(jobs_with_opts, fn {job, encoded} ->
@@ -285,12 +286,12 @@ defmodule BullMQ.Backends.Postgres do
       end)
 
     # Fast path: when every job is independent (no parent, no deduplication),
-    # use the set-based `add_jobs_bulk` (one INSERT + one event INSERT) instead
+    # use the set-based `add_jobs_bulk_status` (one INSERT + one event INSERT) instead
     # of the row-by-row flow engine. Flows/deduplicated batches fall back to
-    # `add_flow`, which handles dependency wiring and dedup.
+    # `add_flow_status`, which handles dependency wiring and dedup.
     if Enum.all?(entries, &independent_entry?/1) do
-      result = run(b, "add_jobs_bulk", [b.queue_name, entries])
-      {:ok, Enum.map(result.rows, fn [id] -> {:ok, to_string(id)} end)}
+      result = run(b, "add_jobs_bulk_status", [b.queue_name, entries])
+      {:ok, Enum.map(result.rows, fn [pair] -> flow_result(pair) end)}
     else
       {:ok, Enum.map(run_add_flow(b, entries), &flow_result/1)}
     end
@@ -319,29 +320,30 @@ defmodule BullMQ.Backends.Postgres do
   @impl true
   def add_flow(%__MODULE__{} = b, commands, _opts) do
     # `commands` is the pre-built, roots-first list of batch entries for every
-    # node of the flow tree (from `build_add_*_command`). `add_flow`
+    # node of the flow tree (from `build_add_*_command`). `add_flow_status`
     # inserts the whole tree in one atomic statement.
     {:ok, Enum.map(run_add_flow(b, commands), &flow_result/1)}
   end
 
-  # Runs `add_flow` with the ordered (roots-first) entry array and
-  # returns the resulting ids in input order. The list is passed as an Elixir
+  # Runs `add_flow_status` with the ordered (roots-first) entry array and
+  # returns the resulting `[id, status]` pairs in input order. The list is passed as an Elixir
   # term so Postgrex encodes it to a jsonb array (a JSON string would be wrapped
   # as a jsonb scalar and `jsonb_array_elements` would reject it).
   defp run_add_flow(b, entries) do
-    result = run(b, "add_flow", [entries])
-    Enum.map(result.rows, fn [id] -> id end)
+    result = run(b, "add_flow_status", [entries])
+    Enum.map(result.rows, fn [pair] -> pair end)
   end
 
   # A negative-integer id is an error/skip code (e.g. -5 = missing parent,
   # -7 = already has a different parent), mirroring the Redis `addFlow`
-  # `[err, idOrCode]` convention; anything else is a real job id.
-  defp flow_result(id) do
+  # `[err, idOrCode]` convention (its status is NULL); anything else is a
+  # real job id paired with its add status.
+  defp flow_result([id, status]) do
     s = to_string(id)
 
     case Integer.parse(s) do
       {n, ""} when n < 0 -> {:error, n}
-      _ -> {:ok, s}
+      _ -> {:ok, {s, BullMQ.Job.parse_add_status(status)}}
     end
   end
 

@@ -119,12 +119,17 @@ class Backend(ABC):
     async def addJob(self, job: "Job") -> str:
         """Add a single job, routing it to the correct initial state.
 
-        Returns the job id.
+        Sets ``job.id`` and ``job.add_status`` ("added", "deduplicated" or
+        "duplicated"; for "deduplicated" the id is the existing job's id) and
+        returns the job id.
         """
 
     @abstractmethod
     async def addJobs(self, jobs: list["Job"]) -> list[str]:
-        """Add many jobs in a single efficient operation. Returns the ids, in order."""
+        """Add many jobs in a single efficient operation.
+
+        Sets ``id`` and ``add_status`` on every job and returns the ids, in order.
+        """
 
     @abstractmethod
     async def addFlow(self, entries: list[dict]) -> list[str]:
@@ -135,8 +140,9 @@ class Backend(ABC):
         self-describing (it carries its own queue and ``parent`` options), and
         ``is_parent`` marks nodes that have children (added as parent jobs).
         The whole insert is atomic (a Redis ``MULTI`` / a single SQL
-        transaction). Returns the created job ids, in the same order as
-        ``entries``.
+        transaction). Sets ``id`` and ``add_status`` on each entry's job and
+        returns the job ids (or negative integer error codes), in the same
+        order as ``entries``.
         """
 
     # ============================================================

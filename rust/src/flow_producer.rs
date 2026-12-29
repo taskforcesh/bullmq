@@ -18,6 +18,7 @@ use crate::options::JobOptions;
 use crate::paginate::{paginate_item_key, parse_paginate_reply};
 use crate::queue::Queue;
 use crate::redis_connection::RedisConnection;
+use crate::scripts::parse_add_job_result;
 use crate::types::ParentKeys;
 
 /// Describes a job to add as part of a flow.
@@ -1109,16 +1110,6 @@ impl FlowProducer {
         buf
     }
 
-    /// Extract a job ID from a Redis value.
-    fn extract_job_id(value: &redis::Value) -> Option<String> {
-        match value {
-            redis::Value::BulkString(bytes) => Some(String::from_utf8_lossy(bytes).to_string()),
-            redis::Value::SimpleString(s) => Some(s.clone()),
-            redis::Value::Int(n) if *n >= 0 => Some(n.to_string()),
-            _ => None,
-        }
-    }
-
     /// Walk the freshly added job tree in the same pre-order the pipeline
     /// commands were queued (each node's command precedes its children's),
     /// validating the root's script result while keeping child ID behavior
@@ -1130,7 +1121,9 @@ impl FlowProducer {
     /// when an internal parent was deduplicated and its new key was never
     /// created, so those children are intentionally not added. Any other
     /// negative code on a child still surfaces as an error. Child nodes keep
-    /// their in-memory IDs; their IDs are not rewritten from child results.
+    /// their in-memory IDs; their IDs are not rewritten from child results,
+    /// but every node whose script replied `[jobId, status]` gets its
+    /// [`AddJobStatus`](crate::types::AddJobStatus) recorded.
     fn apply_pipeline_results(
         node: &mut JobNode,
         results: &mut std::slice::Iter<'_, redis::Value>,
@@ -1139,15 +1132,16 @@ impl FlowProducer {
         if let Some(result) = results.next() {
             if is_root {
                 Self::check_add_result(result, node.job.parent_key().map(|s| s.as_str()))?;
+                let (id, status) = parse_add_job_result(result)?;
+                node.job.set_id(id);
+                node.job.set_add_status(status);
             } else if let redis::Value::Int(code) = result {
                 if *code < 0 && *code != crate::error::error_code::PARENT_JOB_NOT_EXIST {
                     return Err(Error::from_script_code(*code));
                 }
-            }
-            if is_root {
-                if let Some(id) = Self::extract_job_id(result) {
-                    node.job.set_id(id);
-                }
+            } else {
+                let (_, status) = parse_add_job_result(result)?;
+                node.job.set_add_status(status);
             }
         }
         if let Some(children) = node.children.as_mut() {
@@ -1336,8 +1330,16 @@ mod tests {
     use crate::job::Job;
     use crate::options::DeduplicationOptions;
     use crate::options::{JobOptions, ParentOptions};
+    use crate::types::AddJobStatus;
     use serde::ser::Error as _;
     use serde::Serialize;
+
+    fn add_reply(id: &str, status: &str) -> redis::Value {
+        redis::Value::Array(vec![
+            redis::Value::BulkString(id.as_bytes().to_vec()),
+            redis::Value::BulkString(status.as_bytes().to_vec()),
+        ])
+    }
 
     fn leaf(name: &str) -> JobNode {
         JobNode {
@@ -1358,16 +1360,19 @@ mod tests {
             children[1].job.set_id("mem-child-b".to_string());
         }
         let results = [
-            redis::Value::BulkString(b"root-id".to_vec()),
-            redis::Value::BulkString(b"child-a-id".to_vec()),
-            redis::Value::BulkString(b"child-b-id".to_vec()),
+            add_reply("root-id", "added"),
+            add_reply("child-a-id", "added"),
+            add_reply("child-b-id", "duplicated"),
         ];
         let mut iter = results.iter();
         FlowProducer::apply_pipeline_results(&mut root, &mut iter, true).unwrap();
         assert_eq!(root.job.id(), "root-id");
+        assert_eq!(root.job.add_status(), Some(AddJobStatus::Added));
         let children = root.children.as_ref().unwrap();
         assert_eq!(children[0].job.id(), "mem-child-a");
         assert_eq!(children[1].job.id(), "mem-child-b");
+        assert_eq!(children[0].job.add_status(), Some(AddJobStatus::Added));
+        assert_eq!(children[1].job.add_status(), Some(AddJobStatus::Duplicated));
     }
 
     #[test]
@@ -1376,10 +1381,7 @@ mod tests {
             job: Job::new("root", serde_json::json!({}), None),
             children: Some(vec![leaf("child")]),
         };
-        let results = [
-            redis::Value::BulkString(b"root-id".to_vec()),
-            redis::Value::Int(-3),
-        ];
+        let results = [add_reply("root-id", "added"), redis::Value::Int(-3)];
         let mut iter = results.iter();
         let result = FlowProducer::apply_pipeline_results(&mut root, &mut iter, true);
         assert!(result.is_err(), "negative child code should propagate");
@@ -1397,13 +1399,16 @@ mod tests {
             .job
             .set_id("mem-child".to_string());
         let results = [
-            redis::Value::BulkString(b"existing-root-id".to_vec()),
+            add_reply("existing-root-id", "deduplicated"),
             redis::Value::Int(-5),
         ];
         let mut iter = results.iter();
         FlowProducer::apply_pipeline_results(&mut root, &mut iter, true).unwrap();
         assert_eq!(root.job.id(), "existing-root-id");
-        assert_eq!(root.children.as_ref().unwrap()[0].job.id(), "mem-child");
+        assert_eq!(root.job.add_status(), Some(AddJobStatus::Deduplicated));
+        let child = &root.children.as_ref().unwrap()[0].job;
+        assert_eq!(child.id(), "mem-child");
+        assert_eq!(child.add_status(), None);
     }
 
     #[test]

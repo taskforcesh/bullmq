@@ -27,6 +27,7 @@ from bullmq.scripts import Scripts
 from bullmq.utils import (
     is_redis_cluster,
     get_node_client,
+    parse_add_job_result,
     parse_json_string_values,
 )
 
@@ -170,17 +171,35 @@ class RedisBackend(Backend):
     # Adding jobs
     # ============================================================
 
+    @staticmethod
+    def _apply_add_result(job: "Job", raw_result: Any) -> Any:
+        """Assign the ``[jobId, status]`` add result onto ``job``.
+
+        Returns the job id, or the integer error code unchanged (which, as
+        before, is also assigned as the job id).
+        """
+        parsed = parse_add_job_result(raw_result)
+        if isinstance(parsed, tuple):
+            job_id, status = parsed
+            job.id = job_id
+            job.add_status = status
+            return job_id
+        job.id = parsed
+        return parsed
+
     async def addJob(self, job: "Job") -> str:
-        return await self.scripts.addJob(job)
+        result = await self.scripts.addJob(job)
+        return self._apply_add_result(job, result)
 
     async def addJobs(self, jobs: list["Job"]) -> list[str]:
         async with self.connection.conn.pipeline(transaction=True) as pipe:
             for job in jobs:
                 await self.scripts.addJob(job, pipe)
-            job_ids = await pipe.execute()
-        for index, job_id in enumerate(job_ids):
-            jobs[index].id = job_id
-        return job_ids
+            results = await pipe.execute()
+        return [
+            self._apply_add_result(jobs[index], result)
+            for index, result in enumerate(results)
+        ]
 
     async def addFlow(self, entries: list[dict]) -> list[str]:
         parents: dict[str, tuple[str, str]] = {}
@@ -212,9 +231,10 @@ class RedisBackend(Backend):
             results = await pipe.execute()
 
         results = results[: len(entries)]
-        for index, job_id in enumerate(results):
-            entries[index]["job"].id = job_id
-        return results
+        return [
+            self._apply_add_result(entries[index]["job"], result)
+            for index, result in enumerate(results)
+        ]
 
     # ============================================================
     # Job state transitions
