@@ -4,6 +4,18 @@
 
 * **worker:** fail the job when a processor rejects with a non-Error value ([#5457](https://github.com/taskforcesh/bullmq/issues/5457)) ([fafbf23](https://github.com/taskforcesh/bullmq/commit/fafbf23d1a92e1ba4526a8621c31b0bccea2d02c))
 
+## [6.9.5](https://github.com/taskforcesh/bullmq/compare/v6.9.4...v6.9.5) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject waitUntilFinished when readiness or status checks fail ([#5438](https://github.com/taskforcesh/bullmq/issues/5438)) ([5a60779](https://github.com/taskforcesh/bullmq/commit/5a607793f078c958f4c65e704030b3990d022393)), closes [#5436](https://github.com/taskforcesh/bullmq/issues/5436)
+
+## [6.9.4](https://github.com/taskforcesh/bullmq/compare/v6.9.3...v6.9.4) (2026-12-29)
+
+### Bug Fixes
+
+* **flow-producer:** propagate telemetry context to nodes without opts ([#5421](https://github.com/taskforcesh/bullmq/issues/5421)) ([b440bd4](https://github.com/taskforcesh/bullmq/commit/b440bd4e7cd7cb037d45ca69e6253a19aeab00da))
+
 ## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
 
 ### Bug Fixes
@@ -22,6 +34,13 @@
 ### Bug Fixes
 
 * **deps:** remediate Vanta vulnerabilities ([#5407](https://github.com/taskforcesh/bullmq/issues/5407)) ([b61829c](https://github.com/taskforcesh/bullmq/commit/b61829c77d311bb177b00d0408e0ef75b6167cc6)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705)
+
+# [6.9.0](https://github.com/taskforcesh/bullmq/compare/v6.8.0...v6.9.0) (2026-12-19)
+
+
+### Features
+
+* **metrics:** mesure job addition rate ([#5339](https://github.com/taskforcesh/bullmq/issues/5339)) ([5490951](https://github.com/taskforcesh/bullmq/commit/54909514a343ac7f3be84fc1fde4b09e235c6f62))
 
 # [6.8.0](https://github.com/taskforcesh/bullmq/compare/v6.7.16...v6.8.0) (2026-12-19)
 
