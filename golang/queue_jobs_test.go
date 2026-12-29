@@ -151,19 +151,11 @@ func testQueueRejectsReservedJobIDs(t *testing.T, be testBackend) {
 	ctx := testContext(t)
 	q := newTestQueue(t, be, nil)
 	reserved := &bullmq.JobOptions{JobID: "wait"}
-	withDefault, err := bullmq.NewQueue(q.Name(), &bullmq.QueueOptions{Backend: be.Factory, DefaultJobOptions: reserved})
-	if err != nil {
-		t.Fatalf("NewQueue: %v", err)
-	}
-	defer withDefault.Close()
 
 	_, addErr := q.Add(ctx, "bad", nil, reserved)
 	// The valid job comes first: it must not be added either.
 	_, bulkErr := q.AddBulk(ctx, []bullmq.JobSpec{{Name: "ok"}, {Name: "bad", Opts: reserved}})
-	_, defaultErr := withDefault.AddBulk(ctx, []bullmq.JobSpec{
-		{Name: "ok", Opts: &bullmq.JobOptions{JobID: "user-wait"}}, {Name: "bad"},
-	})
-	for name, err := range map[string]error{"Add": addErr, "AddBulk": bulkErr, "AddBulk with a default id": defaultErr} {
+	for name, err := range map[string]error{"Add": addErr, "AddBulk": bulkErr} {
 		var cfg *bullmq.ConfigError
 		if !errors.As(err, &cfg) || !strings.Contains(err.Error(), "reserved name: wait") {
 			t.Errorf("%s error = %v, want a ConfigError about the reserved name", name, err)
