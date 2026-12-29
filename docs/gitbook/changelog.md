@@ -1,3 +1,9 @@
+## [6.9.6](https://github.com/taskforcesh/bullmq/compare/v6.9.5...v6.9.6) (2026-12-29)
+
+### Bug Fixes
+
+* **worker:** fail the job when a processor rejects with a non-Error value ([#5457](https://github.com/taskforcesh/bullmq/issues/5457)) ([fafbf23](https://github.com/taskforcesh/bullmq/commit/fafbf23d1a92e1ba4526a8621c31b0bccea2d02c))
+
 ## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
 
 ### Bug Fixes
