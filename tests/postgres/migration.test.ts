@@ -269,7 +269,7 @@ describe('PostgreSQL migrations', () => {
     }
   });
 
-  it.each([2, 3, 6, 7, 8, 9])(
+  it.each([2, 3, 6, 7, 8, 9, 13])(
     'upgrades a database already at schema version %i',
     async version => {
       // Simulate a database created by a previous release: apply only the
@@ -295,6 +295,13 @@ describe('PostgreSQL migrations', () => {
             [migration.version, migration.name, migration.minClientVersion],
           );
         }
+        if (version === 13) {
+          await client.query(`SELECT * FROM add_flow('[
+            {"queue":"upgrade-parent","id":"p","name":"parent","addToWaitingChildren":true},
+            {"queue":"upgrade-child","id":"c","name":"child","parentQueue":"upgrade-parent",
+             "parentId":"p","parentKey":"upgrade-parent:p"}
+          ]'::jsonb)`);
+        }
         await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK');
@@ -319,6 +326,20 @@ describe('PostgreSQL migrations', () => {
           `SELECT COALESCE(MAX(version), 0)::int AS version FROM "${schema}".migration`,
         );
         expect(rows[0].version).toBe(LATEST_SCHEMA_VERSION);
+
+        if (version === 13) {
+          // A flow created before the upgrade works with the existing SQL
+          // call signature; no client-side operation changes are required.
+          await pool.query(`SELECT "${schema}".pause('upgrade-child', true)`);
+          await pool.query(
+            `SELECT "${schema}".obliterate('upgrade-child', 100, false)`,
+          );
+          const { rows: parents } = await pool.query(
+            `SELECT state, pending_deps FROM "${schema}".job
+             WHERE queue = 'upgrade-parent' AND id = 'p'`,
+          );
+          expect(parents).toEqual([{ state: 'waiting', pending_deps: 0 }]);
+        }
 
         const client = await pool.connect();
         try {
