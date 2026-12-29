@@ -177,6 +177,7 @@ describe('queues', () => {
         'delayed',
         'limiter',
         'meta',
+        'priority',
         'metrics:completed:data',
         'de:some:id',
         'dn:some:id',

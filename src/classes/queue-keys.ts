@@ -22,6 +22,7 @@ const RESERVED_JOB_IDS = new Set([
   'events',
   'pc',
   'marker',
+  'priority', // deprecated, deleted by removeDeprecatedPriorityKey
 ]);
 
 /**
