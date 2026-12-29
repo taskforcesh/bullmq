@@ -179,6 +179,7 @@ describe('queues', () => {
         'meta',
         'metrics:completed:data',
         'de:some:id',
+        'dn:some:id',
       ])(
         'rejects the reserved name %s and leaves the queue usable',
         async id => {
