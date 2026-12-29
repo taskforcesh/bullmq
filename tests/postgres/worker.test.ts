@@ -76,6 +76,71 @@ describe('PostgreSQL Worker (end-to-end)', () => {
     await queue.close();
   });
 
+  it.each([
+    ['completed', 'job'],
+    ['completed', 'worker'],
+    ['failed', 'job'],
+    ['failed', 'worker'],
+  ] as const)(
+    'bounds age-based cleanup of %s jobs with a %s option',
+    async (state, optionSource) => {
+      const queueName = `retention-${randomUUID()}`;
+      const queue = new Queue(queueName, { connection: {} });
+      let worker: Worker | undefined;
+      try {
+        const old = await queue.addBulk(
+          Array.from({ length: 3 }, () => ({ name: 'old', data: {} })),
+        );
+        // Make the historical rows already expired without a wall-clock sleep.
+        await pool.query(
+          `UPDATE "${schema}".job
+              SET state = $2, finished_at_ms = seq
+            WHERE queue = $1`,
+          [queueName, state],
+        );
+        const retention =
+          state === 'completed'
+            ? { removeOnComplete: { age: 60, limit: 1 } }
+            : { removeOnFail: { age: 60, limit: 1 } };
+        worker = new Worker(
+          queueName,
+          async () => {
+            if (state === 'failed') {
+              throw new Error('expected failure');
+            }
+          },
+          {
+            connection: {},
+            drainDelay: 1,
+            ...(optionSource === 'worker' ? retention : {}),
+          },
+        );
+        const finished = new Promise<string | undefined>((resolve, reject) => {
+          if (state === 'completed') {
+            worker!.once('completed', job => resolve(job.id));
+          } else {
+            worker!.once('failed', job => resolve(job?.id));
+          }
+          worker!.once('error', reject);
+        });
+        const added = await queue.add(
+          'finish',
+          {},
+          optionSource === 'job' ? retention : {},
+        );
+
+        expect(await finished).toBe(added.id);
+        expect(await queue.getJobState(old[0].id!)).toBe(state);
+        expect(await queue.getJobState(old[1].id!)).toBe(state);
+        expect(await queue.getJobState(old[2].id!)).toBe('unknown');
+        expect(await queue.getJobState(added.id!)).toBe(state);
+      } finally {
+        await worker?.close();
+        await queue.close();
+      }
+    },
+  );
+
   it('processes several jobs in FIFO order', async () => {
     const qname = `wq-${randomUUID()}`;
     const queue = new Queue(qname, { connection: {} });

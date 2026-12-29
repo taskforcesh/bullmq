@@ -92,27 +92,34 @@ function removeUndefined<T extends Record<string, any>>(obj: T): T {
  * - `true` → remove the job immediately
  * - `false`/`undefined` → keep forever
  * - number → keep at most that many (most recent)
- * - `{ age, count }` → keep within age (seconds) and/or count
+ * - `{ age, count, limit }` → keep within age (seconds) and/or count
  */
 function normalizeKeep(opt: boolean | number | KeepJobs | undefined): {
   removeAll: boolean;
   keepAge: number | null;
   keepCount: number | null;
+  keepLimit: number | null;
 } {
   if (opt === true) {
-    return { removeAll: true, keepAge: null, keepCount: null };
+    return { removeAll: true, keepAge: null, keepCount: null, keepLimit: null };
   }
   if (opt === false || opt === undefined || opt === null) {
-    return { removeAll: false, keepAge: null, keepCount: null };
+    return {
+      removeAll: false,
+      keepAge: null,
+      keepCount: null,
+      keepLimit: null,
+    };
   }
   if (typeof opt === 'number') {
-    return { removeAll: false, keepAge: null, keepCount: opt };
+    return { removeAll: false, keepAge: null, keepCount: opt, keepLimit: null };
   }
-  const keep = opt as { age?: number; count?: number };
+  const keep = opt as { age?: number; count?: number; limit?: number };
   return {
     removeAll: false,
     keepAge: keep.age ?? null,
     keepCount: keep.count ?? null,
+    keepLimit: keep.age == null ? null : (keep.limit ?? 1000),
   };
 }
 
@@ -838,21 +845,25 @@ export class PostgresQueueBackend
       const now = Date.now();
       let rows: JobRow[] = [];
       try {
-        ({ rows } = await this.run<JobRow>('move_to_completed_fetch', [
-          this.queueName,
-          job.id,
-          token,
-          JSON.stringify(returnValue ?? null),
-          finishedOn,
-          keep.removeAll,
-          keep.keepAge,
-          keep.keepCount,
-          lockDuration,
-          now,
-          this.workerName ?? null,
-          limiterMax,
-          limiterDuration,
-        ]));
+        ({ rows } = await this.run<JobRow>(
+          'move_to_completed_fetch_with_limit',
+          [
+            this.queueName,
+            job.id,
+            token,
+            JSON.stringify(returnValue ?? null),
+            finishedOn,
+            keep.removeAll,
+            keep.keepAge,
+            keep.keepCount,
+            lockDuration,
+            now,
+            this.workerName ?? null,
+            limiterMax,
+            limiterDuration,
+            keep.keepLimit,
+          ],
+        ));
       } catch (err) {
         this.mapFinishError(err, job.id, 'moveToFinished');
       }
@@ -862,7 +873,7 @@ export class PostgresQueueBackend
     }
 
     try {
-      await this.run('move_to_completed', [
+      await this.run('move_to_completed_with_limit', [
         this.queueName,
         job.id,
         token,
@@ -871,6 +882,7 @@ export class PostgresQueueBackend
         keep.removeAll,
         keep.keepAge,
         keep.keepCount,
+        keep.keepLimit,
       ]);
     } catch (err) {
       this.mapFinishError(err, job.id, 'moveToFinished');
@@ -904,7 +916,7 @@ export class PostgresQueueBackend
       const now = Date.now();
       let rows: JobRow[] = [];
       try {
-        ({ rows } = await this.run<JobRow>('move_to_failed_fetch', [
+        ({ rows } = await this.run<JobRow>('move_to_failed_fetch_with_limit', [
           this.queueName,
           job.id,
           token,
@@ -919,6 +931,7 @@ export class PostgresQueueBackend
           this.workerName ?? null,
           limiterMax,
           limiterDuration,
+          keep.keepLimit,
         ]));
       } catch (err) {
         this.mapFinishError(err, job.id, 'moveToFinished');
@@ -929,7 +942,7 @@ export class PostgresQueueBackend
     }
 
     try {
-      await this.run('move_to_failed', [
+      await this.run('move_to_failed_with_limit', [
         this.queueName,
         job.id,
         token,
@@ -939,6 +952,7 @@ export class PostgresQueueBackend
         keep.removeAll,
         keep.keepAge,
         keep.keepCount,
+        keep.keepLimit,
       ]);
     } catch (err) {
       this.mapFinishError(err, job.id, 'moveToFinished');
