@@ -9,7 +9,7 @@ import {
 } from 'vitest';
 import * as sinon from 'sinon';
 
-import { Queue, Worker } from '../src/classes';
+import { Queue, Worker, raw2NextJobData } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
 import { delay, randomUUID, removeAllQueueData } from '../src/utils';
 import { createTestConnection } from './utils/connection-factory';
@@ -34,6 +34,42 @@ describe('workers (ioredis-only)', () => {
 
   afterAll(async () => {
     await connection.quit();
+  });
+
+  it('ignores empty replies with stringNumbers enabled (#3518)', async () => {
+    const queue = new Queue(queueName, { connection, prefix });
+    const worker = new Worker(queueName, null, {
+      connection: {
+        host: process.env.REDIS_HOST || 'localhost',
+        port: Number(process.env.REDIS_PORT) || 6379,
+        maxRetriesPerRequest: null,
+        stringNumbers: true,
+      },
+      prefix,
+    });
+
+    try {
+      const token = 'token';
+      expect(await worker.getNextJob(token, { block: false })).toBeUndefined();
+
+      const added = await queue.add('real', { count: 0 });
+      const job = await worker.getNextJob(token, { block: false });
+      expect(job.id).toEqual(added.id);
+      expect(job.data).toEqual({ count: 0 });
+      expect(await job.moveToCompleted('ok', token, true)).toEqual([]);
+    } finally {
+      await worker.close();
+      await queue.close();
+    }
+  });
+
+  it('keeps timing fields when stringNumbers returns a zero marker', () => {
+    expect(raw2NextJobData(['0', '0', '120', '0'])).toEqual([
+      null,
+      '0',
+      '120',
+      '0',
+    ]);
   });
 
   describe('when the blocking connection is parked in "reconnecting" (#4585)', () => {

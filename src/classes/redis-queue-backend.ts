@@ -245,11 +245,11 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
    * with {@link decodeJob}.
    */
   protected toNextJobData(raw: any[]): any[] {
-    if (!raw) {
+    if (!Array.isArray(raw)) {
       return [];
     }
     return [
-      raw[0] ? this.decodeJob(array2obj(raw[0])) : null,
+      Array.isArray(raw[0]) ? this.decodeJob(array2obj(raw[0])) : null,
       raw[1],
       raw[2],
       raw[3],
@@ -3037,9 +3037,9 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
 }
 
 export function raw2NextJobData(raw: any[]) {
-  if (raw) {
+  if (Array.isArray(raw)) {
     const result = [null, raw[1], raw[2], raw[3]];
-    if (raw[0]) {
+    if (Array.isArray(raw[0])) {
       result[0] = rawToJobJson(array2obj(raw[0]) as unknown as JobJsonRaw);
     }
     return result;
