@@ -1,3 +1,9 @@
+## [2.1.4](https://github.com/taskforcesh/bullmq/compare/vphp2.1.3...vphp2.1.4) (2026-12-29)
+
+### Bug Fixes
+
+* **scripts:** wrap unpacked array using array_values [php] ([#5467](https://github.com/taskforcesh/bullmq/issues/5467)) ([fab7077](https://github.com/taskforcesh/bullmq/commit/fab707718bc3cf2349add74deb843e641bdf7286))
+
 ## [2.1.3](https://github.com/taskforcesh/bullmq/compare/vphp2.1.2...vphp2.1.3) (2026-12-20)
 
 ### Bug Fixes
