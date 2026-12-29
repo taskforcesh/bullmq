@@ -575,12 +575,15 @@ BEGIN
   -- Only the first occurrence of an inserted id counts as added; existing ids
   -- and in-batch repeats are reported as duplicated.
   RETURN QUERY
+  WITH first_occurrences AS (
+    SELECT r.*, MIN(ord) OVER (PARTITION BY id) AS first_ord
+      FROM _bulk_result r
+  )
   SELECT ARRAY[r.id,
-           CASE WHEN EXISTS (SELECT 1 FROM _bulk_inserted i WHERE i.id = r.id)
-                     AND r.ord = (SELECT MIN(r2.ord) FROM _bulk_result r2
-                                   WHERE r2.id = r.id)
+           CASE WHEN i.id IS NOT NULL AND r.ord = r.first_ord
                 THEN 'added' ELSE 'duplicated' END]
-    FROM _bulk_result r
+    FROM first_occurrences r
+    LEFT JOIN _bulk_inserted i ON i.id = r.id
    ORDER BY r.ord;
 END;
 $$;
