@@ -18,7 +18,9 @@ def validate_job_id(job_id) -> None:
     if not job_id:
         return
 
-    job_id = str(job_id)
+    # Read the stored text of str subclasses, such as string enums, whose own
+    # __str__ can differ from the id that is sent to the datastore.
+    job_id = str.__str__(job_id) if isinstance(job_id, str) else str(job_id)
     if (
         job_id in RESERVED_JOB_IDS
         or job_id.startswith(("metrics:", "de:", "dn:"))

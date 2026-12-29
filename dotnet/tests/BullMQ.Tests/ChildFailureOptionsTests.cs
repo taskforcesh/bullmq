@@ -372,6 +372,15 @@ public abstract class ChildFailureOptionsTestsBase
                 queue.AddAsync("job", null, new JobsOptions { JobId = "part:42" }));
             Assert.Contains("cannot contain :", colon.Message);
 
+            // Invalid jobs are rejected before connecting
+            await using (var offline = new Queue(q, new QueueOptions { Connection = ConnectionOptions.FromString("127.0.0.1:1") }))
+            {
+                var wait = new JobsOptions { JobId = "wait" };
+                await Assert.ThrowsAsync<ArgumentException>(() => offline.AddAsync("job", null, wait));
+                await Assert.ThrowsAsync<ArgumentException>(() =>
+                    offline.AddBulkAsync(new[] { ("job", (object?)null, (JobsOptions?)wait) }));
+            }
+
             // Job ids share a key space with the queue's own keys (as in Node.js)
             foreach (var id in new[]
                 { "wait", "active", "priority", "metrics:completed:data", "de:some:id", "dn:some:id", "repeat:tenant:task" })

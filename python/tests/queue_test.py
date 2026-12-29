@@ -5,6 +5,7 @@ https://bbc.github.io/cloudfit-public-docs/asyncio/testing.html
 """
 
 from asyncio import Future
+from enum import Enum
 import redis.asyncio as redis
 from bullmq import FlowProducer, Queue, Worker, Job
 from uuid import uuid4
@@ -53,6 +54,12 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
                     "name": "root", "queueName": queueName,
                     "children": [{"name": "child", "queueName": queueName, "opts": opts}],
                 })
+
+        class JobId(str, Enum):
+            WAIT = "wait"
+
+        with self.assertRaisesRegex(ValueError, "reserved name: wait"):
+            await queue.add("test-job", {}, {"jobId": JobId.WAIT})
 
         # The queue is still usable
         await queue.add("test-job", {}, {"jobId": "user-wait"})

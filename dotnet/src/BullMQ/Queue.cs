@@ -52,7 +52,7 @@ public sealed class Queue : IAsyncDisposable
     /// <summary>Adds a new job to the queue.</summary>
     public async Task<Job> AddAsync(string name, object? data, JobsOptions? opts = null)
     {
-        var backend = await _backend.Value.ConfigureAwait(false);
+        // Validated before connecting, which also writes the queue's metadata
         var merged = MergeOpts(opts);
 
         if (merged.JobId == "0" || (merged.JobId?.StartsWith("0:", StringComparison.Ordinal) ?? false))
@@ -60,6 +60,9 @@ public sealed class Queue : IAsyncDisposable
             throw new ArgumentException("JobId cannot be '0' or start with '0:'");
         }
 
+        Job.ValidateOptions(merged, hasParent: merged.Parent is not null);
+
+        var backend = await _backend.Value.ConfigureAwait(false);
         return await Job.CreateAsync(backend, Name, name, data, merged).ConfigureAwait(false);
     }
 
@@ -135,16 +138,17 @@ public sealed class Queue : IAsyncDisposable
     public async Task<IReadOnlyList<Job>> AddBulkAsync(
         IEnumerable<(string name, object? data, JobsOptions? opts)> jobs)
     {
-        var backend = await _backend.Value.ConfigureAwait(false);
         // Every job is validated before any is added
-        var list = jobs
+        var validated = jobs
             .Select(j =>
             {
                 var merged = MergeOpts(j.opts);
                 Job.ValidateOptions(merged, hasParent: merged.Parent is not null);
-                return new Job(backend, Name, j.name, j.data, merged);
+                return (j.name, j.data, opts: merged);
             })
             .ToList();
+        var backend = await _backend.Value.ConfigureAwait(false);
+        var list = validated.Select(j => new Job(backend, Name, j.name, j.data, j.opts)).ToList();
         await backend.AddJobsAsync(list).ConfigureAwait(false);
         return list;
     }
