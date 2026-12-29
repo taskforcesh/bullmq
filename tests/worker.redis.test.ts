@@ -283,6 +283,51 @@ describe('workers (redis-only)', () => {
     });
   });
 
+  it('should trim a backlog over the kept count in batches of the oldest jobs', async () => {
+    const backlog = 1500;
+    const count = 100;
+    const client = await getRedisClient(queue);
+    const completedKey = `${prefix}:${queueName}:completed`;
+    const jobKey = (i: number) => `${prefix}:${queueName}:old-${i}`;
+
+    // Jobs that finished before a count was set, oldest first.
+    for (let i = 0; i < backlog; i++) {
+      await client.hset(jobKey(i), { name: 'test', data: '{}' });
+      await client.zadd(completedKey, i + 1, `old-${i}`);
+    }
+
+    const worker = new Worker(queueName, async () => {}, {
+      connection,
+      prefix,
+      autorun: false,
+      removeOnComplete: { count },
+    });
+    await worker.waitUntilReady();
+
+    const finishOneJob = async () => {
+      const token = randomUUID();
+      await queue.add('test', {});
+      const job = (await worker.getNextJob(token)) as Job;
+      await job.moveToCompleted(null, token, false);
+    };
+
+    // A single finished job removes at most 1000 jobs, starting by the oldest.
+    await finishOneJob();
+    expect(await queue.getCompletedCount()).toBe(backlog + 1 - 1000);
+    expect(await client.exists(jobKey(0))).toBe(0);
+    expect(await client.exists(jobKey(999))).toBe(0);
+    expect(await client.exists(jobKey(1000))).toBe(1);
+
+    // The next one removes the rest, and then the count is kept.
+    await finishOneJob();
+    expect(await queue.getCompletedCount()).toBe(count);
+
+    await finishOneJob();
+    expect(await queue.getCompletedCount()).toBe(count);
+
+    await worker.close();
+  });
+
   it('should not leave orphaned job data when limit is less than removable jobs', async () => {
     const limit = 2;
     const age = 1; // 1 second
