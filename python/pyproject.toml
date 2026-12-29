@@ -31,8 +31,8 @@ dev = [
     "pre-commit==4.7.0",
     "build==1.6.1",
     "types-redis==4.6.0.20241004",
-    "pipenv==2026.11.0",
-    "virtualenv==21.15.7",
+    "pipenv==2026.12.1",
+    "virtualenv==21.15.9",
     "virtualenv-clone==0.5.7"
 ]
 test = [
@@ -40,7 +40,7 @@ test = [
     "pytest-timeout==2.4.0"
 ]
 postgres = [
-    "psycopg[binary] ==3.3.9"
+    "psycopg[binary] ==3.3.11"
 ]
 
 [project.urls]
