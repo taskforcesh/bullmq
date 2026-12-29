@@ -32,6 +32,7 @@ import {
   tryCatch,
   removeUndefinedFields,
 } from '../utils';
+import { isReservedJobId } from './queue-keys';
 import { Backoffs } from './backoffs';
 import { RedisQueueBackend } from './redis-queue-backend';
 import { UnrecoverableError } from './errors/unrecoverable-error';
@@ -1384,6 +1385,12 @@ export class Job<
         this.opts?.jobId?.split(':').length !== 3
       ) {
         throw new Error('Custom Id cannot contain :');
+      }
+
+      if (isReservedJobId(this.opts.jobId)) {
+        throw new Error(
+          `Custom Id cannot be a reserved name: ${this.opts.jobId}`,
+        );
       }
     }
 

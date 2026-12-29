@@ -170,6 +170,33 @@ describe('queues', () => {
           queue.add('test', { foo: 1 }, { jobId: '1:0' }),
         ).rejects.toThrow('Custom Id cannot contain :');
       });
+
+      it.each([
+        'wait',
+        'active',
+        'delayed',
+        'limiter',
+        'meta',
+        'metrics:completed:data',
+        'de:some:id',
+      ])(
+        'rejects the reserved name %s and leaves the queue usable',
+        async id => {
+          const message = `Custom Id cannot be a reserved name: ${id}`;
+          await expect(queue.add('test', {}, { jobId: id })).rejects.toThrow(
+            message,
+          );
+          await expect(
+            queue.addBulk([
+              { name: 'ok', data: {} },
+              { name: 'test', data: {}, opts: { jobId: id } },
+            ]),
+          ).rejects.toThrow(message);
+
+          await queue.add('normal', {});
+          expect(await queue.getWaitingCount()).toBe(1);
+        },
+      );
     });
 
     describe('when auto-generated job id counter reaches scientific notation threshold', () => {
