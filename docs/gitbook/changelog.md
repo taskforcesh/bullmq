@@ -1,3 +1,15 @@
+## [6.9.7](https://github.com/taskforcesh/bullmq/compare/v6.9.6...v6.9.7) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject custom job ids that match queue key names ([#5474](https://github.com/taskforcesh/bullmq/issues/5474)) ([744699b](https://github.com/taskforcesh/bullmq/commit/744699b5d06561a913bdb7d7710ed6d259076b6d))
+
+## [6.9.6](https://github.com/taskforcesh/bullmq/compare/v6.9.5...v6.9.6) (2026-12-29)
+
+### Bug Fixes
+
+* **worker:** fail the job when a processor rejects with a non-Error value ([#5457](https://github.com/taskforcesh/bullmq/issues/5457)) ([fafbf23](https://github.com/taskforcesh/bullmq/commit/fafbf23d1a92e1ba4526a8621c31b0bccea2d02c))
+
 ## [6.9.5](https://github.com/taskforcesh/bullmq/compare/v6.9.4...v6.9.5) (2026-12-29)
 
 ### Bug Fixes
