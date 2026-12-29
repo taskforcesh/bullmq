@@ -328,6 +328,43 @@ describe('workers (redis-only)', () => {
     await worker.close();
   });
 
+  it('should apply a custom limit when trimming a backlog over the kept count', async () => {
+    const backlog = 20;
+    const count = 5;
+    const limit = 3;
+    const client = await getRedisClient(queue);
+    const completedKey = `${prefix}:${queueName}:completed`;
+    const jobKey = (i: number) => `${prefix}:${queueName}:old-${i}`;
+
+    // Jobs that finished just now, oldest first, so none is removed by age.
+    const firstFinishedOn = Date.now() - backlog;
+    for (let i = 0; i < backlog; i++) {
+      await client.hset(jobKey(i), { name: 'test', data: '{}' });
+      await client.zadd(completedKey, firstFinishedOn + i, `old-${i}`);
+    }
+
+    const worker = new Worker(queueName, async () => {}, {
+      connection,
+      prefix,
+      autorun: false,
+      removeOnComplete: { age: 24 * 3600, count, limit },
+    });
+    await worker.waitUntilReady();
+
+    const token = randomUUID();
+    await queue.add('test', {});
+    const job = (await worker.getNextJob(token)) as Job;
+    await job.moveToCompleted(null, token, false);
+
+    // Only the oldest `limit` jobs are removed, together with their data.
+    expect(await queue.getCompletedCount()).toBe(backlog + 1 - limit);
+    for (let i = 0; i < backlog; i++) {
+      expect(await client.exists(jobKey(i))).toBe(i < limit ? 0 : 1);
+    }
+
+    await worker.close();
+  });
+
   it('should not leave orphaned job data when limit is less than removable jobs', async () => {
     const limit = 2;
     const age = 1; // 1 second
