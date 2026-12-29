@@ -1386,12 +1386,11 @@ export class Job<
       ) {
         throw new Error('Custom Id cannot contain :');
       }
+    }
 
-      if (isReservedJobId(this.opts.jobId)) {
-        throw new Error(
-          `Custom Id cannot be a reserved name: ${this.opts.jobId}`,
-        );
-      }
+    // The id can also be passed to the constructor, without `opts.jobId`.
+    if (this.id && isReservedJobId(this.id)) {
+      throw new Error(`Custom Id cannot be a reserved name: ${this.id}`);
     }
 
     if (this.opts.priority) {

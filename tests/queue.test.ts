@@ -200,6 +200,13 @@ describe('queues', () => {
         },
       );
 
+      it('rejects a reserved name passed to the Job constructor', async () => {
+        const job = new Job(queue, 'test', {}, {}, 'wait');
+        expect(() => job.toFlowEntry()).toThrow(
+          'Custom Id cannot be a reserved name: wait',
+        );
+      });
+
       it('accepts the id of a job created by a job scheduler', async () => {
         const jobId = 'repeat:scheduler-id:1700000000000';
         const job = await queue.add('test', {}, { jobId });
