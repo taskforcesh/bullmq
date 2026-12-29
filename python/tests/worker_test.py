@@ -46,9 +46,9 @@ class TestWorker(unittest.IsolatedAsyncioTestCase):
         worker = Worker(queueName, process, {"prefix": prefix})
 
         processing = Future()
-        worker.on("completed", lambda job, result: processing.set_result(None))
+        worker.on("completed", lambda job, result: processing.set_result(job.finishedOn))
 
-        await processing
+        event_finished_on = await processing
 
         completedJob = await Job.fromId(queue, job.id)
 
@@ -60,6 +60,7 @@ class TestWorker(unittest.IsolatedAsyncioTestCase):
 
         await worker.close()
         await queue.close()
+        self.assertEqual(event_finished_on, completedJob.finishedOn)
 
     async def test_fetches_next_job_when_completing_a_job(self):
         queue = Queue(queueName, {"prefix": prefix})

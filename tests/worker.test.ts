@@ -1,8 +1,4 @@
-import {
-  getRedisVersion,
-  getDatabaseType,
-  getRedisClient,
-} from './utils/get-redis-client';
+import { getRedisClient } from './utils/get-redis-client';
 import { after, times } from './utils/lodash';
 import {
   describe,
@@ -28,7 +24,7 @@ import {
 } from '../src/classes';
 import { MinimalJob, IRedisClient } from '../src/interfaces';
 import { JobsOptions, KeepJobs } from '../src/types';
-import { delay, isRedisVersionLowerThan, randomUUID } from '../src/utils';
+import { delay, randomUUID } from '../src/utils';
 import { createTestConnection } from './utils/connection-factory';
 import { cleanupQueue } from './utils/cleanup-queue';
 
@@ -727,6 +723,101 @@ describe('workers', () => {
     });
 
     await worker.close();
+  });
+
+  it.each([
+    { reason: null, message: 'null' },
+    { reason: undefined, message: 'undefined' },
+    { reason: 'boom', message: 'boom' },
+    { reason: { message: 'bad input', code: 'E_BAD' }, message: 'bad input' },
+    { reason: { message: 7 }, message: '7' },
+    { reason: Object.create(null), message: 'Unprintable rejection' },
+  ])(
+    'fails the job with "$message" for a non-Error rejection',
+    async ({ reason, message }) => {
+      const worker = new Worker(queueName, () => Promise.reject(reason), {
+        connection,
+        prefix,
+        autorun: false,
+      });
+      const failed = sandbox.spy();
+      const error = sandbox.spy();
+      worker.on('failed', failed);
+      worker.on('error', error);
+
+      try {
+        await queue.add('test', {}, { attempts: 1 });
+        const job = await worker.getNextJob('token');
+        await worker.processJob(job, 'token', () => false);
+
+        expect(await job.getState()).toBe('failed');
+        const stored = await queue.getJob(job.id);
+        expect(stored.failedReason).toBe(message);
+        expect(stored.attemptsMade).toBe(1);
+        expect(error.called).toBe(false);
+        expect(failed.calledOnce).toBe(true);
+        const [failedJob, err] = failed.firstCall.args;
+        expect(err).toBeInstanceOf(Error);
+        expect(err.message).toBe(message);
+        expect(err.cause).toBe(reason);
+        expect(failedJob.failedReason).toBe(err.message);
+      } finally {
+        await worker.close();
+      }
+    },
+  );
+
+  it('passes on an error of a class without the Error constructor as it is', async () => {
+    function LegacyError() {
+      this.message = 'legacy';
+      this.code = 'E_LEGACY';
+    }
+    LegacyError.prototype = Object.create(Error.prototype);
+    const reason = new LegacyError();
+    const worker = new Worker(queueName, () => Promise.reject(reason), {
+      connection,
+      prefix,
+      autorun: false,
+    });
+    const failed = sandbox.spy();
+    worker.on('failed', failed);
+
+    try {
+      await queue.add('test', {});
+      const job = await worker.getNextJob('token');
+      await worker.processJob(job, 'token', () => false);
+
+      expect(await job.getState()).toBe('failed');
+      expect(failed.calledOnce).toBe(true);
+      expect(failed.firstCall.args[1]).toBe(reason);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('honors a delayed job signaled by name', async () => {
+    const worker = new Worker(
+      queueName,
+      async (job, token) => {
+        await job.moveToDelayed(Date.now() + 60000, token);
+        throw { name: 'DelayedError' };
+      },
+      { connection, prefix, autorun: false },
+    );
+    const error = sandbox.spy();
+    worker.on('error', error);
+
+    try {
+      await queue.add('test', {});
+      const job = await worker.getNextJob('token');
+      await worker.processJob(job, 'token', () => false);
+
+      expect(error.called).toBe(false);
+      expect(await job.getState()).toBe('delayed');
+      expect(job.attemptsMade).toBe(0);
+    } finally {
+      await worker.close();
+    }
   });
 
   it('sets the worker name on the job upon processing', async () => {
@@ -1536,7 +1627,7 @@ describe('workers', () => {
       });
 
       describe('when drainDelay is lower than minimumBlockTimeout', () => {
-        it('returns drainDelay', async () => {
+        it('returns minimumBlockTimeout', async () => {
           const worker = new Worker(queueName, NoopProc, {
             connection,
             drainDelay: 0.00001,
@@ -1545,17 +1636,7 @@ describe('workers', () => {
           });
           await worker.waitUntilReady();
 
-          if (
-            isRedisVersionLowerThan(
-              getRedisVersion(worker),
-              '7.0.8',
-              getDatabaseType(worker),
-            )
-          ) {
-            expect(worker['getBlockTimeout'](0)).toBe(0.002);
-          } else {
-            expect(worker['getBlockTimeout'](0)).toBe(0.001);
-          }
+          expect(worker['getBlockTimeout'](0)).toBe(worker.minimumBlockTimeout);
           await worker.close();
         });
       });
@@ -1587,21 +1668,9 @@ describe('workers', () => {
           });
           await worker.waitUntilReady();
 
-          if (
-            isRedisVersionLowerThan(
-              getRedisVersion(worker),
-              '7.0.8',
-              getDatabaseType(worker),
-            )
-          ) {
-            expect(worker['getBlockTimeout'](Date.now() + 100)).toBeGreaterThan(
-              0.002,
-            );
-          } else {
-            expect(worker['getBlockTimeout'](Date.now() + 100)).toBeGreaterThan(
-              0.001,
-            );
-          }
+          expect(worker['getBlockTimeout'](Date.now() + 100)).toBeGreaterThan(
+            worker.minimumBlockTimeout,
+          );
 
           await worker.close();
         });

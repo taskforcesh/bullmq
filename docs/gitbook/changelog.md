@@ -1,3 +1,15 @@
+## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update security patches [node] [security] ([#5413](https://github.com/taskforcesh/bullmq/issues/5413)) ([4c918c5](https://github.com/taskforcesh/bullmq/commit/4c918c5ec9df24d1c0f8d2331015b53d40f4bace))
+
+## [6.9.2](https://github.com/taskforcesh/bullmq/compare/v6.9.1...v6.9.2) (2026-12-25)
+
+### Bug Fixes
+
+* **worker:** always use 0.002 as minimum block timeout fixes [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([#5149](https://github.com/taskforcesh/bullmq/issues/5149)) ([ecd760c](https://github.com/taskforcesh/bullmq/commit/ecd760ccd46916d632ccd0fec7ddca1fcf484c72))
+
 ## [6.9.1](https://github.com/taskforcesh/bullmq/compare/v6.9.0...v6.9.1) (2026-12-23)
 
 
