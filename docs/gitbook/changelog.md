@@ -1,3 +1,9 @@
+## [6.9.7](https://github.com/taskforcesh/bullmq/compare/v6.9.6...v6.9.7) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject custom job ids that match queue key names ([#5474](https://github.com/taskforcesh/bullmq/issues/5474)) ([744699b](https://github.com/taskforcesh/bullmq/commit/744699b5d06561a913bdb7d7710ed6d259076b6d))
+
 ## [6.9.6](https://github.com/taskforcesh/bullmq/compare/v6.9.5...v6.9.6) (2026-12-29)
 
 ### Bug Fixes
