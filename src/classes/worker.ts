@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { URL } from 'node:url';
+import { types } from 'node:util';
 import * as path from 'node:path';
 import { AbortController } from './abort-controller';
 
@@ -1120,6 +1121,7 @@ export class Worker<
             { delayInMs: this.opts.runRetryDelay, span },
           );
         } catch (err) {
+          const error = normalizeProcessorError(err);
           const failed = await this.retryIfFailed<void | Job<
             DataType,
             ResultType,
@@ -1129,7 +1131,7 @@ export class Worker<
             () => {
               this.lockManager.untrackJob(job.id, token);
               return this.handleFailed(
-                <Error>err,
+                error,
                 job,
                 token,
                 fetchNextCallback,
@@ -1655,5 +1657,28 @@ export class Worker<
     token: string,
   ) {
     return job.moveToWait(token);
+  }
+}
+
+function normalizeProcessorError(reason: unknown): Error {
+  // isNativeError also knows errors of another realm, such as a vm context.
+  if (reason instanceof Error || types.isNativeError(reason)) {
+    return reason;
+  }
+
+  try {
+    const { name, message, stack } = (reason ?? {}) as Partial<Error>;
+    const error = new Error(String(message ?? reason), { cause: reason });
+    // BullMQ also recognizes control-flow errors by name.
+    if (typeof name === 'string') {
+      error.name = name;
+    }
+    if (typeof stack === 'string') {
+      error.stack = stack;
+    }
+    return error;
+  } catch {
+    // Even converting a rejection to a string can throw.
+    return new Error('Unprintable rejection', { cause: reason });
   }
 }
