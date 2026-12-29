@@ -88,6 +88,7 @@
 - [QueueScheduler](guide/queuescheduler.md)
 - [Redis™ Compatibility](guide/redis-tm-compatibility/README.md)
   - [Dragonfly](guide/redis-tm-compatibility/dragonfly.md)
+  - [KiviDB](guide/redis-tm-compatibility/kividb.md)
 - [Redis™ hosting](guide/redis-tm-hosting/README.md)
   - [AWS MemoryDB](guide/redis-tm-hosting/aws-memorydb.md)
   - [AWS Elasticache](guide/redis-tm-hosting/aws-elasticache.md)
