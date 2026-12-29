@@ -4,9 +4,10 @@
 -- has no fresh statistics the planner picks a nested loop, so the sorted
 -- subquery runs again for every finished job each time a job finishes.
 --
--- The ids to remove are now collected once into an array. The array is an
--- uncorrelated subquery, so it is evaluated a single time on every version.
--- The set of removed jobs is the same as before.
+-- The newest job to remove is now looked up once, and every job at or before it
+-- in the retention order is deleted. There is no join or list of ids left to
+-- plan, so the cost does not depend on statistics or on how many jobs are
+-- removed. The set of removed jobs is the same as before.
 
 CREATE OR REPLACE FUNCTION apply_retention(
   p_queue       text,
@@ -24,6 +25,8 @@ DECLARE
   v_pq        text;
   v_pid       text;
   v_remaining integer;
+  v_cut_at    bigint;
+  v_cut_seq   bigint;
 BEGIN
   IF p_remove_all THEN
     -- If this job is a still-pending child (e.g. a default-failed child with
@@ -62,15 +65,19 @@ BEGIN
   -- where -1 disables count-based trimming); skip it — a negative SQL OFFSET is
   -- a hard error.
   IF p_keep_count IS NOT NULL AND p_keep_count >= 0 THEN
-    DELETE FROM job
-     WHERE queue = p_queue
-       AND state = p_state
-       AND id = ANY (ARRAY(
-         SELECT id FROM job
-          WHERE queue = p_queue AND state = p_state
-          ORDER BY finished_at_ms DESC, seq DESC
-         OFFSET p_keep_count
-       ));
+    SELECT finished_at_ms, seq INTO v_cut_at, v_cut_seq
+      FROM job
+     WHERE queue = p_queue AND state = p_state
+     ORDER BY finished_at_ms DESC, seq DESC
+    OFFSET p_keep_count
+     LIMIT 1;
+
+    IF FOUND THEN
+      DELETE FROM job
+       WHERE queue = p_queue
+         AND state = p_state
+         AND (finished_at_ms, seq) <= (v_cut_at, v_cut_seq);
+    END IF;
   END IF;
 END;
 $$;
