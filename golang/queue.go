@@ -157,6 +157,9 @@ func (q *Queue) prepareJob(spec JobSpec) (NewJob, error) {
 		if strings.Contains(opts.JobID, ":") && len(strings.Split(opts.JobID, ":")) != 3 {
 			return NewJob{}, configError("custom job ID cannot contain ':'")
 		}
+		if isReservedJobID(opts.JobID) {
+			return NewJob{}, configError("custom job ID cannot be a reserved name: %s", opts.JobID)
+		}
 	}
 	if opts.Repeat != nil {
 		return NewJob{}, configError("repeat is not a valid job option; use Queue.UpsertJobScheduler to repeat jobs")

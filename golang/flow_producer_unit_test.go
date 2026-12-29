@@ -203,6 +203,10 @@ func TestFlowProducerRejectsInvalidFlows(t *testing.T) {
 			FlowJob{Name: "root", QueueName: "q", Children: []FlowJob{leaf(&JobOptions{JobID: "42"})}},
 			"custom job ID cannot be an integer",
 		},
+		"reserved custom id": {
+			FlowJob{Name: "root", QueueName: "q", Children: []FlowJob{leaf(&JobOptions{JobID: "wait"})}},
+			"custom job ID cannot be a reserved name: wait",
+		},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

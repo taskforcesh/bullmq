@@ -218,7 +218,10 @@ defmodule BullMQ.Queue do
     ctx = Keys.new(queue, prefix: prefix)
 
     job = Job.new(queue, name, data, opts)
-    add_job(conn, ctx, job)
+
+    with :ok <- Keys.validate_job_id(job.id) do
+      add_job(conn, ctx, job)
+    end
   end
 
   @doc """
@@ -311,13 +314,27 @@ defmodule BullMQ.Queue do
     ctx = Keys.new(queue, prefix: prefix)
     pipeline = Keyword.get(opts, :pipeline, true)
 
-    if pipeline do
-      # Use pipelined version for efficiency
-      add_bulk_pipelined(conn, ctx, queue, jobs, opts)
-    else
-      # Fallback to sequential adds
-      add_bulk_sequential(conn, ctx, queue, jobs, opts)
+    with :ok <- validate_bulk_job_ids(jobs, opts) do
+      if pipeline do
+        # Use pipelined version for efficiency
+        add_bulk_pipelined(conn, ctx, queue, jobs, opts)
+      else
+        # Fallback to sequential adds
+        add_bulk_sequential(conn, ctx, queue, jobs, opts)
+      end
     end
+  end
+
+  # Every id is checked before any job is added.
+  defp validate_bulk_job_ids(jobs, opts) do
+    default_id = Map.new(opts)[:job_id]
+
+    Enum.reduce_while(jobs, :ok, fn {_name, _data, job_opts}, :ok ->
+      case Keys.validate_job_id(Map.get(Map.new(job_opts), :job_id, default_id)) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
   end
 
   # Maximum jobs per single pipeline call is owned by the backend adapter.
@@ -1840,34 +1857,19 @@ defmodule BullMQ.Queue do
     merged_opts = maybe_propagate_telemetry_context(merged_opts, state.telemetry)
 
     job = Job.new(state.name, name, data, merged_opts)
-    result = add_job_with_telemetry(state, job)
+
+    result =
+      with :ok <- Keys.validate_job_id(job.id) do
+        add_job_with_telemetry(state, job)
+      end
+
     {:reply, result, state}
   end
 
   def handle_call({:add_bulk, jobs, opts}, _from, state) do
-    results =
-      Enum.map(jobs, fn {name, data, job_opts} ->
-        merged_opts =
-          state.default_job_opts
-          |> Map.merge(Map.new(opts))
-          |> Map.merge(Map.new(job_opts))
-          |> Map.put(:prefix, state.prefix)
-          |> Map.put(:backend, state.backend_module)
-
-        # Add telemetry context propagation if telemetry is configured
-        merged_opts = maybe_propagate_telemetry_context(merged_opts, state.telemetry)
-
-        job = Job.new(state.name, name, data, merged_opts)
-        add_job_with_telemetry(state, job)
-      end)
-
-    errors = Enum.filter(results, &match?({:error, _}, &1))
-
     result =
-      if Enum.empty?(errors) do
-        {:ok, Enum.map(results, fn {:ok, job} -> job end)}
-      else
-        {:error, {:partial_failure, results}}
+      with :ok <- validate_bulk_job_ids(jobs, Map.merge(state.default_job_opts, Map.new(opts))) do
+        add_bulk_with_telemetry(state, jobs, opts)
       end
 
     {:reply, result, state}
@@ -2143,6 +2145,32 @@ defmodule BullMQ.Queue do
   end
 
   # Telemetry helpers
+
+  defp add_bulk_with_telemetry(state, jobs, opts) do
+    results =
+      Enum.map(jobs, fn {name, data, job_opts} ->
+        merged_opts =
+          state.default_job_opts
+          |> Map.merge(Map.new(opts))
+          |> Map.merge(Map.new(job_opts))
+          |> Map.put(:prefix, state.prefix)
+          |> Map.put(:backend, state.backend_module)
+
+        # Add telemetry context propagation if telemetry is configured
+        merged_opts = maybe_propagate_telemetry_context(merged_opts, state.telemetry)
+
+        job = Job.new(state.name, name, data, merged_opts)
+        add_job_with_telemetry(state, job)
+      end)
+
+    errors = Enum.filter(results, &match?({:error, _}, &1))
+
+    if Enum.empty?(errors) do
+      {:ok, Enum.map(results, fn {:ok, job} -> job end)}
+    else
+      {:error, {:partial_failure, results}}
+    end
+  end
 
   # Add job with optional telemetry span
   defp add_job_with_telemetry(%{telemetry: nil} = state, job) do

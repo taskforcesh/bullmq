@@ -3,6 +3,7 @@ package bullmq
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -529,6 +530,32 @@ func validateQueueName(name string) error {
 		return configError("queue name cannot contain ':'")
 	}
 	return nil
+}
+
+// schedulerJobIDPattern is the form of the ids that job schedulers generate.
+var schedulerJobIDPattern = regexp.MustCompile(`^repeat:[^:]*:[0-9]{13}$`)
+
+// isReservedJobID reports whether a custom job id would share its key with one
+// of the keys that a queue stores next to its jobs, which are kept at
+// `{prefix}:{queueName}:{jobID}`.
+func isReservedJobID(id string) bool {
+	switch id {
+	case "active", "wait", "waiting-children", "paused", "id", "delayed",
+		"prioritized", "stalled-check", "completed", "failed", "stalled",
+		"repeat", "limiter", "meta", "events", "pc", "marker", "priority":
+		return true
+	}
+	namespace, _, found := strings.Cut(id, ":")
+	if !found {
+		return false
+	}
+	switch namespace {
+	case "metrics", "de", "dn":
+		return true
+	case "repeat":
+		return !schedulerJobIDPattern.MatchString(id)
+	}
+	return false
 }
 
 // NewJob is a validated job ready to be stored by a [Backend]. Opts is a

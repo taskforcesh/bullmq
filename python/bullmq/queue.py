@@ -6,6 +6,7 @@ from bullmq.types import QueueBaseOptions, RetryJobsOptions, JobOptions, Promote
 from bullmq.utils import extract_result
 from bullmq.backends import RedisBackend, create_backend
 from bullmq.job import Job
+from bullmq.queue_keys import validate_job_id
 
 
 class Queue(EventEmitter):
@@ -48,6 +49,7 @@ class Queue(EventEmitter):
         merged_opts = {**self.jobsOpts, **(opts or {})}
 
         job = Job(self, name, data, merged_opts)
+        validate_job_id(job.id)
         job_id = await self.backend.addJob(job)
         job.id = job_id
         return job
@@ -60,6 +62,7 @@ class Queue(EventEmitter):
         job_instances = []
         for job in jobs:
             current_job_opts = {**self.jobsOpts, **(job.get("opts") or {})}
+            validate_job_id(current_job_opts.get("jobId"))
             job_instances.append(Job(
                 queue=self,
                 name=job.get("name"),

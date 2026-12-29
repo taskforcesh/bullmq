@@ -371,6 +371,26 @@ public abstract class ChildFailureOptionsTestsBase
             var colon = await Assert.ThrowsAsync<ArgumentException>(() =>
                 queue.AddAsync("job", null, new JobsOptions { JobId = "part:42" }));
             Assert.Contains("cannot contain :", colon.Message);
+
+            // Job ids share a key space with the queue's own keys (as in Node.js)
+            foreach (var id in new[]
+                { "wait", "active", "priority", "metrics:completed:data", "de:some:id", "dn:some:id", "repeat:tenant:task" })
+            {
+                var opts = new JobsOptions { JobId = id };
+                var reserved = await Assert.ThrowsAsync<ArgumentException>(() => queue.AddAsync("job", null, opts));
+                Assert.Contains("cannot be a reserved name", reserved.Message);
+                await Assert.ThrowsAsync<ArgumentException>(() => queue.AddBulkAsync(new[]
+                {
+                    ("ok", (object?)null, (JobsOptions?)null),
+                    ("bad", (object?)null, (JobsOptions?)opts),
+                }));
+                await Assert.ThrowsAsync<ArgumentException>(() => flow.AddAsync(new FlowJob
+                {
+                    Name = "root",
+                    QueueName = q,
+                    Children = new[] { new FlowJob { Name = "child", QueueName = q, Opts = opts } },
+                }));
+            }
             await Assert.ThrowsAsync<ArgumentException>(() => flow.AddAsync(new FlowJob
             {
                 Name = "root",

@@ -17,6 +17,28 @@ defmodule BullMQ.KeysTest do
     end
   end
 
+  describe "validate_job_id/1" do
+    test "rejects ids that match a queue key" do
+      for id <- [
+            "wait",
+            "active",
+            "priority",
+            "metrics:completed:data",
+            "de:some:id",
+            "dn:some:id",
+            "repeat:tenant:task"
+          ] do
+        assert {:error, {:invalid_job_id, _}} = Keys.validate_job_id(id)
+      end
+    end
+
+    test "accepts other ids" do
+      for id <- [nil, "user-wait", "repeat:scheduler-id:1700000000000"] do
+        assert :ok = Keys.validate_job_id(id)
+      end
+    end
+  end
+
   describe "key generation" do
     setup do
       {:ok, ctx: Keys.context("bull", "emails")}

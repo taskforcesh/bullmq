@@ -159,6 +159,11 @@ public class Job
             throw new ArgumentException("Custom Id cannot contain :");
         }
 
+        if (opts.JobId is not null && QueueKeys.IsReservedJobId(opts.JobId))
+        {
+            throw new ArgumentException($"Custom Id cannot be a reserved name: {opts.JobId}");
+        }
+
         if (opts.Deduplication is not null && hasParent)
         {
             throw new ArgumentException("Deduplication and parent options cannot be used together");

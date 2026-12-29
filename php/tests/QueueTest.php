@@ -54,6 +54,36 @@ class QueueTest extends TestCase
         $this->assertEquals($this->queueName, $this->queue->name);
     }
 
+    public function testRejectsReservedCustomJobIds(): void
+    {
+        $ids = [
+            'wait', 'active', 'priority', 'metrics:completed:data',
+            'de:some:id', 'dn:some:id', 'repeat:tenant:task',
+        ];
+
+        foreach ($ids as $id) {
+            $add = fn () => $this->queue->add('job', [], ['jobId' => $id]);
+            $addBulk = fn () => $this->queue->addBulk([
+                ['name' => 'ok', 'data' => []],
+                ['name' => 'bad', 'data' => [], 'opts' => ['jobId' => $id]],
+            ]);
+
+            foreach ([$add, $addBulk] as $call) {
+                try {
+                    $call();
+                    $this->fail("Expected the id {$id} to be rejected");
+                } catch (\InvalidArgumentException $e) {
+                    $this->assertSame("Custom Id cannot be a reserved name: {$id}", $e->getMessage());
+                }
+            }
+        }
+
+        // The queue is still usable
+        $this->queue->add('job', [], ['jobId' => 'user-wait']);
+        $this->queue->add('job', [], ['jobId' => 'repeat:scheduler-id:1700000000000']);
+        $this->assertCount(2, $this->queue->getWaiting());
+    }
+
     public function testCanAddJob(): void
     {
         $job = $this->queue->add('test-job', ['foo' => 'bar']);
