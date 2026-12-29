@@ -183,7 +183,7 @@ if rcall("EXISTS", jobIdKey) == 1 then -- Make sure job exists
         end
 
         if maxCount ~= nil and maxCount > 0 then
-            removeJobsByMaxCount(maxCount, targetSet, prefix)
+            removeJobsByMaxCount(maxCount, targetSet, prefix, maxLimit)
         end
     else
         removeJobKeys(jobIdKey)

@@ -296,4 +296,74 @@ describe('Cleaner (redis-only)', () => {
 
     await worker.close();
   });
+
+  describe('removeJobsByMaxCount limit', () => {
+    it('caps removals per completed job when count exceeds backlog by more than limit', async () => {
+      const client = await getRedisClient(queue);
+      const baseKey = `${prefix}:${queueName}`;
+
+      // Seed 10 completed jobs (old-0 is oldest, old-9 is newest).
+      for (let i = 0; i < 10; i++) {
+        await client.hset(`${baseKey}:old-${i}`, { name: 'test', data: '{}' });
+        await client.zadd(`${baseKey}:completed`, i + 1, `old-${i}`);
+      }
+
+      const worker = new Worker(queueName, async () => {}, {
+        connection,
+        prefix,
+        removeOnComplete: { count: 2, limit: 3 },
+      });
+      await worker.waitUntilReady();
+
+      const completed = new Promise<void>(resolve => {
+        worker.once('completed', () => resolve());
+      });
+      await queue.add('test', {});
+      await completed;
+
+      // 10 seeded + 1 newly completed = 11 total; limit=3 removes only old-0..old-2.
+      expect(await client.zcard(`${baseKey}:completed`)).toBe(8);
+      for (let i = 0; i < 3; i++) {
+        expect(await client.exists(`${baseKey}:old-${i}`)).toBe(0);
+      }
+      for (let i = 3; i < 10; i++) {
+        expect(await client.exists(`${baseKey}:old-${i}`)).toBe(1);
+      }
+
+      await worker.close();
+    });
+
+    it('defaults to removing at most 1000 excess jobs per completion', async () => {
+      const client = await getRedisClient(queue);
+      const baseKey = `${prefix}:${queueName}`;
+
+      const pipeline = client.pipeline();
+      for (let i = 0; i < 1200; i++) {
+        pipeline.hset(`${baseKey}:old-${i}`, { name: 'test', data: '{}' });
+        pipeline.zadd(`${baseKey}:completed`, i + 1, `old-${i}`);
+      }
+      await pipeline.exec();
+
+      const worker = new Worker(queueName, async () => {}, {
+        connection,
+        prefix,
+        removeOnComplete: { count: 10 },
+      });
+      await worker.waitUntilReady();
+
+      const completed = new Promise<void>(resolve => {
+        worker.once('completed', () => resolve());
+      });
+      await queue.add('test', {});
+      await completed;
+
+      // 1200 seeded + 1 newly completed = 1201 total; default limit=1000 leaves 201.
+      expect(await client.zcard(`${baseKey}:completed`)).toBe(201);
+      expect(await client.exists(`${baseKey}:old-0`)).toBe(0);
+      expect(await client.exists(`${baseKey}:old-999`)).toBe(0);
+      expect(await client.exists(`${baseKey}:old-1000`)).toBe(1);
+
+      await worker.close();
+    });
+  });
 });

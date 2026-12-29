@@ -19,6 +19,11 @@ export type KeepJobs =
        * Maximum count of jobs to be kept.
        */
       count: number;
+
+      /**
+       * Maximum quantity of jobs to be removed.
+       */
+      limit?: number;
     }
   | {
       /**
