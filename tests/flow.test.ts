@@ -22,6 +22,7 @@ import {
   RateLimitError,
 } from '../src/classes';
 import { delay } from '../src/utils';
+import { after } from './utils/lodash';
 import { createTestConnection } from './utils/connection-factory';
 import { cleanupQueue } from './utils/cleanup-queue';
 import { IRedisClient } from '../src/interfaces';
@@ -63,6 +64,59 @@ describe('flows', () => {
 
   afterAll(async function () {
     await connection.quit();
+  });
+
+  it('paginates failed children', async () => {
+    const parentQueueName = `parent-queue-${randomUUID()}`;
+    const childrenCount = 5;
+    const worker = new Worker(
+      queueName,
+      async () => {
+        throw new Error('failed');
+      },
+      { autorun: false, connection, prefix },
+    );
+    const flow = new FlowProducer({ connection, prefix });
+    try {
+      const failing = new Promise<void>(resolve => {
+        worker.on(
+          'failed',
+          after(childrenCount, () => resolve()),
+        );
+      });
+
+      const { job, children } = await flow.add({
+        name: 'parent-job',
+        queueName: parentQueueName,
+        children: Array.from({ length: childrenCount }, () => ({
+          name: 'child-job',
+          queueName,
+          opts: { failParentOnFailure: true },
+        })),
+      });
+
+      worker.run();
+      await failing;
+
+      const pages: string[][] = [];
+      let cursor = 0;
+      do {
+        const { failed, nextFailedCursor } = await job.getDependencies({
+          failed: { cursor, count: 2 },
+        });
+        pages.push(failed);
+        cursor = nextFailedCursor;
+      } while (cursor && pages.length < childrenCount);
+
+      expect(pages.map(page => page.length)).toEqual([2, 2, 1]);
+      expect(pages.flat().sort()).toEqual(
+        children.map(child => `${queue.qualifiedName}:${child.job.id}`).sort(),
+      );
+    } finally {
+      await worker.close();
+      await flow.close();
+      await cleanupQueue(parentQueueName);
+    }
   });
 
   it('keeps a parent waiting when a child attachment fails', async () => {

@@ -2728,15 +2728,17 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
         });
       }
 
-      let failedCursor;
+      let failedCursor: number | undefined;
+      let failedCount: number;
       if (opts.failed) {
         childrenResultOrder.push('failed');
         const failedOpts = Object.assign({ ...defaultOpts }, opts.failed);
-        failedCursor = failedOpts.cursor + failedOpts.count;
+        failedCount = failedOpts.count;
+        failedCursor = failedOpts.cursor + failedCount;
         multi.zrange(
           this.queue.toKey(`${jobId}:unsuccessful`),
           failedOpts.cursor,
-          failedOpts.count - 1,
+          failedCursor - 1,
         );
       }
 
@@ -2771,6 +2773,9 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
           }
           case 'failed': {
             failed = results[index][1];
+            if (failed.length < failedCount) {
+              failedCursor = 0;
+            }
             break;
           }
           case 'ignored': {
@@ -2808,7 +2813,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
               nextIgnoredCursor: Number(ignoredCursor),
             }
           : {}),
-        ...(failedCursor
+        ...(failedCursor !== undefined
           ? {
               failed,
               nextFailedCursor: failedCursor,
