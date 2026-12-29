@@ -133,6 +133,41 @@ class TestWorker(unittest.IsolatedAsyncioTestCase):
         await worker.close(force=True)
         await queue.close()
 
+    async def test_close_renews_locks_until_all_concurrent_jobs_finish(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix})
+        self.addAsyncCleanup(queue.close)
+        quick = await queue.add("quick", {})
+        slow = await queue.add("slow", {})
+        started = {job.id: asyncio.Event() for job in (quick, slow)}
+        release = asyncio.Event()
+        errors = []
+
+        async def process(job: Job, token: str):
+            started[job.id].set()
+            await release.wait()
+            if job.id == slow.id:
+                # Stay active for two lock durations after the quick job returns.
+                await asyncio.sleep(1)
+            return "done"
+
+        worker = Worker(
+            queue.name,
+            process,
+            {"prefix": prefix, "concurrency": 2, "lockDuration": 500},
+        )
+        worker.on("error", lambda err, *args: errors.append(str(err)))
+        try:
+            for event in started.values():
+                await asyncio.wait_for(event.wait(), timeout=5)
+        finally:
+            # close() sets the closing flag before the processors resume.
+            release.set()
+            await worker.close()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(await quick.getState(), "completed")
+        self.assertEqual(await slow.getState(), "completed")
+
     async def test_close_waits_for_job_fetched_while_closing(self):
         queue = Queue(queueName, {"prefix": prefix})
         await queue.add("test", {"idx": 0})

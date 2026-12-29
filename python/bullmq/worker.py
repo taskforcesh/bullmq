@@ -220,8 +220,9 @@ class Worker(EventEmitter):
                     pending.update(processing_jobs)
                     self.processing = pending
 
-                    if (len(jobs) == 0 or len(self.processing) == 0) and self.closing:
-                        # We are done processing so we can close the queue
+                    # A finished processor returns no job, but other processors
+                    # may still need their locks renewed during shutdown.
+                    if self.closing and not self.processing:
                         break
 
                 except Exception as e:
