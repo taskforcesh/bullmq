@@ -32,6 +32,7 @@ import {
   tryCatch,
   removeUndefinedFields,
 } from '../utils';
+import { isReservedJobId } from './queue-keys';
 import { Backoffs } from './backoffs';
 import { RedisQueueBackend } from './redis-queue-backend';
 import { UnrecoverableError } from './errors/unrecoverable-error';
@@ -1385,6 +1386,11 @@ export class Job<
       ) {
         throw new Error('Custom Id cannot contain :');
       }
+    }
+
+    // The id can also be passed to the constructor, without `opts.jobId`.
+    if (this.id && isReservedJobId(this.id)) {
+      throw new Error(`Custom Id cannot be a reserved name: ${this.id}`);
     }
 
     if (this.opts.priority) {
