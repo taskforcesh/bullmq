@@ -1,3 +1,9 @@
+## [6.9.4](https://github.com/taskforcesh/bullmq/compare/v6.9.3...v6.9.4) (2026-12-29)
+
+### Bug Fixes
+
+* **flow-producer:** propagate telemetry context to nodes without opts ([#5421](https://github.com/taskforcesh/bullmq/issues/5421)) ([b440bd4](https://github.com/taskforcesh/bullmq/commit/b440bd4e7cd7cb037d45ca69e6253a19aeab00da))
+
 ## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
 
 ### Bug Fixes
