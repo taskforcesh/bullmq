@@ -2068,8 +2068,7 @@ async fn test_rejects_reserved_custom_job_ids() {
         .add("bad", serde_json::json!({}))
         .options(reserved())
         .await
-        .err()
-        .expect("add should be rejected");
+        .expect_err("add should be rejected");
     // The valid job comes first: it must not be added either.
     let bulk = queue
         .add_bulk(vec![
@@ -2077,8 +2076,7 @@ async fn test_rejects_reserved_custom_job_ids() {
             BulkJob::new("bad", serde_json::json!({})).options(reserved()),
         ])
         .await
-        .err()
-        .expect("add_bulk should be rejected");
+        .expect_err("add_bulk should be rejected");
     for err in [add, bulk] {
         assert!(
             err.to_string()
