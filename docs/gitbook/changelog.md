@@ -1,3 +1,9 @@
+## [6.9.5](https://github.com/taskforcesh/bullmq/compare/v6.9.4...v6.9.5) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject waitUntilFinished when readiness or status checks fail ([#5438](https://github.com/taskforcesh/bullmq/issues/5438)) ([5a60779](https://github.com/taskforcesh/bullmq/commit/5a607793f078c958f4c65e704030b3990d022393)), closes [#5436](https://github.com/taskforcesh/bullmq/issues/5436)
+
 ## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
 
 ### Bug Fixes
