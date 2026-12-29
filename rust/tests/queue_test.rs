@@ -2046,3 +2046,49 @@ async fn test_get_global_rate_limit() {
 
     cleanup_queue(&queue).await;
 }
+
+#[tokio::test]
+async fn test_rejects_reserved_custom_job_ids() {
+    let name = test_queue_name();
+    let queue = Queue::with_options(
+        &name,
+        QueueOptions {
+            connection: test_connection(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let reserved = || JobOptions {
+        job_id: Some("wait".to_string()),
+        ..Default::default()
+    };
+
+    let add = queue
+        .add("bad", serde_json::json!({}))
+        .options(reserved())
+        .await
+        .err()
+        .expect("add should be rejected");
+    // The valid job comes first: it must not be added either.
+    let bulk = queue
+        .add_bulk(vec![
+            BulkJob::new("ok", serde_json::json!({})),
+            BulkJob::new("bad", serde_json::json!({})).options(reserved()),
+        ])
+        .await
+        .err()
+        .expect("add_bulk should be rejected");
+    for err in [add, bulk] {
+        assert!(
+            err.to_string()
+                .contains("Custom Id cannot be a reserved name: wait"),
+            "got: {err}"
+        );
+    }
+
+    queue.add("ok", serde_json::json!({})).await.unwrap();
+    assert_eq!(queue.get_waiting_count().await.unwrap(), 1);
+
+    cleanup_queue(&queue).await;
+}

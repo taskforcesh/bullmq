@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,4 +141,40 @@ func TestQueueWaitingPages(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestQueueRejectsReservedJobIDs(t *testing.T) {
+	forEachBackend(t, testQueueRejectsReservedJobIDs)
+}
+
+func testQueueRejectsReservedJobIDs(t *testing.T, be testBackend) {
+	ctx := testContext(t)
+	q := newTestQueue(t, be, nil)
+	reserved := &bullmq.JobOptions{JobID: "wait"}
+	withDefault, err := bullmq.NewQueue(q.Name(), &bullmq.QueueOptions{Backend: be.Factory, DefaultJobOptions: reserved})
+	if err != nil {
+		t.Fatalf("NewQueue: %v", err)
+	}
+	defer withDefault.Close()
+
+	_, addErr := q.Add(ctx, "bad", nil, reserved)
+	// The valid job comes first: it must not be added either.
+	_, bulkErr := q.AddBulk(ctx, []bullmq.JobSpec{{Name: "ok"}, {Name: "bad", Opts: reserved}})
+	_, defaultErr := withDefault.AddBulk(ctx, []bullmq.JobSpec{
+		{Name: "ok", Opts: &bullmq.JobOptions{JobID: "user-wait"}}, {Name: "bad"},
+	})
+	for name, err := range map[string]error{"Add": addErr, "AddBulk": bulkErr, "AddBulk with a default id": defaultErr} {
+		var cfg *bullmq.ConfigError
+		if !errors.As(err, &cfg) || !strings.Contains(err.Error(), "reserved name: wait") {
+			t.Errorf("%s error = %v, want a ConfigError about the reserved name", name, err)
+		}
+	}
+
+	if _, err := q.Add(ctx, "ok", nil, nil); err != nil {
+		t.Fatalf("Add after the rejected calls: %v", err)
+	}
+	ids, err := q.JobIDs(ctx, 0, -1, true, bullmq.StateWaiting)
+	if err != nil || len(ids) != 1 {
+		t.Fatalf("waiting jobs = %v (%v), want only the last one", ids, err)
+	}
 }
