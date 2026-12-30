@@ -177,9 +177,9 @@ if rcall("EXISTS", jobIdKey) == 1 then -- Make sure job exists
             rcall("HDEL", jobIdKey, "defa")
         end
 
-        -- Remove old jobs?
+        -- Remove old jobs? The limit is shared by the removals by age and by count.
         if maxAge ~= nil then
-            removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, maxLimit)
+            maxLimit = maxLimit - removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, maxLimit)
         end
 
         if maxCount ~= nil and maxCount > 0 then

@@ -31,6 +31,7 @@ import {
   WaitingChildrenError,
 } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
+import { KeepJobs } from '../src/types';
 import {
   delay,
   isRedisVersionLowerThan,
@@ -363,6 +364,83 @@ describe('workers (redis-only)', () => {
     }
 
     await worker.close();
+  });
+
+  describe('when a limit is set on the jobs removed per finished job', () => {
+    const backlog = 20;
+
+    // Finishes one job on top of a backlog of jobs that finished `finishedAgo`
+    // milliseconds ago, and returns which jobs of the backlog are left.
+    const finishOneJob = async (
+      removeOnComplete: KeepJobs,
+      finishedAgo: (i: number) => number,
+    ) => {
+      const client = await getRedisClient(queue);
+      const completedKey = `${prefix}:${queueName}:completed`;
+      const jobKey = (i: number) => `${prefix}:${queueName}:old-${i}`;
+      const now = Date.now();
+      for (let i = 0; i < backlog; i++) {
+        await client.hset(jobKey(i), { name: 'test', data: '{}' });
+        await client.zadd(completedKey, now - finishedAgo(i), `old-${i}`);
+      }
+
+      const worker = new Worker(queueName, async () => {}, {
+        connection,
+        prefix,
+        autorun: false,
+        removeOnComplete,
+      });
+      await worker.waitUntilReady();
+
+      const token = randomUUID();
+      await queue.add('test', {});
+      const job = (await worker.getNextJob(token)) as Job;
+      await job.moveToCompleted(null, token, false);
+      await worker.close();
+
+      const left: number[] = [];
+      for (let i = 0; i < backlog; i++) {
+        if (await client.exists(jobKey(i))) {
+          left.push(i);
+        }
+      }
+      // The finished job itself is always kept.
+      expect(await queue.getCompletedCount()).toBe(left.length + 1);
+      return left;
+    };
+
+    const hoursAgo = (hours: number) => (i: number) =>
+      hours * 3600 * 1000 + backlog - i;
+
+    it('should share the limit between age and count', async () => {
+      const left = await finishOneJob(
+        { age: 60, count: 2, limit: 3 },
+        hoursAgo(1),
+      );
+      expect(left).toHaveLength(backlog - 3);
+    });
+
+    it('should use what age leaves of the limit for count', async () => {
+      // Only the 2 oldest jobs are past the age.
+      const left = await finishOneJob({ age: 60, count: 5, limit: 6 }, i =>
+        i < 2 ? hoursAgo(1)(i) : backlog - i,
+      );
+      expect(left).toEqual(Array.from({ length: 14 }, (_, i) => i + 6));
+    });
+
+    it('should apply the limit when only count is set', async () => {
+      const left = await finishOneJob({ count: 5, limit: 3 }, hoursAgo(1));
+      expect(left).toEqual(Array.from({ length: 17 }, (_, i) => i + 3));
+    });
+
+    it.each<KeepJobs>([
+      { age: 60, limit: 0 },
+      { count: 2, limit: 0 },
+      { age: 60, count: 2, limit: 0 },
+    ])('should not remove any job with %o', async removeOnComplete => {
+      const left = await finishOneJob(removeOnComplete, hoursAgo(1));
+      expect(left).toHaveLength(backlog);
+    });
   });
 
   it('should not leave orphaned job data when limit is less than removable jobs', async () => {

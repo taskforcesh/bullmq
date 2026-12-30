@@ -19,6 +19,11 @@ export type KeepJobs =
        * Maximum count of jobs to be kept.
        */
       count: number;
+
+      /**
+       * Maximum quantity of jobs to be removed each time a job finishes.
+       */
+      limit?: number;
     }
   | {
       /**
@@ -35,7 +40,8 @@ export type KeepJobs =
       count?: number;
 
       /**
-       * Maximum quantity of jobs to be removed.
+       * Maximum quantity of jobs to be removed each time a job finishes,
+       * shared by the removals by age and by count.
        */
       limit?: number;
     };
