@@ -1120,9 +1120,10 @@ impl FlowProducer {
     /// For non-root nodes, a `-5` ("missing parent key") is benign — it occurs
     /// when an internal parent was deduplicated and its new key was never
     /// created, so those children are intentionally not added. Any other
-    /// negative code on a child still surfaces as an error. Child nodes keep
-    /// their in-memory IDs; their IDs are not rewritten from child results,
-    /// but every node whose script replied `[jobId, status]` gets its
+    /// negative code on a child still surfaces as an error, and children that
+    /// got an error code keep their in-memory IDs. Every node whose script
+    /// replied `[jobId, status]` takes the returned ID, which differs from the
+    /// in-memory one when the job was deduplicated, and gets its
     /// [`AddJobStatus`](crate::types::AddJobStatus) recorded.
     fn apply_pipeline_results(
         node: &mut JobNode,
@@ -1350,7 +1351,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_pipeline_results_updates_only_root_id() {
+    fn apply_pipeline_results_applies_returned_ids_to_every_node() {
         let mut root = JobNode {
             job: Job::new("root", serde_json::json!({}), None),
             children: Some(vec![leaf("child-a"), leaf("child-b")]),
@@ -1370,8 +1371,8 @@ mod tests {
         assert_eq!(root.job.id(), "root-id");
         assert_eq!(root.job.add_status(), Some(AddJobStatus::Added));
         let children = root.children.as_ref().unwrap();
-        assert_eq!(children[0].job.id(), "mem-child-a");
-        assert_eq!(children[1].job.id(), "mem-child-b");
+        assert_eq!(children[0].job.id(), "child-a-id");
+        assert_eq!(children[1].job.id(), "child-b-id");
         assert_eq!(children[0].job.add_status(), Some(AddJobStatus::Added));
         assert_eq!(children[1].job.add_status(), Some(AddJobStatus::Duplicated));
     }

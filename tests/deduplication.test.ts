@@ -197,14 +197,15 @@ describe('deduplication', () => {
 
       const flowProducer = new FlowProducer({ connection, prefix });
       try {
+        // Flow nodes with a parent or children cannot use deduplication.
         const tree = await flowProducer.add({
-          name: 'parent',
+          name: 'test',
           queueName,
           data: {},
-          children: [{ name: 'test', queueName, data: {}, opts }],
+          opts,
         });
-        expect(tree.children![0].job.id).toBe('a1');
-        expect(tree.children![0].job.addStatus).toBe('duplicated');
+        expect(tree.job.id).toBe('a1');
+        expect(tree.job.addStatus).toBe('duplicated');
       } finally {
         await flowProducer.close();
       }
