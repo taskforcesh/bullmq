@@ -407,6 +407,10 @@ class Queue(EventEmitter):
         
         * @returns: Id jobs from the deleted records
         """
+        # The waiting jobs are stored in "wait", like in the Node version.
+        if type == "waiting":
+            type = "wait"
+
         jobs = await self.backend.cleanJobsInSet(type, grace, limit)
 
         return jobs
