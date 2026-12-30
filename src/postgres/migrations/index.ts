@@ -123,12 +123,20 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 14,
-    name: '0014_add_job_status',
+    name: '0014_scheduler_lock',
+    // Function-body change only (CREATE OR REPLACE, identical signatures): the
+    // scheduler functions now serialize per scheduler with an advisory lock.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_scheduler_lock.sql'),
+  },
+  {
+    version: 15,
+    name: '0015_add_job_status',
     // Additive only: new `*_status` add functions. The existing add functions
     // keep their signatures and results (they now delegate to the new ones),
     // so instances on the previous code keep working.
     minClientVersion: 6,
-    load: () => loadMigrationSql('0014_add_job_status.sql'),
+    load: () => loadMigrationSql('0015_add_job_status.sql'),
   },
 ];
 

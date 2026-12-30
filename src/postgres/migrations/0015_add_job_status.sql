@@ -1,4 +1,4 @@
--- BullMQ PostgreSQL backend — add status (schema version 14).
+-- BullMQ PostgreSQL backend — add status (schema version 15).
 --
 -- Adding a job may not store a new one: the job can be deduplicated (a live
 -- deduplication key points to another job) or duplicated (a job with the same

@@ -1,3 +1,9 @@
+## [1.5.6](https://github.com/taskforcesh/bullmq/compare/vrs1.5.5...vrs1.5.6) (2026-12-30)
+
+### Bug Fixes
+
+* **deps:** update security patches [rust] [security] ([#5446](https://github.com/taskforcesh/bullmq/issues/5446)) ([aa143dd](https://github.com/taskforcesh/bullmq/commit/aa143ddab9d4846359a1b159b143b43807b94eb3))
+
 ## [1.5.5](https://github.com/taskforcesh/bullmq/compare/vrs1.5.4...vrs1.5.5) (2026-12-28)
 
 ### Bug Fixes
