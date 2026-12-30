@@ -58,7 +58,7 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "handlebars": "4.7.10",
-    "minimatch": "11.0.22",
+    "minimatch": "11.0.25",
     "tar": "8.2.0",
     "**/npm/glob": "15.0.10"
   }
