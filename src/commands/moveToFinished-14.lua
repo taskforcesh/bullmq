@@ -178,12 +178,14 @@ if rcall("EXISTS", jobIdKey) == 1 then -- Make sure job exists
         end
 
         -- Remove old jobs?
+        local remainingLimit = maxLimit
         if maxAge ~= nil then
-            removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, maxLimit)
+            local removedByAge = removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, remainingLimit)
+            remainingLimit = remainingLimit - removedByAge
         end
 
-        if maxCount ~= nil and maxCount > 0 then
-            removeJobsByMaxCount(maxCount, targetSet, prefix, maxLimit)
+        if maxCount ~= nil and maxCount > 0 and remainingLimit > 0 then
+            removeJobsByMaxCount(maxCount, targetSet, prefix, remainingLimit)
         end
     else
         removeJobKeys(jobIdKey)

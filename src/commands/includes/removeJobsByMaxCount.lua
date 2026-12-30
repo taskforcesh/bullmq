@@ -6,14 +6,18 @@
 --- @include "removeJob"
 
 local function removeJobsByMaxCount(maxCount, targetSet, prefix, maxLimit)
+  if maxLimit ~= nil and maxLimit <= 0 then
+    return 0
+  end
+
   local total = rcall("ZCARD", targetSet)
   if total <= maxCount then
-    return
+    return 0
   end
 
   local excess = total - maxCount
   local toRemove = excess
-  if maxLimit ~= nil and maxLimit > 0 and maxLimit < excess then
+  if maxLimit ~= nil and maxLimit < excess then
     toRemove = maxLimit
   end
 
@@ -24,4 +28,5 @@ local function removeJobsByMaxCount(maxCount, targetSet, prefix, maxLimit)
   if #jobIds > 0 then
     rcall("ZREMRANGEBYRANK", targetSet, 0, #jobIds - 1)
   end
+  return #jobIds
 end

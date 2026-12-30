@@ -7,6 +7,9 @@
 --- @include "removeJob"
 
 local function removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, maxLimit)
+  if maxLimit ~= nil and maxLimit <= 0 then
+    return 0
+  end
   local start = timestamp - maxAge * 1000
   local jobIds = rcall("ZREVRANGEBYSCORE", targetSet, start, "-inf", "LIMIT", 0, maxLimit)
   for i, jobId in ipairs(jobIds) do
@@ -21,4 +24,5 @@ local function removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, maxLimit
       end
     end
   end
+  return #jobIds
 end

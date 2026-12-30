@@ -365,5 +365,66 @@ describe('Cleaner (redis-only)', () => {
 
       await worker.close();
     });
+
+    it('removes zero jobs when limit is 0', async () => {
+      const client = await getRedisClient(queue);
+      const baseKey = `${prefix}:${queueName}`;
+
+      for (let i = 0; i < 5; i++) {
+        await client.hset(`${baseKey}:old-${i}`, { name: 'test', data: '{}' });
+        await client.zadd(`${baseKey}:completed`, i + 1, `old-${i}`);
+      }
+
+      const worker = new Worker(queueName, async () => {}, {
+        connection,
+        prefix,
+        removeOnComplete: { count: 1, limit: 0 },
+      });
+      await worker.waitUntilReady();
+
+      const completed = new Promise<void>(resolve => {
+        worker.once('completed', () => resolve());
+      });
+      await queue.add('test', {});
+      await completed;
+
+      // 5 seeded + 1 newly completed = 6 total; limit=0 must remove nothing.
+      expect(await client.zcard(`${baseKey}:completed`)).toBe(6);
+      for (let i = 0; i < 5; i++) {
+        expect(await client.exists(`${baseKey}:old-${i}`)).toBe(1);
+      }
+
+      await worker.close();
+    });
+
+    it('shares the per-completion limit between age and count cleanup', async () => {
+      const client = await getRedisClient(queue);
+      const baseKey = `${prefix}:${queueName}`;
+      const expiredTs = Date.now() - 120_000;
+
+      // 10 expired completed jobs with count=2, age=60, limit=3.
+      for (let i = 0; i < 10; i++) {
+        await client.hset(`${baseKey}:old-${i}`, { name: 'test', data: '{}' });
+        await client.zadd(`${baseKey}:completed`, expiredTs + i, `old-${i}`);
+      }
+
+      const worker = new Worker(queueName, async () => {}, {
+        connection,
+        prefix,
+        removeOnComplete: { age: 60, count: 2, limit: 3 },
+      });
+      await worker.waitUntilReady();
+
+      const completed = new Promise<void>(resolve => {
+        worker.once('completed', () => resolve());
+      });
+      await queue.add('test', {});
+      await completed;
+
+      // 10 seeded + 1 newly completed = 11 total; shared limit=3 removes at most 3 total.
+      expect(await client.zcard(`${baseKey}:completed`)).toBe(8);
+
+      await worker.close();
+    });
   });
 });
