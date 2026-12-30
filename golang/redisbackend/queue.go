@@ -114,7 +114,7 @@ func (b *Backend) moveJobsToWait(ctx context.Context, state string, count, times
 	res, err := b.runScript(ctx, "moveJobsToWait", []string{
 		k.KeyPrefix(), k.Events(), k.Get(state),
 		k.Wait(), k.Paused(), k.Meta(),
-		k.Active(), k.Marker(),
+		k.Active(), k.Marker(), k.Prioritized(), k.PC(),
 	}, count, timestamp, state)
 	if err != nil {
 		return 0, err
