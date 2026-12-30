@@ -1481,7 +1481,7 @@ will never work with more accuracy than 1ms. */
     },
   ): Promise<T> {
     let retry = 0;
-    const maxRetries = opts.maxRetries || Infinity;
+    const maxRetries = opts.maxRetries ?? Infinity;
 
     do {
       try {
@@ -1501,6 +1501,13 @@ will never work with more accuracy than 1ms. */
             throw err;
           }
         } else {
+          if (this.closing || this.closed) {
+            if (opts.onlyEmitError) {
+              return;
+            }
+            throw err;
+          }
+
           if (opts.delayInMs && !this.closing && !this.closed) {
             await this.delay(opts.delayInMs, this.abortDelayController);
           }
