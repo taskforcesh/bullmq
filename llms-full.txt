@@ -10,7 +10,7 @@ Source: https://docs.bullmq.io/
 
 # What is BullMQ
 
-BullMQ is a fast and robust distributed job and message queue. It is available natively for **TypeScript/JavaScript** ([Node.js](https://nodejs.org) and [Bun](https://bun.sh)), **Python**, **Elixir**, **Rust**, **.NET**, **Go** and **PHP**, and it can run on top of [Redis™](https://redis.io) (or compatible datastores such as [Valkey](https://valkey.io) and [Dragonfly](https://www.dragonflydb.io)) as well as on [PostgreSQL](https://www.postgresql.org).
+BullMQ™ is a fast and robust distributed job and message queue. It is available natively for **TypeScript/JavaScript** ([Node.js](https://nodejs.org) and [Bun](https://bun.sh)), **Python**, **Elixir**, **Rust**, **.NET**, **Go** and **PHP**, and it can run on top of [Redis™](https://redis.io) (or compatible datastores such as [Valkey](https://valkey.io) and [Dragonfly](https://www.dragonflydb.io)) as well as on [PostgreSQL](https://www.postgresql.org).
 
 BullMQ helps you solve many of the problems found in modern architectures, from offloading heavy work out of your web servers to orchestrating complex workflows across micro-services written in different languages.
 
@@ -406,7 +406,7 @@ Source: https://docs.bullmq.io/guide/introduction
 
 # Introduction
 
-BullMQ is an open source library for running background jobs and message queues on top of Redis™ or PostgreSQL. One part of your application adds jobs to a queue, and workers, in the same process or in any number of other processes and machines, process them. BullMQ takes care of delivering every job, retrying the ones that fail, and of delays, priorities, rate limits and schedules.
+BullMQ™ is an open source library for running background jobs and message queues on top of Redis™ or PostgreSQL. One part of your application adds jobs to a queue, and workers, in the same process or in any number of other processes and machines, process them. BullMQ takes care of delivering every job, retrying the ones that fail, and of delays, priorities, rate limits and schedules.
 
 BullMQ is based on 4 classes that together can be used to resolve many different problems. These classes are [_**Queue**_](https://docs.bullmq.io/api/classes/v6.Queue.html), [_**Worker**_](https://docs.bullmq.io/api/classes/v6.Worker.html), [_**QueueEvents**_](https://docs.bullmq.io/api/classes/v6.QueueEvents.html) and [_**FlowProducer**_](https://docs.bullmq.io/api/classes/v6.FlowProducer.html).
 
@@ -20846,7 +20846,7 @@ Source: https://docs.bullmq.io/bullmq-pro/introduction
 
 # Introduction
 
-BullMQ Pro, the commercial version of BullMQ, boasts advanced features and offers dedicated support from the library's authors. You can easily install this package as a drop-in replacement for the standard BullMQ to access these new features.
+BullMQ™ Pro, the commercial version of BullMQ, boasts advanced features and offers dedicated support from the library's authors. You can easily install this package as a drop-in replacement for the standard BullMQ to access these new features.
 
 The BullMQ Pro version continues to evolve, with more features being added regularly. You can check the [roadmap](https://github.com/taskforcesh/bullmq-pro-support/projects/1) section to gain insight into what to expect in the forthcoming months.
 
