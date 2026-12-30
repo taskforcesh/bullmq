@@ -702,4 +702,82 @@ describe('LockManager', () => {
       await lockManager.close();
     }, 5000);
   });
+
+  describe('partial renewal failures and in-place timestamps', () => {
+    it('should emit locksRenewed with only the non-errored job IDs', async () => {
+      const renewedEvents: Array<{ count: number; jobIds: string[] }> = [];
+      const failedEvents: string[][] = [];
+
+      const mockWorkerContext: LockManagerWorkerContext = {
+        extendJobLocks: async () => ['job-1', 'job-3'],
+        emit: (event, ...args) => {
+          if (event === 'locksRenewed') {
+            renewedEvents.push(args[0] as { count: number; jobIds: string[] });
+          } else if (event === 'lockRenewalFailed') {
+            failedEvents.push(args[0] as string[]);
+          }
+          return true;
+        },
+        trace: async (_, __, ___, callback) => callback(),
+        name: 'test-queue',
+      };
+
+      const lockManager = new LockManager(mockWorkerContext, {
+        lockRenewTime: 200,
+        lockDuration: 30000,
+        workerId: 'worker-1',
+      });
+
+      lockManager.start();
+      const staleTs = Date.now() - 1000;
+      lockManager.trackJob('job-1', 't1', staleTs);
+      lockManager.trackJob('job-2', 't2', staleTs);
+      lockManager.trackJob('job-3', 't3', staleTs);
+      lockManager.trackJob('job-4', 't4', staleTs);
+
+      await delay(300);
+
+      expect(failedEvents.length).toBeGreaterThanOrEqual(1);
+      expect(failedEvents[0]).toEqual(['job-1', 'job-3']);
+      expect(renewedEvents.length).toBeGreaterThanOrEqual(1);
+      expect(renewedEvents[0]).toEqual({
+        count: 2,
+        jobIds: ['job-2', 'job-4'],
+      });
+
+      await lockManager.close();
+    }, 5000);
+
+    it('should initialize zero timestamps in place without renewing immediately', async () => {
+      let extendCalls = 0;
+      const mockWorkerContext: LockManagerWorkerContext = {
+        extendJobLocks: async () => {
+          extendCalls++;
+          return [];
+        },
+        emit: () => true,
+        trace: async (_, __, ___, callback) => callback(),
+        name: 'test-queue',
+      };
+
+      const lockManager = new LockManager(mockWorkerContext, {
+        lockRenewTime: 200,
+        lockDuration: 30000,
+        workerId: 'worker-1',
+      });
+
+      lockManager.trackJob('job-zero', 't0', 0);
+      lockManager.start();
+
+      // First tick initializes ts = now without calling extendJobLocks.
+      await delay(140);
+      expect(extendCalls).toBe(0);
+
+      // Next tick sees ts + lockRenewTime/2 < now and extends the lock.
+      await delay(200);
+      expect(extendCalls).toBeGreaterThanOrEqual(1);
+
+      await lockManager.close();
+    }, 5000);
+  });
 });

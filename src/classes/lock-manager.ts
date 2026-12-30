@@ -77,9 +77,11 @@ export class LockManager {
             }
           }
 
-          const succeededJobIds = jobIds.filter(
-            id => !erroredJobIds.includes(id),
-          );
+          const erroredSet =
+            erroredJobIds.length > 0 ? new Set(erroredJobIds) : undefined;
+          const succeededJobIds = erroredSet
+            ? jobIds.filter(id => !erroredSet.has(id))
+            : jobIds;
 
           if (succeededJobIds.length > 0) {
             this.worker.emit('locksRenewed', {
@@ -103,16 +105,14 @@ export class LockManager {
         const now = Date.now();
         const jobsToExtend: string[] = [];
 
-        for (const jobId of this.trackedJobs.keys()) {
-          const tracked = this.trackedJobs.get(jobId)!;
-          const { ts, token, abortController } = tracked;
-          if (!ts) {
-            this.trackedJobs.set(jobId, { token, ts: now, abortController });
+        for (const [jobId, tracked] of this.trackedJobs.entries()) {
+          if (!tracked.ts) {
+            tracked.ts = now;
             continue;
           }
 
-          if (ts + this.opts.lockRenewTime / 2 < now) {
-            this.trackedJobs.set(jobId, { token, ts: now, abortController });
+          if (tracked.ts + this.opts.lockRenewTime / 2 < now) {
+            tracked.ts = now;
             jobsToExtend.push(jobId);
           }
         }
