@@ -40,7 +40,7 @@ You can find tutorials and news in this blog: https://blog.taskforce.sh/
 
 ## 🌐 Language agnostic BullMQ
 
-BullMQ is available natively in multiple languages:
+BullMQ™ is available natively in multiple languages:
 
 - **Node.js / Bun** — This repository (`npm install bullmq`)
 - **Python** — [`python/`](./python) directory (`pip install bullmq`)
@@ -307,3 +307,7 @@ Fork the repo, make some changes, submit a pull-request! Here is the [contributi
 Thanks for all the contributors that made this library possible,
 also a special mention to Leon van Kammen that kindly donated
 his npm bullmq repo.
+
+# Trademark
+
+BullMQ™ is a trademark of Taskforce.sh Inc., registered in the United States. Reg. U.S. Pat. & Tm. Off.

@@ -1,6 +1,6 @@
 # BullMQ for Go
 
-The official Go port of [BullMQ](https://bullmq.io), the job queue for Redis
+The official Go port of [BullMQ™](https://bullmq.io), the job queue for Redis
 and PostgreSQL.
 
 Go producers and workers share queues with the Node.js, Python, Elixir, PHP,

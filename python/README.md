@@ -1,6 +1,6 @@
 # BullMQ For Python
 
-This is the official BullMQ Python library. It is a close port of the NodeJS version of the library.
+This is the official BullMQ™ Python library. It is a close port of the NodeJS version of the library.
 Python Queues are interoperable with NodeJS Queues, as both libraries use the same .lua scripts that
 power all the functionality.
 

@@ -1,6 +1,6 @@
 # BullMQ PHP
 
-A PHP client library for [BullMQ](https://bullmq.io), the modern queue system for Node.js.
+A PHP client library for [BullMQ™](https://bullmq.io), the modern queue system for Node.js.
 
 This library allows you to add jobs to a BullMQ queue from your PHP application. The jobs can then be processed by workers written in Node.js, Python, or Elixir.
 
