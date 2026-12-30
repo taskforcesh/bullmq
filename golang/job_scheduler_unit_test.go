@@ -363,4 +363,15 @@ func TestEveryNextPastEnd(t *testing.T) {
 			t.Errorf("%s: everyNextPastEnd = %v, %v; want %v", tc.name, got, err, tc.want)
 		}
 	}
+
+	// An offset kept from a longer interval counts only by its remainder.
+	for _, offset := range []int64{1030, -70} {
+		b := offsetBackend{offset: offset}
+		for endDate, want := range map[int64]bool{10_129: true, 10_130: false} {
+			got, err := everyNextPastEnd(context.Background(), b, "s", RepeatOptions{Every: 100, EndDate: endDate}, "repeat:s:9000", 10_050)
+			if err != nil || got != want {
+				t.Errorf("offset %d, end %d: everyNextPastEnd = %v, %v; want %v", offset, endDate, got, err, want)
+			}
+		}
+	}
 }

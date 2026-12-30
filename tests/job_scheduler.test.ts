@@ -595,6 +595,34 @@ describe('Job Scheduler', () => {
           );
         });
 
+        it('should keep the new interval after a missed iteration when every is reduced', async () => {
+          clock.setSystemTime(new Date('2017-02-07T09:40:00.300Z'));
+          await queue.upsertJobScheduler('test-scheduler', { every: ONE_HOUR });
+
+          const start = new Date('2017-02-07T09:40:00.500Z').getTime();
+          clock.setSystemTime(start);
+          await queue.upsertJobScheduler('test-scheduler', {
+            every: 2 * ONE_SECOND,
+          });
+
+          // The next iteration is missed before a worker picks up the first one
+          clock.setSystemTime(start + 5 * ONE_SECOND);
+          const worker = new Worker(queueName, null, {
+            connection,
+            prefix,
+            autorun: false,
+          });
+          const job = await worker.getNextJob('token');
+          expect(job).toBeDefined();
+
+          const scheduler = await queue.getJobScheduler('test-scheduler');
+          expect(scheduler!.next).toBe(
+            new Date('2017-02-07T09:40:06.300Z').getTime(),
+          );
+
+          await worker.close();
+        });
+
         describe('when job scheduler is removed and upserted', () => {
           it('throws error and does not add job scheduler', async () => {
             const date = new Date('2017-02-07T09:24:00.000+05:30');
