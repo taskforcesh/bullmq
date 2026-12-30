@@ -1140,7 +1140,8 @@ impl FlowProducer {
                     return Err(Error::from_script_code(*code));
                 }
             } else {
-                let (_, status) = parse_add_job_result(result)?;
+                let (id, status) = parse_add_job_result(result)?;
+                node.job.set_id(id);
                 node.job.set_add_status(status);
             }
         }
