@@ -1185,6 +1185,39 @@ describe('PostgreSQL backend operations', () => {
     });
   });
 
+  describe('lock expiry with a skewed client clock', () => {
+    it.each([-3_600_000, 3_600_000])(
+      'holds and renews the lock when the client is off by %i ms',
+      async skew => {
+        const backend = newBackend();
+        const realNow = Date.now.bind(Date);
+        const clock = vi
+          .spyOn(Date, 'now')
+          .mockImplementation(() => realNow() + skew);
+        try {
+          await backend.waitUntilReady();
+          const id = await backend.addJob(makeJob(), '');
+          await backend.moveToActive('right-token');
+          await backend.extendLock(id, 'right-token', 30_000);
+          await backend.extendLocks([id], ['right-token'], 30_000);
+
+          await expect(
+            backend.moveToCompleted(
+              { id } as any,
+              1,
+              false,
+              'right-token',
+              false,
+            ),
+          ).resolves.toBeTruthy();
+        } finally {
+          clock.mockRestore();
+          await backend.close();
+        }
+      },
+    );
+  });
+
   describe('expired lock on active job transitions', () => {
     const transitions: [
       string,
