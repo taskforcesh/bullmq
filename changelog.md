@@ -1,3 +1,9 @@
+## [6.9.9](https://github.com/taskforcesh/bullmq/compare/v6.9.8...v6.9.9) (2026-12-30)
+
+### Bug Fixes
+
+* **deps:** remediate Vanta vulnerabilities ([#5494](https://github.com/taskforcesh/bullmq/issues/5494)) ([9b196a6](https://github.com/taskforcesh/bullmq/commit/9b196a6306997c0d314d14f75e86a92bc52963b9)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#708](https://github.com/taskforcesh/bullmq/issues/708) [#711](https://github.com/taskforcesh/bullmq/issues/711) [#714](https://github.com/taskforcesh/bullmq/issues/714) [#717](https://github.com/taskforcesh/bullmq/issues/717) [#720](https://github.com/taskforcesh/bullmq/issues/720) [#723](https://github.com/taskforcesh/bullmq/issues/723) [#726](https://github.com/taskforcesh/bullmq/issues/726), references [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705) [#707](https://github.com/taskforcesh/bullmq/issues/707) [#709](https://github.com/taskforcesh/bullmq/issues/709) [#710](https://github.com/taskforcesh/bullmq/issues/710) [#712](https://github.com/taskforcesh/bullmq/issues/712) [#713](https://github.com/taskforcesh/bullmq/issues/713) [#715](https://github.com/taskforcesh/bullmq/issues/715) [#716](https://github.com/taskforcesh/bullmq/issues/716) [#718](https://github.com/taskforcesh/bullmq/issues/718) [#719](https://github.com/taskforcesh/bullmq/issues/719) [#721](https://github.com/taskforcesh/bullmq/issues/721) [#722](https://github.com/taskforcesh/bullmq/issues/722) [#724](https://github.com/taskforcesh/bullmq/issues/724) [#725](https://github.com/taskforcesh/bullmq/issues/725) [#727](https://github.com/taskforcesh/bullmq/issues/727)
+
 ## [6.9.8](https://github.com/taskforcesh/bullmq/compare/v6.9.7...v6.9.8) (2026-12-29)
 
 ### Bug Fixes
