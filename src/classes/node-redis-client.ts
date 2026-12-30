@@ -45,6 +45,15 @@ function isConnectionClosedError(err: any): boolean {
   );
 }
 
+/**
+ * True for a reply or error telling us the server does not have the script
+ * cached, which happens after a restart, a failover or SCRIPT FLUSH. The script
+ * can always be run with EVAL instead, which caches it again.
+ */
+function isNoScriptError(err: any): boolean {
+  return typeof err?.message === 'string' && err.message.includes('NOSCRIPT');
+}
+
 export type NodeRedisCommandArgument = string | Buffer;
 
 export interface NodeRedisRawTransaction {
@@ -497,7 +506,7 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
         throw new ConnectionClosedError(err.message, err);
       }
       // NOSCRIPT – fall back to EVAL which also caches the script
-      if (err?.message?.includes?.('NOSCRIPT')) {
+      if (isNoScriptError(err)) {
         try {
           return await this.raw.eval(lua, { keys, arguments: argv });
         } catch (evalErr: any) {
@@ -519,7 +528,11 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
   // ---------------------------------------------------------------
 
   multi(): IRedisTransaction {
-    return new NodeRedisTransaction(this.raw.multi(), this.scripts);
+    return new NodeRedisTransaction(
+      this.raw.multi(),
+      this.scripts,
+      (lua, keys, argv) => this.raw.eval(lua, { keys, arguments: argv }),
+    );
   }
 
   pipeline(): IRedisTransaction {
@@ -945,10 +958,29 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
 
 class NodeRedisTransaction implements IRedisTransaction {
   private transformers: ((val: any) => any)[] = [];
+  /**
+   * Script calls queued in this transaction, keyed by the index of the reply
+   * they will produce. A NOSCRIPT reply means the server has no cached copy of
+   * the script, and the call can be replayed with EVAL in `exec`.
+   */
+  private scriptCalls = new Map<
+    number,
+    { lua: string; keys: string[]; argv: (string | Buffer)[] }
+  >();
 
   constructor(
     private readonly raw: any,
     private readonly scripts: Map<string, LuaScript>,
+    /**
+     * Runs a script body with EVAL on the connection that owns this
+     * transaction. `raw` here is the transaction itself, so a replayed call has
+     * to go out on the client instead.
+     */
+    private readonly evalScript: (
+      lua: string,
+      keys: string[],
+      argv: (string | Buffer)[],
+    ) => Promise<any>,
   ) {}
 
   private addIdentityTransformer(): void {
@@ -1066,12 +1098,27 @@ class NodeRedisTransaction implements IRedisTransaction {
     // Use evalSha in pipeline; NOSCRIPT handling happens at exec()-time
     // node-redis multi supports evalSha
     this.raw.evalSha(sha, { keys: cmdKeys, arguments: argv });
+    this.scriptCalls.set(this.transformers.length, {
+      lua,
+      keys: cmdKeys,
+      argv,
+    });
     this.addIdentityTransformer();
     return this;
   }
 
   async exec(): Promise<[Error | null, any][] | null> {
-    const results = await this.raw.exec();
+    let results: any[];
+    try {
+      results = await this.raw.exec();
+    } catch (err: any) {
+      const replayed = await this.replayScriptCalls(err);
+      if (!replayed) {
+        throw err;
+      }
+      results = replayed;
+    }
+
     if (!results) {
       return null;
     }
@@ -1079,7 +1126,7 @@ class NodeRedisTransaction implements IRedisTransaction {
     // node-redis multi.exec() returns values directly (or throws on error).
     // Normalize to ioredis format: [Error | null, value][]
     // Apply per-command transformers for format differences (hscan, sscan).
-    return results.map((result: any, i: number) => {
+    return results.map((result: any, i: number): [Error | null, any] => {
       if (result instanceof Error) {
         return [result, null];
       }
@@ -1087,5 +1134,47 @@ class NodeRedisTransaction implements IRedisTransaction {
       const value = transformer ? transformer(result) : result;
       return [null, value];
     });
+  }
+
+  /**
+   * node-redis rejects a whole transaction with a `MultiErrorReply` as soon as
+   * one of its commands fails. When the only failures are NOSCRIPT replies the
+   * server's script cache was emptied (a restart, a failover or SCRIPT FLUSH)
+   * and those commands never ran, so replaying just them with EVAL completes
+   * the transaction and caches the scripts again. This is the transaction
+   * counterpart of the fallback `runCommand` performs.
+   *
+   * @returns the replies with the replayed ones filled in, or null when the
+   *   failure is not a script cache miss and the original error must surface.
+   */
+  private async replayScriptCalls(err: any): Promise<any[] | null> {
+    const replies: any[] = err?.replies;
+    if (!Array.isArray(replies)) {
+      return null;
+    }
+
+    const failedIndexes: number[] =
+      Array.isArray(err.errorIndexes) && err.errorIndexes.length > 0
+        ? err.errorIndexes
+        : replies.reduce<number[]>(
+            (indexes, reply, index) =>
+              reply instanceof Error ? [...indexes, index] : indexes,
+            [],
+          );
+
+    if (failedIndexes.length === 0) {
+      return null;
+    }
+
+    const replayed = [...replies];
+    for (const index of failedIndexes) {
+      const call = this.scriptCalls.get(index);
+      if (!call || !isNoScriptError(replayed[index])) {
+        return null;
+      }
+      replayed[index] = await this.evalScript(call.lua, call.keys, call.argv);
+    }
+
+    return replayed;
   }
 }
