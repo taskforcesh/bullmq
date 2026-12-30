@@ -880,7 +880,10 @@ defmodule BullMQ.Backends.Postgres do
     ids =
       List.wrap(types)
       |> Enum.flat_map(fn type ->
-        result = run(b, "get_range", [b.queue_name, normalize_type(type), start, stop, false])
+        type = normalize_type(type)
+        # Like Redis, list the oldest waiting parents first.
+        asc = type == "waiting-children"
+        result = run(b, "get_range", [b.queue_name, type, start, stop, asc])
         Enum.map(maps(result), & &1["id"])
       end)
       |> Enum.uniq()
