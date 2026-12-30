@@ -202,9 +202,9 @@ describe('PostgreSQL backend operations', () => {
           expect(rows[0].blockers).toContain(blockerPid[0].pid);
         });
         obliteration = obliterator
-          .query<{ code: number }>('SELECT obliterate($1, 10, true) AS code', [
-            queue,
-          ])
+          .query<{
+            code: number;
+          }>('SELECT obliterate($1, 10, true) AS code', [queue])
           .then(
             result => ({ code: result.rows[0].code }),
             (error: Error) => ({ error }),
@@ -318,9 +318,9 @@ describe('PostgreSQL backend operations', () => {
           [queue],
         );
         deleting = obliterator
-          .query<{ code: number }>('SELECT obliterate($1, 1, true) AS code', [
-            queue,
-          ])
+          .query<{
+            code: number;
+          }>('SELECT obliterate($1, 1, true) AS code', [queue])
           .then(
             result => ({ code: result.rows[0].code }),
             (error: Error) => ({ error }),
@@ -426,9 +426,9 @@ describe('PostgreSQL backend operations', () => {
         [queue],
       );
       deleting = obliterator
-        .query<{ code: number }>('SELECT obliterate($1, 10, true) AS code', [
-          queue,
-        ])
+        .query<{
+          code: number;
+        }>('SELECT obliterate($1, 10, true) AS code', [queue])
         .then(
           result => ({ code: result.rows[0].code }),
           (error: Error) => ({ error }),
@@ -799,9 +799,9 @@ describe('PostgreSQL backend operations', () => {
           pid: number;
         }>('SELECT pg_backend_pid() AS pid');
         pending = obliterator
-          .query<{ code: number }>('SELECT obliterate($1, 2, true) AS code', [
-            queue,
-          ])
+          .query<{
+            code: number;
+          }>('SELECT obliterate($1, 2, true) AS code', [queue])
           .then(
             result => ({ code: result.rows[0].code }),
             (error: Error) => ({ error }),
@@ -933,9 +933,9 @@ describe('PostgreSQL backend operations', () => {
           entries.reverse();
         }
         pending = batch
-          .query<{ id: string }>('SELECT add_flow($1::jsonb) AS id', [
-            JSON.stringify(entries),
-          ])
+          .query<{
+            id: string;
+          }>('SELECT add_flow($1::jsonb) AS id', [JSON.stringify(entries)])
           .then(
             result => ({ ids: result.rows.map(row => row.id) }),
             (error: Error) => ({ error }),
@@ -1552,6 +1552,180 @@ describe('PostgreSQL backend operations', () => {
     } finally {
       await backend.close();
     }
+  });
+
+  describe('when a custom id already exists and deduplication is used', () => {
+    const dedupJob = (dedupId: string, over: Partial<JobJson> = {}) =>
+      makeJob({
+        opts: { deduplication: { id: dedupId } },
+        deduplicationId: dedupId,
+        ...over,
+      } as Partial<JobJson>);
+
+    const getEvents = async (jobId: string, event: string) => {
+      const { rows } = await pool.query(
+        `SELECT 1 FROM "${schema}".event
+          WHERE data ->> 'jobId' = $1 AND event = $2`,
+        [jobId, event],
+      );
+      return rows.length;
+    };
+
+    it('reports duplicated on single and bulk adds', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const id = randomUUID();
+        const duplicated = { id, status: 'duplicated' };
+
+        expect(await backend.addJob(dedupJob('d'), id)).toEqual({
+          id,
+          status: 'added',
+        });
+        expect(await backend.addJob(dedupJob('d'), id)).toEqual(duplicated);
+        expect(
+          await backend.addJobs([{ job: dedupJob('d'), jobId: id }]),
+        ).toEqual([duplicated]);
+
+        expect(await getEvents(id, 'duplicated')).toBe(2);
+        expect(await getEvents(id, 'deduplicated')).toBe(0);
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('reports duplicated for a repeated id within one batch', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        expect(
+          await backend.addJobs([
+            { job: dedupJob('d'), jobId: 'a1' },
+            { job: dedupJob('d'), jobId: 'a1' },
+            { job: dedupJob('d'), jobId: 'a2' },
+          ]),
+        ).toEqual([
+          { id: 'a1', status: 'added' },
+          { id: 'a1', status: 'duplicated' },
+          { id: 'a1', status: 'deduplicated' },
+        ]);
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('does not create or replace deduplication state', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const replacing = (dedupId: string) =>
+          dedupJob(dedupId, {
+            delay: 60000,
+            opts: {
+              delay: 60000,
+              deduplication: { id: dedupId, replace: true },
+            },
+          });
+        await backend.addJob(replacing('d'), 'winner');
+        await backend.addJob(makeJob(), 'existing');
+
+        const duplicated = { id: 'existing', status: 'duplicated' };
+        for (const dedupId of ['d', 'unused']) {
+          const job = replacing(dedupId);
+          expect(await backend.addJob(job, 'existing')).toEqual(duplicated);
+          expect(await backend.addJobs([{ job, jobId: 'existing' }])).toEqual([
+            duplicated,
+          ]);
+        }
+
+        expect(await backend.getState('winner')).toBe('delayed');
+        expect(await backend.getDeduplicationJobId('d')).toBe('winner');
+        expect(await backend.getDeduplicationJobId('unused')).toBeFalsy();
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('serializes concurrent adds of the same id', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const results = await Promise.all(
+          Array.from({ length: 10 }, (_, i) =>
+            i % 2
+              ? backend.addJob(dedupJob('d'), 'a1')
+              : backend
+                  .addJobs([{ job: dedupJob('d'), jobId: 'a1' }])
+                  .then(([result]) => result),
+          ),
+        );
+        const statuses = results.map(result => (result as any).status).sort();
+        expect(statuses).toEqual(['added', ...Array(9).fill('duplicated')]);
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('still attaches the job to a parent and rejects another one', async () => {
+      const queueName = `ops-${randomUUID()}`;
+      const backend = createPostgresBackend(queueName, {
+        connection: { connectionString: url, schema, migrate: true },
+      });
+      const childOf = (parentId: string) =>
+        dedupJob('d', {
+          parent: { id: parentId, queueKey: queueName },
+          parentKey: `${queueName}:${parentId}`,
+        });
+      const pendingDeps = async (id: string) => {
+        const { rows } = await pool.query<{ pending_deps: number }>(
+          `SELECT pending_deps FROM "${schema}".job
+            WHERE queue = $1 AND id = $2`,
+          [queueName, id],
+        );
+        return rows[0].pending_deps;
+      };
+      try {
+        await backend.waitUntilReady();
+        const duplicated = { id: 'child', status: 'duplicated' };
+        await backend.addJob(dedupJob('d'), 'child');
+
+        // The flow attaches the existing job to its new parent.
+        expect(
+          await backend.addJobs([
+            {
+              job: makeJob(),
+              jobId: 'p1',
+              parentKeyOpts: { addToWaitingChildren: true },
+            },
+            { job: childOf('p1'), jobId: 'child' },
+          ]),
+        ).toEqual([{ id: 'p1', status: 'added' }, duplicated]);
+        expect(await backend.getState('p1')).toBe('waiting-children');
+        expect(await pendingDeps('p1')).toBe(1);
+
+        // Same parent again: still a duplicate, not counted twice.
+        expect(await backend.addJob(childOf('p1'), 'child')).toEqual(
+          duplicated,
+        );
+        expect(await pendingDeps('p1')).toBe(1);
+
+        // A different live parent, or a missing one, is still rejected.
+        await backend.addJob(makeJob(), 'p2');
+        for (const parentId of ['p2', 'missing']) {
+          await expect(
+            backend.addJob(childOf(parentId), 'child'),
+          ).rejects.toThrow();
+        }
+        expect(
+          await backend.addJobs([
+            { job: childOf('p2'), jobId: 'child' },
+            { job: childOf('missing'), jobId: 'child' },
+          ]),
+        ).toEqual([-7, -5]);
+      } finally {
+        await backend.close();
+      }
+    });
   });
 
   describe('deduplication when the winner job no longer exists', () => {

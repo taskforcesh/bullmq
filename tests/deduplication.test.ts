@@ -180,6 +180,36 @@ describe('deduplication', () => {
       expect(bulkDuplicated.addStatus).toBe('duplicated');
     });
 
+    it('gives precedence to an existing custom id over deduplication', async () => {
+      const opts = { jobId: 'a1', deduplication: { id: 'd' } };
+      const added = await queue.add('test', {}, opts);
+      expect(added.addStatus).toBe('added');
+
+      const duplicated = await queue.add('test', {}, opts);
+      expect(duplicated.id).toBe('a1');
+      expect(duplicated.addStatus).toBe('duplicated');
+
+      const [bulkDuplicated] = await queue.addBulk([
+        { name: 'test', data: {}, opts },
+      ]);
+      expect(bulkDuplicated.id).toBe('a1');
+      expect(bulkDuplicated.addStatus).toBe('duplicated');
+
+      const flowProducer = new FlowProducer({ connection, prefix });
+      try {
+        const tree = await flowProducer.add({
+          name: 'parent',
+          queueName,
+          data: {},
+          children: [{ name: 'test', queueName, data: {}, opts }],
+        });
+        expect(tree.children![0].job.id).toBe('a1');
+        expect(tree.children![0].job.addStatus).toBe('duplicated');
+      } finally {
+        await flowProducer.close();
+      }
+    });
+
     it('returns the add status for delayed and prioritized jobs', async () => {
       for (const [kind, opts] of [
         ['delayed', { delay: 10000 }],

@@ -41,6 +41,7 @@ DECLARE
   v_inserted boolean;
   v_dedup    jsonb;
   v_existing text;
+  v_duplicated boolean := false;
 BEGIN
   -- Serialize all dedup operations for this id (mirrors Redis's single-threaded
   -- atomicity: two READ COMMITTED adds could otherwise both read "no live key"
@@ -55,10 +56,17 @@ BEGIN
 
   IF v_id IS NULL OR v_id = '' THEN
     v_id := next_job_id(p_queue);
+  ELSE
+    -- An existing custom id wins over deduplication (as in Redis), so the dedup
+    -- key and its winner are left untouched. Read after the advisory lock to see
+    -- what the previous holder committed, and without locking the job row, which
+    -- must never be locked before the dedup row.
+    v_duplicated := EXISTS (
+      SELECT 1 FROM job WHERE queue = p_queue AND id = v_id);
   END IF;
 
   -- Deduplication: if a live key wins, skip the insert and return its id.
-  IF p_dedup_id IS NOT NULL AND p_dedup_id <> '' THEN
+  IF NOT v_duplicated AND p_dedup_id IS NOT NULL AND p_dedup_id <> '' THEN
     v_dedup := COALESCE(p_opts->'deduplication', p_opts->'debounce',
                         jsonb_build_object('id', p_dedup_id));
     v_existing := deduplicate_job(p_queue, v_dedup, v_id, p_timestamp,
@@ -78,36 +86,42 @@ BEGIN
     END IF;
   END IF;
 
-  v_seq := nextval('job_seq');
-  IF p_lifo THEN
-    v_seq := -v_seq;
-  END IF;
-
-  IF p_delay > 0 THEN
-    v_state := 'delayed';
-    v_process_at := p_timestamp + p_delay;
+  -- A known duplicate skips the insert altogether: if the job were removed in
+  -- the meantime, inserting it here would bypass deduplication.
+  IF v_duplicated THEN
+    v_inserted := false;
   ELSE
-    v_state := 'waiting';
-    v_process_at := NULL;
+    v_seq := nextval('job_seq');
+    IF p_lifo THEN
+      v_seq := -v_seq;
+    END IF;
+
+    IF p_delay > 0 THEN
+      v_state := 'delayed';
+      v_process_at := p_timestamp + p_delay;
+    ELSE
+      v_state := 'waiting';
+      v_process_at := NULL;
+    END IF;
+
+    INSERT INTO job (
+      queue, id, seq, name, state,
+      data, opts, priority, delay_ms, max_attempts,
+      added_at_ms, process_at_ms,
+      dedup_id, scheduler_id,
+      parent_queue, parent_id, parent_key
+    ) VALUES (
+      p_queue, v_id, v_seq, p_name, v_state,
+      COALESCE(p_data, '{}'::jsonb), COALESCE(p_opts, '{}'::jsonb),
+      COALESCE(p_priority, 0), COALESCE(p_delay, 0), COALESCE(p_max_attempts, 1),
+      p_timestamp, v_process_at,
+      p_dedup_id, p_scheduler_id,
+      p_parent_queue, p_parent_id, p_parent_key
+    )
+    ON CONFLICT (queue, id) DO NOTHING;
+
+    GET DIAGNOSTICS v_inserted = ROW_COUNT;
   END IF;
-
-  INSERT INTO job (
-    queue, id, seq, name, state,
-    data, opts, priority, delay_ms, max_attempts,
-    added_at_ms, process_at_ms,
-    dedup_id, scheduler_id,
-    parent_queue, parent_id, parent_key
-  ) VALUES (
-    p_queue, v_id, v_seq, p_name, v_state,
-    COALESCE(p_data, '{}'::jsonb), COALESCE(p_opts, '{}'::jsonb),
-    COALESCE(p_priority, 0), COALESCE(p_delay, 0), COALESCE(p_max_attempts, 1),
-    p_timestamp, v_process_at,
-    p_dedup_id, p_scheduler_id,
-    p_parent_queue, p_parent_id, p_parent_key
-  )
-  ON CONFLICT (queue, id) DO NOTHING;
-
-  GET DIAGNOSTICS v_inserted = ROW_COUNT;
 
   IF v_inserted AND p_parent_id IS NOT NULL AND p_parent_queue IS NOT NULL THEN
     INSERT INTO job_dependency (
@@ -234,6 +248,7 @@ DECLARE
   v_dedup        jsonb;
   v_winner       text;
   v_inserted     boolean;
+  v_duplicated   boolean;
   v_code         integer;
   v_lock_key     integer;
   v_ev_queue     text[]  := '{}';
@@ -277,9 +292,15 @@ BEGIN
 
     IF v_id IS NULL OR v_id = '' THEN
       v_id := next_job_id(v_queue);
+      v_duplicated := false;
+    ELSE
+      -- An existing custom id wins over deduplication (see
+      -- add_job_unlocked_status). Earlier entries of this batch count too.
+      v_duplicated := EXISTS (
+        SELECT 1 FROM job WHERE queue = v_queue AND id = v_id);
     END IF;
 
-    IF v_dedup_id IS NOT NULL AND v_dedup_id <> '' THEN
+    IF NOT v_duplicated AND v_dedup_id IS NOT NULL AND v_dedup_id <> '' THEN
       v_dedup := COALESCE(e -> 'opts' -> 'deduplication',
                           e -> 'opts' -> 'debounce',
                           jsonb_build_object('id', v_dedup_id));
@@ -301,40 +322,46 @@ BEGIN
       CONTINUE;
     END IF;
 
-    v_seq := nextval('job_seq');
-    IF v_lifo THEN
-      v_seq := -v_seq;
-    END IF;
-
-    IF v_awc THEN
-      v_state := 'waiting-children';
-      v_process_at := NULL;
-    ELSIF v_delay > 0 THEN
-      v_state := 'delayed';
-      v_process_at := v_timestamp + v_delay;
+    -- A known duplicate skips the insert altogether: if the job were removed in
+    -- the meantime, inserting it here would bypass deduplication.
+    IF v_duplicated THEN
+      v_inserted := false;
     ELSE
-      v_state := 'waiting';
-      v_process_at := NULL;
-    END IF;
+      v_seq := nextval('job_seq');
+      IF v_lifo THEN
+        v_seq := -v_seq;
+      END IF;
 
-    INSERT INTO job (
-      queue, id, seq, name, state,
-      data, opts, priority, delay_ms, max_attempts,
-      added_at_ms, process_at_ms,
-      dedup_id, scheduler_id,
-      parent_queue, parent_id, parent_key, pending_deps
-    ) VALUES (
-      v_queue, v_id, v_seq, e ->> 'name', v_state,
-      COALESCE((e ->> 'data')::jsonb, '{}'::jsonb),
-      COALESCE(e -> 'opts', '{}'::jsonb),
-      COALESCE((e ->> 'priority')::integer, 0), v_delay,
-      COALESCE((e ->> 'attempts')::integer, 1),
-      v_timestamp, v_process_at,
-      e ->> 'dedupId', e ->> 'schedulerId',
-      v_parent_queue, v_parent_id, e ->> 'parentKey', 0
-    )
-    ON CONFLICT (queue, id) DO NOTHING;
-    GET DIAGNOSTICS v_inserted = ROW_COUNT;
+      IF v_awc THEN
+        v_state := 'waiting-children';
+        v_process_at := NULL;
+      ELSIF v_delay > 0 THEN
+        v_state := 'delayed';
+        v_process_at := v_timestamp + v_delay;
+      ELSE
+        v_state := 'waiting';
+        v_process_at := NULL;
+      END IF;
+
+      INSERT INTO job (
+        queue, id, seq, name, state,
+        data, opts, priority, delay_ms, max_attempts,
+        added_at_ms, process_at_ms,
+        dedup_id, scheduler_id,
+        parent_queue, parent_id, parent_key, pending_deps
+      ) VALUES (
+        v_queue, v_id, v_seq, e ->> 'name', v_state,
+        COALESCE((e ->> 'data')::jsonb, '{}'::jsonb),
+        COALESCE(e -> 'opts', '{}'::jsonb),
+        COALESCE((e ->> 'priority')::integer, 0), v_delay,
+        COALESCE((e ->> 'attempts')::integer, 1),
+        v_timestamp, v_process_at,
+        e ->> 'dedupId', e ->> 'schedulerId',
+        v_parent_queue, v_parent_id, e ->> 'parentKey', 0
+      )
+      ON CONFLICT (queue, id) DO NOTHING;
+      GET DIAGNOSTICS v_inserted = ROW_COUNT;
+    END IF;
 
     IF v_parent_id IS NOT NULL AND v_parent_queue IS NOT NULL THEN
       v_parents_q  := array_append(v_parents_q, v_parent_queue);
@@ -362,6 +389,11 @@ BEGIN
           CONTINUE;
         END IF;
       END IF;
+    ELSIF NOT v_inserted THEN
+      -- No parent to attach: just announce the duplicate.
+      v_ev_queue := array_append(v_ev_queue, v_queue);
+      v_ev_event := array_append(v_ev_event, 'duplicated');
+      v_ev_data  := array_append(v_ev_data, jsonb_build_object('jobId', v_id));
     END IF;
 
     IF v_inserted THEN
