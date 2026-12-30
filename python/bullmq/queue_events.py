@@ -151,6 +151,12 @@ class QueueEvents(EventEmitter):
 
         while not self.closing:
             try:
+                if last_id == "$":
+                    # "$" means "newer than the last event at the time of
+                    # the call", so reusing it on every read would skip the
+                    # events published between two reads. Resolve it once
+                    # and continue from a fixed id instead.
+                    last_id = await self._get_last_event_id(key)
                 data = await self.client.xread(
                     {key: last_id}, block=block_ms
                 )
@@ -176,6 +182,11 @@ class QueueEvents(EventEmitter):
             for entry_id, fields in entries:
                 last_id = entry_id
                 self._dispatch_entry(entry_id, dict(fields))
+
+    async def _get_last_event_id(self, key: str) -> str:
+        """Id of the last event, or "0-0" if there are no events yet."""
+        entries = await self.client.xrevrange(key, count=1)
+        return entries[0][0] if entries else "0-0"
 
     def _dispatch_entry(self, entry_id: str, args: dict) -> None:
         """Translate one stream entry into one (or two) emit calls."""
