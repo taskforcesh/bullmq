@@ -1,6 +1,6 @@
 # BullMQ for .NET
 
-The official .NET port of [BullMQ](https://bullmq.io), the fast and robust
+The official .NET port of [BullMQ™](https://bullmq.io), the fast and robust
 Redis- and PostgreSQL-based distributed queue.
 
 This binding is **glue code** on top of the exact same Lua (Redis) and SQL
