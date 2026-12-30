@@ -550,7 +550,7 @@ describe('bun adapter watchdog & reconnect recovery (#5385)', () => {
     await primary.connect();
 
     const dup = primary.duplicate();
-    await Promise.resolve();
+    const pending = dup.connect();
     await dup.quit();
 
     const lateRaw = new MockBunRaw(() => async () => {});
@@ -558,16 +558,16 @@ describe('bun adapter watchdog & reconnect recovery (#5385)', () => {
     const closeSpy = vi.spyOn(lateRaw, 'close');
 
     releaseMat(lateRaw);
-    for (let i = 0; i < 6; i++) {
-      await Promise.resolve();
-    }
+    await expect(pending).rejects.toBeInstanceOf(ConnectionClosedError);
     await new Promise(resolve => setImmediate(resolve));
 
+    expect((dup as any).raw).toBeUndefined();
     expect(closeSpy).toHaveBeenCalledTimes(1);
     expect(lateRaw.connected).toBe(false);
     expect(dup.status).toBe('end');
 
     await dup.quit();
+    expect(closeSpy).toHaveBeenCalledTimes(1);
     await primary.quit();
   });
 
