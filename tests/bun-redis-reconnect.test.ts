@@ -489,7 +489,9 @@ describe('bun adapter watchdog & reconnect recovery (#5385)', () => {
     expect(initialRaw.connected).toBe(false);
     expect(replacementRaw.connected).toBe(true);
     expect(client.status).toBe('ready');
-    expect(await client.sendCommand('PING', [])).toBe('PONG');
+    const send = vi.spyOn(replacementRaw, 'send');
+    await client.info();
+    expect(send).toHaveBeenCalledWith('INFO', []);
     await client.quit();
   });
 
@@ -566,6 +568,51 @@ describe('bun adapter watchdog & reconnect recovery (#5385)', () => {
     expect(dup.status).toBe('end');
 
     await dup.quit();
+    await primary.quit();
+  });
+
+  it('retries an eager duplicate when the initial raw factory rejects', async () => {
+    vi.useFakeTimers();
+    const raw = new MockBunRaw(() => async () => {});
+    const primary = createBunRedisClient(raw, { lazyConnect: true });
+    await primary.connect();
+    const duplicate = vi
+      .spyOn(raw, 'duplicate')
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'));
+    const client = primary.duplicate();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.status).toBe('end');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(duplicate).toHaveBeenCalledTimes(2);
+    expect(client.status).toBe('ready');
+    await client.quit();
+    await primary.quit();
+  });
+
+  it('ignores stale CLIENT SETNAME completions after disconnect', async () => {
+    vi.useFakeTimers();
+    let finish!: () => void;
+    const named = new MockBunRaw(
+      () => async () => {},
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        }),
+    );
+    const raw = new MockBunRaw(() => async () => {}, undefined, [named]);
+    const primary = createBunRedisClient(raw, { lazyConnect: true });
+    await primary.connect();
+    const client = primary.duplicate({ connectionName: 'worker' });
+    const ready = vi.fn();
+    client.on('ready', ready);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ready).not.toHaveBeenCalled();
+    client.disconnect();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ready).not.toHaveBeenCalled();
+    expect(client.status).toBe('end');
+    await client.quit();
     await primary.quit();
   });
 });

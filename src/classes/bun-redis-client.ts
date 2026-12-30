@@ -273,22 +273,28 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
     // connection. Force re-loading on next use.
     this.loadedScriptShas.clear();
 
+    if (!this.connectionName) {
+      this.readying = undefined;
+      this.ready = true;
+      this.emit('ready');
+      return Promise.resolve();
+    }
+
     const markReady = () => {
+      // A close or a newer connection may have superseded this SETNAME.
+      if (this.readying !== readying) {
+        return;
+      }
+      this.readying = undefined;
       this.ready = true;
       this.emit('ready');
     };
-
-    const readying = this.connectionName
-      ? this.clientSetName(this.connectionName).then(markReady, markReady)
-      : (markReady(), Promise.resolve());
-
-    this.readying = readying.finally(() => {
-      if (this.readying === readying) {
-        this.readying = undefined;
-      }
-    });
-
-    return this.readying;
+    const readying = this.clientSetName(this.connectionName).then(
+      markReady,
+      markReady,
+    );
+    this.readying = readying;
+    return readying;
   }
 
   /**
@@ -439,7 +445,17 @@ class BunRedisAdapter<TClient extends BunRedisRawClient>
     // connect()/_ensureRaw() share one in-flight materialization so we don't
     // create two native clients and overwrite an unclosed raw.
     if (!this.raw && (this.rawFactory || this.materializing)) {
-      await this._materializeRaw();
+      try {
+        await this._materializeRaw();
+      } catch (err) {
+        // The native duplicate can reject before raw.connect() is reached.
+        if (this.closeEpoch === epoch && !this.raw) {
+          this.closed = true;
+          this.statusOverride = undefined;
+          this._scheduleReconnect();
+        }
+        throw err;
+      }
     }
 
     if (this.closeEpoch !== epoch || !this.raw) {
