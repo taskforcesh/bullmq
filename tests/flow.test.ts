@@ -4504,6 +4504,41 @@ describe('flows', () => {
     await cleanupQueue(topQueueName);
   });
 
+  it('should skip removed children when getting a flow tree', async () => {
+    const parentQueueName = `parent-queue-${randomUUID()}`;
+
+    const flow = new FlowProducer({ connection, prefix });
+    const worker = new Worker(queueName, async () => {}, {
+      connection,
+      prefix,
+    });
+    const completed = new Promise<void>(resolve => {
+      worker.once('completed', () => resolve());
+    });
+
+    const { job } = await flow.add({
+      name: 'parent',
+      queueName: parentQueueName,
+      children: [
+        { name: 'removed', queueName, opts: { removeOnComplete: true } },
+        { name: 'pending', queueName, opts: { delay: 60000 } },
+      ],
+    });
+    await completed;
+
+    const tree = await flow.getFlow({
+      id: job.id!,
+      queueName: parentQueueName,
+      prefix,
+    });
+
+    expect(tree.children!.map(child => child?.job.name)).toEqual(['pending']);
+
+    await worker.close();
+    await flow.close();
+    await cleanupQueue(parentQueueName);
+  });
+
   describe('when prefix is not provided in getFlow', () => {
     it('should get a flow tree using default prefix from FlowProducer', async () => {
       const name = 'child-job';

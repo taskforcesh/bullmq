@@ -595,6 +595,54 @@ class TestJob(unittest.IsolatedAsyncioTestCase):
                 await q.obliterate(force=True)
                 await q.close()
 
+    async def test_get_flow_skips_removed_children(self):
+        """A child removed on completion is left out of the tree."""
+        parent_queue_name = f"__test_parent_queue__{uuid4().hex}"
+        child_queue_name = f"__test_queue__{uuid4().hex}"
+        completed = Future()
+
+        async def process_child(job: Job, token: str):
+            return None
+
+        flow = FlowProducer({"prefix": prefix})
+        worker = Worker(child_queue_name, process_child, {"prefix": prefix})
+        worker.on("completed", lambda job, result: completed.set_result(None))
+        try:
+            original_tree = await flow.add({
+                "name": "parent",
+                "queueName": parent_queue_name,
+                "data": {},
+                "children": [
+                    {
+                        "name": "removed",
+                        "data": {},
+                        "queueName": child_queue_name,
+                        "opts": {"removeOnComplete": True},
+                    },
+                    {
+                        "name": "pending",
+                        "data": {},
+                        "queueName": child_queue_name,
+                        "opts": {"delay": 60000},
+                    },
+                ],
+            })
+            await asyncio.wait_for(completed, timeout=10)
+
+            tree = await flow.getFlow({
+                "id": original_tree["job"].id,
+                "queueName": parent_queue_name,
+            })
+            names = [child and child["job"].name for child in tree["children"]]
+            self.assertEqual(names, ["pending"])
+        finally:
+            await worker.close()
+            await flow.close()
+            for qn in (parent_queue_name, child_queue_name):
+                q = Queue(qn, {"prefix": prefix})
+                await q.obliterate(force=True)
+                await q.close()
+
     async def test_get_flow_includes_processed_children(self):
         """Processed children are still part of the tree."""
         parent_queue_name = f"__test_parent_queue__{uuid4().hex}"
