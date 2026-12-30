@@ -187,6 +187,8 @@ The above call will return instances for all the jobs added to the queue.
 
 {% hint style="info" %}
 Note that the parent queue does not need to be the same queue as the one used for the children.
+
+In Redis Cluster, all the queues of a flow must use the same hash tag. See [Redis Cluster](../../patterns/redis-cluster.md#flows).
 {% endhint %}
 
 {% hint style="warning" %}
