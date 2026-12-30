@@ -1185,6 +1185,97 @@ describe('PostgreSQL backend operations', () => {
     });
   });
 
+  describe('expired lock on active job transitions', () => {
+    const transitions: [
+      string,
+      (backend: any, id: string, token: string) => Promise<unknown>,
+    ][] = [
+      [
+        'moveToCompleted',
+        (backend, id, token) =>
+          backend.moveToCompleted({ id }, 1, false, token, false),
+      ],
+      [
+        'moveToCompleted with fetchNext',
+        (backend, id, token) =>
+          backend.moveToCompleted({ id }, 1, false, token, true),
+      ],
+      [
+        'moveToFailed',
+        (backend, id, token) =>
+          backend.moveToFailed({ id }, 'boom', false, token, false),
+      ],
+      [
+        'moveToFailed with fetchNext',
+        (backend, id, token) =>
+          backend.moveToFailed({ id }, 'boom', false, token, true),
+      ],
+      [
+        'moveToDelayed',
+        (backend, id, token) =>
+          backend.moveToDelayed(id, Date.now(), 60_000, token),
+      ],
+      [
+        'moveToWaitingChildren',
+        (backend, id, token) => backend.moveToWaitingChildren(id, token),
+      ],
+      ['retryJob', (backend, id, token) => backend.retryJob(id, false, token)],
+    ];
+
+    const setup = async () => {
+      const queueName = `ops-${randomUUID()}`;
+      const backend = createPostgresBackend(queueName, {
+        connection: { connectionString: url, schema, migrate: true },
+      });
+      await backend.waitUntilReady();
+      const id = await backend.addJob(makeJob(), '');
+      const nextId = await backend.addJob(makeJob(), '');
+      await backend.moveToActive('right-token');
+      const expireLock = () =>
+        pool.query(
+          `UPDATE "${schema}".job SET locked_until_ms = 1
+            WHERE queue = $1 AND id = $2`,
+          [queueName, id],
+        );
+      return { backend, id, nextId, expireLock };
+    };
+
+    it.each(transitions)(
+      '%s rejects an expired lock and changes nothing',
+      async (_name, transition) => {
+        const { backend, id, nextId, expireLock } = await setup();
+        try {
+          await expireLock();
+
+          await expect(transition(backend, id, 'right-token')).rejects.toThrow(
+            /Missing lock/,
+          );
+          await expect(transition(backend, id, 'other-token')).rejects.toThrow(
+            /Missing lock/,
+          );
+          expect(await backend.getState(id)).toBe('active');
+          expect(await backend.getState(nextId)).toBe('waiting');
+        } finally {
+          await backend.close();
+        }
+      },
+    );
+
+    it.each(transitions)(
+      "%s still accepts token '0' on an expired lock",
+      async (_name, transition) => {
+        const { backend, id, expireLock } = await setup();
+        try {
+          await expireLock();
+
+          await expect(transition(backend, id, '0')).resolves.not.toThrow();
+        } finally {
+          await backend.close();
+        }
+      },
+    );
+  });
+
   it('appends and reads job logs', async () => {
     const backend = newBackend();
     try {
