@@ -145,10 +145,5 @@ export default defineConfig({
       message: 'Released under the MIT License.',
       copyright: 'Copyright © 2018-present Taskforce.sh Inc.',
     },
-
-    // Shown below every page by theme/TrademarkNotice.vue.
-    trademarkNotice:
-      'BullMQ™ is a trademark of Taskforce.sh Inc., registered in the United States. ' +
-      'Reg. U.S. Pat. & Tm. Off.',
   },
 });

@@ -1,13 +1,12 @@
-<script setup lang="ts">
-import { useData } from 'vitepress';
-
-// VitePress hides the site footer on pages with a sidebar, which is every
-// page here, so the notice is shown below the content of each page instead.
-const { theme } = useData();
-</script>
-
+<!--
+  VitePress hides the site footer on pages with a sidebar, which is every page
+  here, so the notice is shown below the content of each page instead.
+-->
 <template>
-  <p class="trademark-notice">{{ theme.trademarkNotice }}</p>
+  <p class="trademark-notice">
+    BullMQ™ is a trademark of Taskforce.sh Inc., registered in the United
+    States. Reg. U.S. Pat. &amp; Tm. Off.
+  </p>
 </template>
 
 <style scoped>
