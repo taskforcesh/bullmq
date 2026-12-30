@@ -5760,10 +5760,10 @@ tapable@^2.3.3:
   resolved "https://registry.yarnpkg.com/tapable/-/tapable-2.3.6.tgz#11f2e0da3abdf07149a6a59127f82182f8d2453f"
   integrity sha512-PLvwBVHOkT+I3o03s88ZTNf9xid1+7kS5qGKxIXUsC8iEfpmvRYCzptLiajDcpbS8tVmMUlAFQk9NdgF1UUQWA==
 
-tar@8.2.0, tar@^7.4.3, tar@^7.5.1, tar@^7.5.22, tar@^8.0.2:
-  version "8.2.0"
-  resolved "https://registry.yarnpkg.com/tar/-/tar-8.2.0.tgz#a02af23e622a276a7ec07f1f40a61088100fa290"
-  integrity sha512-vxGfN5kBxjZVoLlDE+kbbPdhK1rwJNuY4mnltxJwXEaaxm4lxL6NfAmPdZtfPfSFnzfx61PRypIhthZrjI+U8g==
+tar@8.2.2, tar@^7.4.3, tar@^7.5.1, tar@^7.5.22, tar@^8.0.2:
+  version "8.2.2"
+  resolved "https://registry.yarnpkg.com/tar/-/tar-8.2.2.tgz#a1a226d95508c0e7ffa03647639ce99b29280abc"
+  integrity sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==
 
 temp-dir@^3.0.0:
   version "3.0.0"

@@ -59,7 +59,7 @@
   "resolutions": {
     "handlebars": "4.7.10",
     "minimatch": "11.0.22",
-    "tar": "8.2.0",
+    "tar": "8.2.2",
     "**/npm/glob": "15.0.10"
   }
 }
