@@ -3138,6 +3138,164 @@ describe('Job Scheduler', () => {
         // Ignore errors in cleanup
       }
     });
+
+    it('should keep scheduling later iterations after a transient backend failure', async () => {
+      clock.restore();
+
+      const workerErrors: Error[] = [];
+      const stalledIds: string[] = [];
+      const completedIds: string[] = [];
+      const oomError = new Error(
+        "OOM command not allowed when used memory > 'maxmemory'",
+      );
+
+      let resolveEnoughCompleted!: () => void;
+      const enoughCompleted = new Promise<void>(resolve => {
+        resolveEnoughCompleted = resolve;
+      });
+
+      const worker = new Worker(
+        queueName,
+        async () => {
+          return { ok: true };
+        },
+        {
+          autorun: false,
+          connection,
+          prefix,
+          lockDuration: 500,
+          stalledInterval: 100,
+          maxStalledCount: 2,
+        },
+      );
+
+      worker.on('error', err => {
+        workerErrors.push(err);
+      });
+      worker.on('stalled', jobId => {
+        stalledIds.push(jobId);
+      });
+      worker.on('completed', job => {
+        completedIds.push(job.id!);
+        if (completedIds.length >= 3) {
+          resolveEnoughCompleted();
+        }
+      });
+
+      const backend = worker.getBackend();
+      const originalUpdateNextMillis =
+        backend.updateJobSchedulerNextMillis.bind(backend);
+      let backendCalls = 0;
+
+      backend.updateJobSchedulerNextMillis = async (...args) => {
+        backendCalls++;
+        if (backendCalls === 1) {
+          throw oomError;
+        }
+        return originalUpdateNextMillis(...args);
+      };
+
+      try {
+        await queue.upsertJobScheduler(
+          'transient-backend-failure',
+          { every: 300 },
+          { name: 'tick', data: { step: 1 } },
+        );
+
+        await worker.waitUntilReady();
+        worker.run();
+
+        await enoughCompleted;
+
+        expect(backendCalls).toBeGreaterThanOrEqual(3);
+        expect(stalledIds.length).toBeGreaterThanOrEqual(1);
+        expect(completedIds.length).toBeGreaterThanOrEqual(3);
+        expect(workerErrors).toHaveLength(1);
+        expect(workerErrors[0].message).toBe(
+          'Failed to add repeatable job for next iteration: ' +
+            "OOM command not allowed when used memory > 'maxmemory'",
+        );
+        expect(workerErrors[0].cause).toBe(oomError);
+        expect(await queue.getDelayedCount()).toBeGreaterThanOrEqual(1);
+      } finally {
+        backend.updateJobSchedulerNextMillis = originalUpdateNextMillis;
+        await worker.close();
+      }
+    });
+
+    it('should process the active job once when repeatStrategy throws a permanent error', async () => {
+      clock.restore();
+
+      const workerErrors: Error[] = [];
+      const activeIds: string[] = [];
+      const stalledIds: string[] = [];
+      const processedIds: string[] = [];
+      const strategyError = new Error('Broken repeatStrategy');
+
+      let resolveCompleted!: () => void;
+      const completed = new Promise<void>(resolve => {
+        resolveCompleted = resolve;
+      });
+
+      const scheduledJob = await queue.upsertJobScheduler(
+        'broken-repeat-strategy',
+        { pattern: '*/1 * * * * *', immediately: true },
+        { name: 'tick', data: { ok: true } },
+      );
+
+      const worker = new Worker(
+        queueName,
+        async job => {
+          processedIds.push(job.id!);
+          return { processed: true };
+        },
+        {
+          autorun: false,
+          connection,
+          prefix,
+          lockDuration: 500,
+          stalledInterval: 100,
+          settings: {
+            repeatStrategy: () => {
+              throw strategyError;
+            },
+          },
+        },
+      );
+
+      worker.on('error', err => {
+        workerErrors.push(err);
+      });
+      worker.on('active', job => {
+        activeIds.push(job.id!);
+      });
+      worker.on('stalled', jobId => {
+        stalledIds.push(jobId);
+      });
+      worker.on('completed', () => {
+        resolveCompleted();
+      });
+
+      try {
+        await worker.waitUntilReady();
+        worker.run();
+
+        await completed;
+
+        expect(processedIds).toEqual([scheduledJob!.id!]);
+        expect(activeIds).toEqual([scheduledJob!.id!]);
+        expect(stalledIds).toEqual([]);
+        expect(workerErrors).toHaveLength(1);
+        expect(workerErrors[0].message).toBe(
+          'Failed to add repeatable job for next iteration: Broken repeatStrategy',
+        );
+        expect(workerErrors[0].cause).toBe(strategyError);
+        const storedJob = await queue.getJob(scheduledJob!.id!);
+        expect(await storedJob?.getState()).toBe('completed');
+      } finally {
+        await worker.close();
+      }
+    });
   });
 
   it('should not repeat more than 5 times', async () => {

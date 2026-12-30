@@ -127,7 +127,7 @@ function createTestWorker(
 }
 
 describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
-  it('returns the active job and emits active and one error when upsertJobScheduler throws', async () => {
+  it('returns the active job and emits active and one error when repeat options are invalid', async () => {
     const backend = createMockBackend();
     const worker = createTestWorker(backend);
     const errors: Error[] = [];
@@ -135,12 +135,13 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
     worker.on('error', err => errors.push(err));
     worker.on('active', (job, prev) => activeJobs.push({ id: job.id, prev }));
 
-    const scheduler = await worker.jobScheduler;
-    const upsertError = new Error('Invalid repeat metadata');
-    vi.spyOn(scheduler, 'upsertJobScheduler').mockRejectedValue(upsertError);
-
     try {
-      const jobData = createRepeatableJobJson();
+      const jobData = createRepeatableJobJson({
+        opts: {
+          repeat: { pattern: '*/5 * * * *', every: 1000 },
+          repeatJobKey: 'broken-scheduler',
+        } as any,
+      });
       const job = await (worker as any).nextJobFromJobData(
         jobData,
         jobData.id,
@@ -153,7 +154,39 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
       expect(activeJobs).toEqual([{ id: jobData.id, prev: 'waiting' }]);
       expect(errors).toHaveLength(1);
       expect(errors[0].message).toBe(
-        'Failed to add repeatable job for next iteration: Invalid repeat metadata',
+        'Failed to add repeatable job for next iteration: ' +
+          'Both .pattern and .every options are defined for this repeatable job',
+      );
+      expect(errors[0].cause).toBeInstanceOf(Error);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('returns the active job and emits one error when repeat metadata is missing', async () => {
+    const backend = createMockBackend();
+    const worker = createTestWorker(backend);
+    const errors: Error[] = [];
+    const activeIds: string[] = [];
+    worker.on('error', err => errors.push(err));
+    worker.on('active', job => activeIds.push(job.id!));
+
+    try {
+      const jobData = createRepeatableJobJson({
+        opts: { repeatJobKey: 'broken-scheduler' } as any,
+      });
+      const job = await (worker as any).nextJobFromJobData(
+        jobData,
+        jobData.id,
+        'lock-token-missing',
+      );
+
+      expect(job).toBeDefined();
+      expect(job.id).toBe(jobData.id);
+      expect(activeIds).toEqual([jobData.id]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].message).toContain(
+        'Failed to add repeatable job for next iteration:',
       );
     } finally {
       await worker.close();
@@ -181,6 +214,7 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
     const errors: Error[] = [];
     const activeIds: string[] = [];
     const completedIds: string[] = [];
+    const strategyError = new Error('Custom repeatStrategy failure');
 
     let resolveCompleted!: () => void;
     const completedPromise = new Promise<void>(resolve => {
@@ -196,7 +230,7 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
       {
         settings: {
           repeatStrategy: () => {
-            throw new Error('Custom repeatStrategy failure');
+            throw strategyError;
           },
         },
       },
@@ -242,45 +276,7 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
       expect(errors[0].message).toBe(
         'Failed to add repeatable job for next iteration: Custom repeatStrategy failure',
       );
-    } finally {
-      await worker.close();
-    }
-  });
-
-  it('returns the active job and emits a single error when isJobScheduler throws a non-connection error', async () => {
-    const legacyShapedKey = 'my-job:id-1:::*/5 * * * * *';
-    const backend = createMockBackend({
-      isJobScheduler: vi.fn(async () => {
-        throw new Error('Scheduler probe failed');
-      }),
-    });
-    const worker = createTestWorker(backend);
-    const errors: Error[] = [];
-    const activeIds: string[] = [];
-    worker.on('error', err => errors.push(err));
-    worker.on('active', job => activeIds.push(job.id!));
-
-    try {
-      const jobData = createRepeatableJobJson({
-        repeatJobKey: legacyShapedKey,
-        opts: {
-          repeat: { pattern: '*/5 * * * * *' },
-          repeatJobKey: legacyShapedKey,
-        } as any,
-      });
-      const job = await (worker as any).nextJobFromJobData(
-        jobData,
-        jobData.id,
-        'lock-token-2',
-      );
-
-      expect(job).toBeDefined();
-      expect(job.id).toBe(jobData.id);
-      expect(activeIds).toEqual([jobData.id]);
-      expect(errors).toHaveLength(1);
-      expect(errors[0].message).toBe(
-        'Failed to add repeatable job for next iteration: Scheduler probe failed',
-      );
+      expect(errors[0].cause).toBe(strategyError);
     } finally {
       await worker.close();
     }
@@ -320,7 +316,7 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
     }
   });
 
-  it('returns the next fetched repeatable job from handleCompleted when upsertJobScheduler throws', async () => {
+  it('returns the next fetched repeatable job from handleCompleted when repeatStrategy throws', async () => {
     const nextJobData = createRepeatableJobJson({
       id: 'repeat:broken-scheduler:next',
     });
@@ -330,16 +326,18 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
         finishedOn: Date.now(),
       })),
     });
-    const worker = createTestWorker(backend);
+    const strategyError = new Error('Next schedule strategy failed');
+    const worker = createTestWorker(backend, async () => 'done', {
+      settings: {
+        repeatStrategy: () => {
+          throw strategyError;
+        },
+      },
+    });
     const errors: Error[] = [];
     const activeIds: string[] = [];
     worker.on('error', err => errors.push(err));
     worker.on('active', job => activeIds.push(job.id!));
-
-    const scheduler = await worker.jobScheduler;
-    vi.spyOn(scheduler, 'upsertJobScheduler').mockRejectedValue(
-      new Error('Next schedule failed'),
-    );
 
     try {
       const currentJobData = createRepeatableJobJson({
@@ -365,8 +363,90 @@ describe('Worker.nextJobFromJobData repeat scheduling failures', () => {
       expect(activeIds).toEqual([nextJobData.id]);
       expect(errors).toHaveLength(1);
       expect(errors[0].message).toBe(
-        'Failed to add repeatable job for next iteration: Next schedule failed',
+        'Failed to add repeatable job for next iteration: Next schedule strategy failed',
       );
+      expect(errors[0].cause).toBe(strategyError);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('returns undefined and emits one error when updateJobSchedulerNextMillis fails in backend', async () => {
+    const oomError = new Error(
+      "OOM command not allowed when used memory > 'maxmemory'",
+    );
+    const backend = createMockBackend({
+      updateJobSchedulerNextMillis: vi.fn(async () => {
+        throw oomError;
+      }),
+    });
+    const worker = createTestWorker(backend);
+    const errors: Error[] = [];
+    const activeIds: string[] = [];
+    worker.on('error', err => errors.push(err));
+    worker.on('active', job => activeIds.push(job.id!));
+
+    try {
+      const jobData = createRepeatableJobJson({
+        opts: {
+          repeat: { every: 1000 },
+          repeatJobKey: 'every-scheduler',
+        } as any,
+        repeatJobKey: 'every-scheduler',
+      });
+      const job = await (worker as any).nextJobFromJobData(
+        jobData,
+        jobData.id,
+        'lock-token-oom',
+      );
+
+      expect(job).toBeUndefined();
+      expect(activeIds).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].message).toBe(
+        "Failed to add repeatable job for next iteration: OOM command not allowed when used memory > 'maxmemory'",
+      );
+      expect(errors[0].cause).toBe(oomError);
+    } finally {
+      await worker.close();
+    }
+  });
+
+  it('returns undefined and emits one error when isJobScheduler fails in backend', async () => {
+    const legacyShapedKey = 'my-job:id-1:::*/5 * * * * *';
+    const probeError = new Error('Scheduler probe failed');
+    const backend = createMockBackend({
+      isJobScheduler: vi.fn(async () => {
+        throw probeError;
+      }),
+    });
+    const worker = createTestWorker(backend);
+    const errors: Error[] = [];
+    const activeIds: string[] = [];
+    worker.on('error', err => errors.push(err));
+    worker.on('active', job => activeIds.push(job.id!));
+
+    try {
+      const jobData = createRepeatableJobJson({
+        repeatJobKey: legacyShapedKey,
+        opts: {
+          repeat: { pattern: '*/5 * * * * *' },
+          repeatJobKey: legacyShapedKey,
+        } as any,
+      });
+      const job = await (worker as any).nextJobFromJobData(
+        jobData,
+        jobData.id,
+        'lock-token-2',
+      );
+
+      expect(job).toBeUndefined();
+      expect(activeIds).toEqual([]);
+      expect(errors).toHaveLength(1);
+      expect(errors[0].message).toBe(
+        'Failed to add repeatable job for next iteration: Scheduler probe failed',
+      );
+      expect(errors[0].cause).toBe(probeError);
     } finally {
       await worker.close();
     }

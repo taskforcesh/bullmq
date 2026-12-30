@@ -17,7 +17,7 @@ import {
 import { Job } from './job';
 import { QueueBase } from './queue-base';
 import { SpanKind, TelemetryAttributes } from '../enums';
-import { array2obj } from '../utils';
+import { array2obj, isNotConnectionError } from '../utils';
 import type { NoInferType } from '../types/no-infer';
 
 export const LEGACY_REPEATABLE_JOBS_MIGRATION_URL =
@@ -97,6 +97,26 @@ export function getLegacyRepeatableJobError(key: string): Error {
   );
 }
 
+/**
+ * Wraps permanent repeat-option validation or repeat-strategy failures during
+ * worker next-iteration scheduling so callers can distinguish them from
+ * transient backend errors without losing the original rejection value.
+ */
+export class NonRetryableRepeatError extends Error {
+  readonly originalError: unknown;
+
+  constructor(originalError: unknown) {
+    super(
+      originalError instanceof Error
+        ? originalError.message
+        : String(originalError),
+      originalError instanceof Error ? { cause: originalError } : undefined,
+    );
+    this.name = 'NonRetryableRepeatError';
+    this.originalError = originalError;
+  }
+}
+
 export class JobScheduler<
   B extends IQueueBackend = IQueueBackend,
   ConnectionOptionsType = ConnectionOptions,
@@ -124,14 +144,11 @@ export class JobScheduler<
       (opts.settings && opts.settings.repeatStrategy) || defaultRepeatStrategy;
   }
 
-  async upsertJobScheduler<T = any, R = any, N extends string = string>(
-    jobSchedulerId: string,
+  private async resolveNextIteration(
     repeatOpts: Omit<JobSchedulerRepeatOptions, 'key' | 'prevMillis'>,
-    jobName: N,
-    jobData: T,
+    jobName: string,
     opts: JobSchedulerTemplateOptions,
-    { override, producerId }: { override: boolean; producerId?: string },
-  ): Promise<Job<T, R, N> | undefined> {
+  ) {
     const { every, limit, pattern, offset } = repeatOpts;
 
     if (pattern && every) {
@@ -175,14 +192,14 @@ export class JobScheduler<
       typeof repeatOpts.limit !== 'undefined' &&
       iterationCount > repeatOpts.limit
     ) {
-      return;
+      return undefined;
     }
 
     // Check if we reached the end date of the repeatable job
     let now = Date.now();
     const { endDate } = repeatOpts;
     if (endDate && now > new Date(endDate!).getTime()) {
-      return;
+      return undefined;
     }
 
     const prevMillis = opts.prevMillis || 0;
@@ -202,7 +219,54 @@ export class JobScheduler<
       }
     }
 
-    if (nextMillis || every) {
+    if (!nextMillis && !every) {
+      return undefined;
+    }
+
+    return {
+      every,
+      limit,
+      pattern,
+      endDate,
+      now,
+      iterationCount,
+      filteredRepeatOpts,
+      nextMillis,
+      newOffset,
+    };
+  }
+
+  async upsertJobScheduler<T = any, R = any, N extends string = string>(
+    jobSchedulerId: string,
+    repeatOpts: Omit<JobSchedulerRepeatOptions, 'key' | 'prevMillis'>,
+    jobName: N,
+    jobData: T,
+    opts: JobSchedulerTemplateOptions,
+    { override, producerId }: { override: boolean; producerId?: string },
+  ): Promise<Job<T, R, N> | undefined> {
+    let resolved: Awaited<ReturnType<JobScheduler['resolveNextIteration']>>;
+    try {
+      resolved = await this.resolveNextIteration(repeatOpts, jobName, opts);
+    } catch (err) {
+      if (!override && isNotConnectionError(err as Error)) {
+        throw new NonRetryableRepeatError(err);
+      }
+      throw err;
+    }
+
+    if (resolved) {
+      const {
+        every,
+        limit,
+        pattern,
+        endDate,
+        now,
+        iterationCount,
+        filteredRepeatOpts,
+        newOffset,
+      } = resolved;
+      let { nextMillis } = resolved;
+
       return this.trace<Job<T, R, N>>(
         SpanKind.PRODUCER,
         'add',

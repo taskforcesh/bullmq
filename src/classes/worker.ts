@@ -45,6 +45,7 @@ import {
   getLegacyRepeatableJobError,
   hasLegacyRepeatableKeyShape,
   JobScheduler,
+  NonRetryableRepeatError,
 } from './job-scheduler';
 import { LockManager } from './lock-manager';
 import type { NoInferType } from '../types/no-infer';
@@ -1030,10 +1031,18 @@ export class Worker<
           return undefined;
         }
 
-        // Emit error but don't throw so the already-active job still emits
-        // 'active', has its lock tracked, and is processed.
-        // Note: This means the next repeatable job will not be scheduled.
-        this.emit('error', createRepeatSchedulingError(err));
+        const isPermanentRepeatError = err instanceof NonRetryableRepeatError;
+        const originalError = isPermanentRepeatError ? err.originalError : err;
+
+        // Emit error once. Permanent repeat-option or repeatStrategy failures
+        // cannot succeed on retry, so let the already-active job proceed;
+        // backend errors leave the job active so stalled checks retry
+        // scheduling until the backend recovers.
+        this.emit('error', createRepeatSchedulingError(originalError));
+
+        if (!isPermanentRepeatError) {
+          return undefined;
+        }
       }
 
       this.emit('active', job, 'waiting');
