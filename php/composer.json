@@ -33,8 +33,8 @@
         "rybakit/msgpack": "^0.9 || ^0.11 || ^0.12"
     },
     "require-dev": {
-        "phpstan/phpstan": "2.4.0",
-        "phpunit/phpunit": "10.5.67 || 11.5.55",
+        "phpstan/phpstan": "2.4.1",
+        "phpunit/phpunit": "11.5.56",
         "squizlabs/php_codesniffer": "4.0.4"
     },
     "autoload": {
