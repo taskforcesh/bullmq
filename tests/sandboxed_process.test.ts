@@ -281,7 +281,7 @@ describe('Sandbox error message handling', () => {
   });
 });
 
-describe('Sandbox release of a child that is still busy', () => {
+describe('Sandbox handling of a child that is still busy', () => {
   let fakeChild: any;
   let fakeChildPool: any;
 
@@ -323,15 +323,16 @@ describe('Sandbox release of a child that is still busy', () => {
   }
 
   for (const command of ['Completed', 'Failed'] as const) {
-    it(`releases the child only after it sends ${command}`, async () => {
+    it(`stops the child only after it sends ${command}`, async () => {
       await failJobWhileChildIsBusy();
-      expect(fakeChildPool.release).not.toHaveBeenCalled();
+      expect(fakeChildPool.kill).not.toHaveBeenCalled();
 
       fakeChild.emit('message', { cmd: ParentCommand[command] });
-      expect(fakeChildPool.release).toHaveBeenCalledWith(fakeChild);
+      expect(fakeChildPool.kill).toHaveBeenCalledWith(fakeChild, 'SIGTERM');
 
       vi.advanceTimersByTime(30_000);
-      expect(fakeChildPool.kill).not.toHaveBeenCalled();
+      expect(fakeChildPool.kill).toHaveBeenCalledTimes(1);
+      expect(fakeChildPool.release).not.toHaveBeenCalled();
     });
   }
 
@@ -1619,6 +1620,7 @@ function sandboxProcessTests(
         });
         await queue.add('slow', {});
         expect((await slowFailed).message).toBe('READONLY');
+        const busyChild = Object.values(worker['childPool'].retained)[0];
 
         const fastCompleted = new Promise((resolve, reject) => {
           worker.once('completed', (job, value) => resolve(value));
@@ -1627,11 +1629,12 @@ function sandboxProcessTests(
         await queue.add('fast', {});
         expect(await fastCompleted).toBe('fast');
 
-        // The busy child goes back to the pool once its slow run ends.
+        // The busy child is stopped once its slow run ends.
         await vi.waitFor(
           () => {
             expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
-            expect(worker['childPool'].getAllFree()).toHaveLength(2);
+            expect(worker['childPool'].getAllFree()).toHaveLength(1);
+            expect(busyChild.hasProcessExited()).toBe(true);
           },
           { timeout: 5000 },
         );

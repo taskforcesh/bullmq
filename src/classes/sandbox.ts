@@ -6,16 +6,25 @@ import { Job } from './job';
 
 const BUSY_CHILD_TIMEOUT = 30_000;
 
-// The job is over for the parent, but the child is still running it. Give it
-// back to the pool only once it says it is done, and kill it if it never does.
-const releaseWhenFinished = (child: Child, childPool: ChildPool) => {
+// The job is over for the parent, but the child is still running it. Stop the
+// child once it says it is done, so the pool does not grow, and kill it if it
+// never does.
+const stopWhenFinished = (child: Child, childPool: ChildPool) => {
+  const stop = async (signal: 'SIGTERM' | 'SIGKILL') => {
+    cleanUp();
+    try {
+      await childPool.kill(child, signal);
+    } catch (err) {
+      console.error('Failed to kill busy child:', err);
+    }
+  };
+
   const onMessage = (msg: ChildMessage) => {
     if (
       msg.cmd === ParentCommand.Completed ||
       msg.cmd === ParentCommand.Failed
     ) {
-      cleanUp();
-      childPool.release(child);
+      stop('SIGTERM');
     }
   };
 
@@ -23,14 +32,7 @@ const releaseWhenFinished = (child: Child, childPool: ChildPool) => {
     cleanUp();
   };
 
-  const timeout = setTimeout(async () => {
-    cleanUp();
-    try {
-      await childPool.kill(child, 'SIGKILL');
-    } catch (err) {
-      console.error('Failed to kill busy child:', err);
-    }
-  }, BUSY_CHILD_TIMEOUT);
+  const timeout = setTimeout(() => stop('SIGKILL'), BUSY_CHILD_TIMEOUT);
 
   const cleanUp = () => {
     clearTimeout(timeout);
@@ -222,7 +224,7 @@ const sandbox = <T, R, N extends string>(
           if (finished) {
             childPool.release(child);
           } else {
-            releaseWhenFinished(child, childPool);
+            stopWhenFinished(child, childPool);
           }
         }
       }
