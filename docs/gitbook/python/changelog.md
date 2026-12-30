@@ -1,3 +1,9 @@
+## [3.8.6](https://github.com/taskforcesh/bullmq/compare/vpy3.8.5...vpy3.8.6) (2026-12-30)
+
+### Bug Fixes
+
+* **worker:** keep renewing locks during graceful shutdown [python] ([#5468](https://github.com/taskforcesh/bullmq/issues/5468)) ([93d3e24](https://github.com/taskforcesh/bullmq/commit/93d3e2407d757baed9ee781265e66a4eb1c2b5e9)), closes [#5456](https://github.com/taskforcesh/bullmq/issues/5456)
+
 ## [3.8.4](https://github.com/taskforcesh/bullmq/compare/vpy3.8.3...vpy3.8.4) (2026-12-26)
 
 ### Bug Fixes
