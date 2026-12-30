@@ -380,6 +380,7 @@ class PostgresBackend(Backend):
             parent_key=getattr(job, "parentKey", None),
         )
         job_id, status = _parse_status_row(result.first_map()["result"])
+        job.id = job_id
         job.add_status = status
         return job_id
 
