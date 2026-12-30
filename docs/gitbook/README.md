@@ -4,7 +4,7 @@ description: General description of BullMQ and its features
 
 # What is BullMQ
 
-BullMQ is a fast and robust distributed job and message queue. It is available natively for **TypeScript/JavaScript** ([Node.js](https://nodejs.org) and [Bun](https://bun.sh)), **Python**, **Elixir**, **Rust**, **.NET**, **Go** and **PHP**, and it can run on top of [Redis™](https://redis.io) (or compatible datastores such as [Valkey](https://valkey.io) and [Dragonfly](https://www.dragonflydb.io)) as well as on [PostgreSQL](https://www.postgresql.org).
+BullMQ™ is a fast and robust distributed job and message queue. It is available natively for **TypeScript/JavaScript** ([Node.js](https://nodejs.org) and [Bun](https://bun.sh)), **Python**, **Elixir**, **Rust**, **.NET**, **Go** and **PHP**, and it can run on top of [Redis™](https://redis.io) (or compatible datastores such as [Valkey](https://valkey.io) and [Dragonfly](https://www.dragonflydb.io)) as well as on [PostgreSQL](https://www.postgresql.org).
 
 BullMQ helps you solve many of the problems found in modern architectures, from offloading heavy work out of your web servers to orchestrating complex workflows across micro-services written in different languages.
 
