@@ -1,3 +1,9 @@
+## [6.9.10](https://github.com/taskforcesh/bullmq/compare/v6.9.9...v6.9.10) (2026-12-30)
+
+### Bug Fixes
+
+* **flow:** reject default deduplication options on nodes with children ([#5481](https://github.com/taskforcesh/bullmq/issues/5481)) ([bf80239](https://github.com/taskforcesh/bullmq/commit/bf8023908f0a1e94c0750c44713bf2d991890afa))
+
 ## [6.9.8](https://github.com/taskforcesh/bullmq/compare/v6.9.7...v6.9.8) (2026-12-29)
 
 ### Bug Fixes
