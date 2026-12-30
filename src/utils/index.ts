@@ -85,6 +85,10 @@ export function delay(
   ms: number,
   abortController?: AbortController,
 ): Promise<void> {
+  if (abortController?.signal.aborted) {
+    return Promise.resolve();
+  }
+
   return new Promise(resolve => {
     // eslint-disable-next-line prefer-const
     let timeout: ReturnType<typeof setTimeout> | undefined;
