@@ -1,4 +1,4 @@
--- Keep count retention without NOT IN, schema version 14.
+-- Keep count retention without NOT IN, schema version 15.
 --
 -- PostgreSQL 19 can plan NOT IN (subquery) as an anti join. When the job table
 -- has no fresh statistics the planner picks a nested loop, so the sorted

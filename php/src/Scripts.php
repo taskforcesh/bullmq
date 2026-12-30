@@ -94,7 +94,7 @@ class Scripts
         $script = $this->getScript($scriptName);
         $numKeys = count($keys);
         
-        return $this->client->eval($script, $numKeys, ...$keys, ...$args);
+        return $this->client->eval($script, $numKeys, ...array_values($keys), ...array_values($args));
     }
 
     /**
@@ -111,7 +111,7 @@ class Scripts
         $script = $this->getScript($scriptName);
         $numKeys = count($keys);
         
-        $transaction->eval($script, $numKeys, ...$keys, ...$args);
+        $transaction->eval($script, $numKeys, ...array_values($keys), ...array_values($args));
     }
 
     /**
