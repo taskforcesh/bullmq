@@ -27,7 +27,7 @@ public class Job
     /// already existed. <c>null</c> for jobs that were not added by this instance
     /// (e.g. fetched with <c>GetJobAsync</c>).
     /// </summary>
-    public AddJobStatus? AddStatus { get; internal set; }
+    public AddJobStatus? AddStatus { get; set; }
 
     /// <summary>The job name.</summary>
     public string Name { get; }
