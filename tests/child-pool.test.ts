@@ -1,4 +1,5 @@
 import { Child, ChildPool } from '../src/classes';
+import { ChildCommand, ParentCommand } from '../src/enums';
 import { join } from 'node:path';
 import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 
@@ -61,6 +62,40 @@ function sandboxProcessTests(
       expect(Object.keys(pool.retained).length).toBeGreaterThan(0);
       const newChild = await pool.retain(processor, NoopProc);
       expect(child).not.toEqual(newChild);
+    });
+
+    it('should keep the child ID after it exits', async () => {
+      const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+      const first = await pool.retain(processor, NoopProc);
+      const second = await pool.retain(processor, NoopProc);
+      const secondId = second.pid;
+
+      await second.kill();
+
+      expect(second.pid).toBe(secondId);
+      expect(Object.values(pool.retained)).toEqual([first]);
+    });
+
+    it('should force kill a child that does not stop in time', async () => {
+      const processor =
+        __dirname + '/fixtures/fixture_processor_slow_progress.js';
+      const child = await pool.retain(processor, NoopProc);
+
+      const jobStarted = new Promise<void>(resolve => {
+        child.on('message', (msg: any) => {
+          if (msg.cmd === ParentCommand.Progress) {
+            resolve();
+          }
+        });
+      });
+      await child.send({ cmd: ChildCommand.Start, job: { name: 'slow' } });
+      await jobStarted;
+
+      // The job takes 2 seconds, so it cannot stop within 100 ms.
+      await child.kill('SIGTERM', 100);
+
+      expect(child.hasProcessExited()).toBe(true);
+      expect(child.exitCode).not.toBe(0);
     });
 
     it('should return a new child if killed', async () => {

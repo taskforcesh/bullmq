@@ -6,44 +6,6 @@ import { Job } from './job';
 
 const BUSY_CHILD_TIMEOUT = 30_000;
 
-// The job is over for the parent, but the child is still running it. Stop the
-// child once it says it is done, so the pool does not grow, and kill it if it
-// never does.
-const stopWhenFinished = (child: Child, childPool: ChildPool) => {
-  const stop = async (signal: 'SIGTERM' | 'SIGKILL') => {
-    cleanUp();
-    try {
-      await childPool.kill(child, signal);
-    } catch (err) {
-      console.error('Failed to kill busy child:', err);
-    }
-  };
-
-  const onMessage = (msg: ChildMessage) => {
-    if (
-      msg.cmd === ParentCommand.Completed ||
-      msg.cmd === ParentCommand.Failed
-    ) {
-      stop('SIGTERM');
-    }
-  };
-
-  const onExit = () => {
-    cleanUp();
-  };
-
-  const timeout = setTimeout(() => stop('SIGKILL'), BUSY_CHILD_TIMEOUT);
-
-  const cleanUp = () => {
-    clearTimeout(timeout);
-    child.off('message', onMessage);
-    child.off('exit', onExit);
-  };
-
-  child.on('message', onMessage);
-  child.on('exit', onExit);
-};
-
 const sandbox = <T, R, N extends string>(
   processFile: any,
   childPool: ChildPool,
@@ -224,7 +186,14 @@ const sandbox = <T, R, N extends string>(
           if (finished) {
             childPool.release(child);
           } else {
-            stopWhenFinished(child, childPool);
+            // The child is still running this job. Wait for it to stop, so the
+            // job cannot run twice at once. It stays in the pool until it
+            // exits, so closing the worker waits for it too.
+            try {
+              await child.kill('SIGTERM', BUSY_CHILD_TIMEOUT);
+            } catch (err) {
+              console.error('Failed to kill busy child:', err);
+            }
           }
         }
       }
