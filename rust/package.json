@@ -62,8 +62,8 @@
   },
   "packageManager": "yarn@1.22.22",
   "resolutions": {
-    "minimatch": "11.0.22",
-    "tar": "8.2.0",
+    "minimatch": "11.0.25",
+    "tar": "8.2.2",
     "**/npm/glob": "15.0.10"
   }
 }
