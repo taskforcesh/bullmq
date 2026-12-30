@@ -208,6 +208,7 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
 
         count = await queue.getDelayedCount()
         self.assertEqual(count, 2)
+        self.assertEqual(await queue.count(), 2)
 
         await queue.close()
 
@@ -521,6 +522,8 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
             "2": 10,
             "3": 10
         })
+        self.assertEqual(await queue.getPrioritizedCount(), 31)
+        self.assertEqual(await queue.count(), 42)
 
         await queue.close()
 
@@ -589,6 +592,8 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
         # Verify there are active jobs
         job_counts = await queue.getJobCounts('active')
         self.assertGreater(job_counts.get('active', 0), 0)
+        self.assertEqual(await queue.getActiveCount(), job_counts['active'])
+        self.assertEqual(await queue.count(), 3 - job_counts['active'])
         
         # Obliterate with force=True - should succeed
         await queue.obliterate(force=True)

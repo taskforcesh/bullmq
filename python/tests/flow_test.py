@@ -144,6 +144,25 @@ class TestJob(unittest.IsolatedAsyncioTestCase):
         await parent_queue.obliterate()
         await parent_queue.close()
 
+    async def test_get_waiting_children_count(self):
+        parent_queue_name = f"__test_parent_queue__{uuid4().hex}"
+        child_queue_name = f"__test_child_queue__{uuid4().hex}"
+
+        flow = FlowProducer({"prefix": prefix})
+        await flow.add({
+            "name": "parent-job",
+            "queueName": parent_queue_name,
+            "data": {},
+            "children": [{"name": "child-job", "data": {}, "queueName": child_queue_name}],
+        })
+
+        parent_queue = Queue(parent_queue_name, {"prefix": prefix})
+        self.assertEqual(await parent_queue.getWaitingChildrenCount(), 1)
+        self.assertEqual(await parent_queue.count(), 1)
+
+        await flow.close()
+        await parent_queue.close()
+
     async def test_get_children_values(self):
         child_job_name = 'child-job'
         children_data = [

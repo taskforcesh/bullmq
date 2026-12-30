@@ -1,3 +1,10 @@
+## [0.2.1](https://github.com/taskforcesh/bullmq/compare/golang%2Fv0.2.0...golang%2Fv0.2.1) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update security patches [golang] [security] [golang] ([#5372](https://github.com/taskforcesh/bullmq/issues/5372)) ([c91862e](https://github.com/taskforcesh/bullmq/commit/c91862e813c9e1076db25b0a0c155da908b03775))
+* **worker:** never block for less than 2ms [python] [elixir] [rust] [golang] ([#5423](https://github.com/taskforcesh/bullmq/issues/5423)) ref [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([25cecd9](https://github.com/taskforcesh/bullmq/commit/25cecd9922af15710f064361af69d2ba72b74ae8))
+
 # [0.2.0](https://github.com/taskforcesh/bullmq/compare/golang/v0.1.0...golang/v0.2.0) (2026-12-19)
 
 

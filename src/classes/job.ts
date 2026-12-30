@@ -32,6 +32,7 @@ import {
   tryCatch,
   removeUndefinedFields,
 } from '../utils';
+import { isReservedJobId } from './queue-keys';
 import { Backoffs } from './backoffs';
 import { RedisQueueBackend } from './redis-queue-backend';
 import { UnrecoverableError } from './errors/unrecoverable-error';
@@ -1129,7 +1130,7 @@ export class Job<
     await this.queue.waitUntilReady();
 
     const jobId = this.id;
-    return new Promise<any>(async (resolve, reject) => {
+    return new Promise<any>((resolve, reject) => {
       let timeout: NodeJS.Timeout;
       if (ttl) {
         timeout = setTimeout(
@@ -1161,29 +1162,34 @@ export class Job<
       this.queue.on('closing', onFailed);
 
       const removeListeners = () => {
-        clearInterval(timeout);
+        clearTimeout(timeout);
         queueEvents.removeListener(completedEvent, onCompleted);
         queueEvents.removeListener(failedEvent, onFailed);
         this.queue.removeListener('closing', onFailed);
       };
 
-      // Poll once right now to see if the job has already finished. The job may have been completed before we were able
-      // to register the event handlers on the QueueEvents, so we check here to make sure we're not waiting for an event
-      // that has already happened. We block checking the job until the queue events object is actually listening to
-      // Redis so there's no chance that it will miss events.
-      await queueEvents.waitUntilReady();
-      const [status, result] = (await this.backend.isFinished(jobId, true)) as [
-        number,
-        string,
-      ];
-      const finished = status != 0;
-      if (finished) {
-        if (status == -1 || status == 2) {
-          onFailed({ failedReason: result });
-        } else {
-          onCompleted({ returnvalue: getReturnValue(result) });
+      // Subscribe before checking the stored result so a job finishing
+      // during setup cannot be missed.
+      const checkFinished = async () => {
+        await queueEvents.waitUntilReady();
+        const [status, result] = (await this.backend.isFinished(
+          jobId,
+          true,
+        )) as [number, string];
+        const finished = status != 0;
+        if (finished) {
+          if (status == -1 || status == 2) {
+            onFailed({ failedReason: result });
+          } else {
+            onCompleted({ returnvalue: getReturnValue(result) });
+          }
         }
-      }
+      };
+
+      checkFinished().catch(err => {
+        removeListeners();
+        reject(err);
+      });
     });
   }
 
@@ -1380,6 +1386,11 @@ export class Job<
       ) {
         throw new Error('Custom Id cannot contain :');
       }
+    }
+
+    // The id can also be passed to the constructor, without `opts.jobId`.
+    if (this.id && isReservedJobId(this.id)) {
+      throw new Error(`Custom Id cannot be a reserved name: ${this.id}`);
     }
 
     if (this.opts.priority) {
