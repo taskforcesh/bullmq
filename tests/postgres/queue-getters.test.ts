@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import {
   createPostgresBackend,
+  FlowProducer,
   Queue,
   setDefaultBackendFactory,
 } from '../../src';
@@ -56,6 +57,33 @@ describe('PostgreSQL queue getters', () => {
       });
     } finally {
       await queue.close();
+    }
+  });
+
+  it('pages jobs waiting for children in both directions', async () => {
+    const queue = new Queue(`parents-${randomUUID()}`, { connection: {} });
+    const flow = new FlowProducer({ connection: {} });
+
+    try {
+      for (const name of ['first', 'second', 'third']) {
+        await flow.add({
+          name,
+          queueName: queue.name,
+          children: [{ name: 'child', queueName: queue.name }],
+        });
+      }
+
+      const page = async (end: number, asc: boolean) =>
+        (await queue.getJobs(['waiting-children'], 0, end, asc)).map(
+          job => job.name,
+        );
+
+      expect(await page(0, true)).toEqual(['first']);
+      expect(await page(0, false)).toEqual(['third']);
+      expect(await page(-1, true)).toEqual(['first', 'second', 'third']);
+      expect(await page(-1, false)).toEqual(['third', 'second', 'first']);
+    } finally {
+      await Promise.all([flow.close(), queue.close()]);
     }
   });
 
