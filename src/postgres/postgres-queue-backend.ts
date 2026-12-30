@@ -2075,20 +2075,19 @@ export class PostgresQueueBackend
     return String(rows[0].id);
   }
 
+  async getLastEventId(): Promise<string> {
+    const { rows } = await this.run<{ max: string }>('read_events_max', [
+      this.queueName,
+    ]);
+    return String(rows[0].max);
+  }
+
   async readEvents(id: string, blockTimeout: number): Promise<StreamReadRaw> {
     if (this.closing || this.connection.isClosing) {
       return null as unknown as StreamReadRaw;
     }
     // Resolve the cursor: '$' means "only events from now on".
-    let cursor: string;
-    if (id === '$') {
-      const { rows } = await this.run<{ max: string }>('read_events_max', [
-        this.queueName,
-      ]);
-      cursor = rows[0].max;
-    } else {
-      cursor = id;
-    }
+    const cursor = id === '$' ? await this.getLastEventId() : id;
 
     let events = await this.fetchEvents(cursor);
     if (events.length === 0) {

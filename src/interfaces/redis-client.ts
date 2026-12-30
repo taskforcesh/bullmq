@@ -181,6 +181,23 @@ export interface IRedisClient {
   ): Promise<any>;
 
   /**
+   * Read the entries of a stream in reverse order.
+   *
+   * @param key   - Stream key
+   * @param end   - Highest entry ID to return (`'+'` for the last one)
+   * @param start - Lowest entry ID to return (`'-'` for the first one)
+   * @param token - The `'COUNT'` token
+   * @param count - Maximum number of entries to return
+   */
+  xrevrange(
+    key: string,
+    end: string,
+    start: string,
+    token: 'COUNT',
+    count: number,
+  ): Promise<[id: string, fields: string[]][]>;
+
+  /**
    * Trim a stream.
    *
    * @param key       - Stream key

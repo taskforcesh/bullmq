@@ -373,6 +373,16 @@ export class QueueEvents<
 
     let id = opts.lastEventId || '$';
 
+    // '$' means "newer than the last event at the time of the call", so reusing
+    // it on every read would skip the events published between two reads.
+    // Resolve it once and continue from a fixed id instead.
+    while (id === '$' && !this.closing) {
+      id =
+        (await this.checkConnectionError(() =>
+          this.backend.getLastEventId(),
+        )) ?? id;
+    }
+
     while (!this.closing) {
       this.blocking = true;
       // Cast to actual return type, see: https://github.com/DefinitelyTyped/DefinitelyTyped/issues/44301

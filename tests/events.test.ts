@@ -60,6 +60,74 @@ describe('events', () => {
     await connection.quit();
   });
 
+  describe('when no event has been received yet', () => {
+    it('emits events published between two blocking reads', async () => {
+      const queueName2 = `test-${randomUUID()}`;
+      const queue2 = new Queue(queueName2, { connection, prefix });
+      const queueEvents2 = new QueueEvents(queueName2, {
+        autorun: false,
+        connection,
+        prefix,
+        blockingTimeout: 100,
+      });
+      await queueEvents2.waitUntilReady();
+
+      // Add a job right after the first read times out, before the next one is
+      // issued.
+      const backend = queueEvents2.getBackend();
+      const readEvents = backend.readEvents.bind(backend);
+      let addedJobId: string | undefined;
+      backend.readEvents = async (id, blockTimeout) => {
+        const data = await readEvents(id, blockTimeout);
+        if (!data && !addedJobId) {
+          const job = await queue2.add('test', {});
+          addedJobId = job.id;
+        }
+        return data;
+      };
+
+      const waiting = new Promise<string>(resolve => {
+        queueEvents2.once('waiting', ({ jobId }) => resolve(jobId));
+      });
+      const running = queueEvents2.run();
+
+      const jobId = await Promise.race([waiting, delay(2000)]);
+
+      await queue2.close();
+      await queueEvents2.close();
+      await running;
+      await cleanupQueue(queueName2);
+
+      expect(addedJobId).toBeDefined();
+      expect(jobId).toBe(addedJobId);
+    });
+
+    it('does not emit events published before it started', async () => {
+      const queueName2 = `test-${randomUUID()}`;
+      const queue2 = new Queue(queueName2, { connection, prefix });
+      await queue2.add('test', {}, { jobId: 'before' });
+
+      const queueEvents2 = new QueueEvents(queueName2, {
+        connection,
+        prefix,
+        blockingTimeout: 100,
+      });
+      const jobIds: string[] = [];
+      queueEvents2.on('waiting', ({ jobId }) => jobIds.push(jobId));
+      await queueEvents2.waitUntilReady();
+      await delay(300);
+
+      await queue2.add('test', {}, { jobId: 'after' });
+      await delay(300);
+
+      await queue2.close();
+      await queueEvents2.close();
+      await cleanupQueue(queueName2);
+
+      expect(jobIds).toEqual(['after']);
+    });
+  });
+
   describe('when autorun option is provided as false', () => {
     it('emits waiting when a job has been added', async () => {
       const queueName2 = `test-${randomUUID()}`;

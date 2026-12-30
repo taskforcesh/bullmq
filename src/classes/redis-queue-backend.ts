@@ -2978,6 +2978,18 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
     });
   }
 
+  async getLastEventId(): Promise<string> {
+    const client = await this.queue.client;
+    const [lastEvent] = await client.xrevrange(
+      this.queue.keys.events,
+      '+',
+      '-',
+      'COUNT',
+      1,
+    );
+    return lastEvent ? lastEvent[0] : '0-0';
+  }
+
   async readEvents(id: string, blockTimeout: number): Promise<StreamReadRaw> {
     const client = await this.queue.client;
 
