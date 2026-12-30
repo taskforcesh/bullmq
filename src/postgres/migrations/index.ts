@@ -123,9 +123,17 @@ export const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 14,
-    name: '0014_retry_jobs_waiting_events',
+    name: '0014_scheduler_lock',
+    // Function-body change only (CREATE OR REPLACE, identical signatures): the
+    // scheduler functions now serialize per scheduler with an advisory lock.
     minClientVersion: 6,
-    load: () => loadMigrationSql('0014_retry_jobs_waiting_events.sql'),
+    load: () => loadMigrationSql('0014_scheduler_lock.sql'),
+  },
+  {
+    version: 15,
+    name: '0015_retry_jobs_waiting_events',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0015_retry_jobs_waiting_events.sql'),
   },
 ];
 

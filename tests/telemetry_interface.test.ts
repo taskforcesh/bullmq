@@ -8,6 +8,7 @@ import {
   expect,
 } from 'vitest';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { once } from 'node:events';
 
 import {
   FlowProducer,
@@ -861,6 +862,52 @@ describe('Telemetry', () => {
       startSpanSpy.restore();
       moveToCompletedStub.restore();
       await worker.close();
+    });
+
+    it('shares the processor rejection with backoff and the recording span', async () => {
+      const backoffStrategy = sinon.spy(
+        (attempts: number, type: string, err: Error) =>
+          err.message === 'null' ? 0 : -1,
+      );
+      const worker = new Worker(
+        queueName,
+        async job => {
+          if (job.attemptsMade === 0) {
+            throw null;
+          }
+        },
+        {
+          connection,
+          prefix,
+          telemetry: telemetryClient,
+          settings: { backoffStrategy },
+        },
+      );
+      const failed = sinon.spy();
+      worker.on('failed', failed);
+      const record = sinon.spy(MockSpan.prototype, 'recordException');
+
+      try {
+        const completed = once(worker, 'completed');
+        const job = await queue.add(
+          'testJob',
+          {},
+          { attempts: 2, backoff: { type: 'custom' } },
+        );
+        await completed;
+
+        expect((await queue.getJob(job.id)).attemptsMade).toBe(2);
+        expect(failed.calledOnce).toBe(true);
+        const err = failed.firstCall.args[1];
+        expect(err).toBeInstanceOf(Error);
+        expect(backoffStrategy.calledOnce).toBe(true);
+        expect(backoffStrategy.firstCall.args[2]).toBe(err);
+        expect(record.calledOnce).toBe(true);
+        expect(record.firstCall.args[0]).toBe(err);
+      } finally {
+        record.restore();
+        await worker.close();
+      }
     });
 
     it('should record the original job exception before the failure event', async () => {
