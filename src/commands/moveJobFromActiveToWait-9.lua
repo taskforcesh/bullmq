@@ -19,6 +19,7 @@
 local rcall = redis.call
 
 -- Includes
+--- @include "includes/addBaseMarkerIfNeeded"
 --- @include "includes/addJobInTargetList"
 --- @include "includes/pushBackJobWithPriority"
 --- @include "includes/getOrSetMaxEvents"
@@ -47,6 +48,7 @@ if removed > 0 then
 
   if priority > 0 then
     pushBackJobWithPriority(KEYS[7], priority, jobId)
+    addBaseMarkerIfNeeded(KEYS[8], isPausedOrMaxed)
   else
     addJobInTargetList(KEYS[2], KEYS[8], "RPUSH", isPausedOrMaxed, jobId)
   end
