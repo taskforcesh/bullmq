@@ -225,6 +225,31 @@ class TestWorker(unittest.IsolatedAsyncioTestCase):
                 await worker.close(force=True)
             await runner
 
+    async def test_force_close_releases_completed_fetch(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix})
+        self.addAsyncCleanup(queue.close)
+        await queue.add("test", {"payload": "data"})
+        processed = []
+        closing = Future()
+
+        async def process(job: Job, token: str):
+            processed.append(job.id)
+
+        worker = Worker(queue.name, process, {"prefix": prefix, "autorun": False})
+
+        def on_active(job, previous):
+            # Close after the fetch claims a job but before run() starts its processor.
+            closing.set_result(asyncio.create_task(worker.close(force=True)))
+
+        worker.on("active", on_active)
+        runner = asyncio.create_task(worker.run())
+        close_task = await asyncio.wait_for(closing, timeout=5)
+        await close_task
+        await runner
+
+        self.assertEqual(processed, [])
+        self.assertFalse(worker.processing)
+
     async def test_force_close_stops_stalled_checks_during_processor_cleanup(self):
         queue = Queue(uuid4().hex, {"prefix": prefix})
         self.addAsyncCleanup(queue.close)
@@ -254,11 +279,16 @@ class TestWorker(unittest.IsolatedAsyncioTestCase):
                 {runner, worker.stalledCheckTimer._task}, timeout=1
             )
             self.assertFalse(pending)
+            # Only the processor still doing cleanup should be retained.
+            self.assertEqual(len(worker.processing), 1)
         finally:
             release.set()
             if not worker.closed:
                 await worker.close(force=True)
             await runner
+            await asyncio.gather(*worker.processing)
+
+        self.assertFalse(worker.processing)
 
     async def test_close_waits_for_job_fetched_while_closing(self):
         queue = Queue(queueName, {"prefix": prefix})

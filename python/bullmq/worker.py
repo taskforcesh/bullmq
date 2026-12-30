@@ -240,7 +240,15 @@ class Worker(EventEmitter):
             # hitting Redis after run() has given up.
             self.running = False
             self._run_loop_stopped.set()
-            if not self.closing:
+            if self.forceClosing:
+                # Release fetched jobs immediately, but keep processors alive
+                # until they finish any asynchronous cancellation cleanup.
+                for task in self.processing.copy():
+                    if task.done():
+                        self.processing.discard(task)
+                    else:
+                        task.add_done_callback(self.processing.discard)
+            elif not self.closing:
                 for task in self.processing:
                     if not task.done():
                         task.cancel()
