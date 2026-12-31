@@ -207,6 +207,35 @@ describe('PostgreSQL Worker (end-to-end)', () => {
     await queue.close();
   });
 
+  it('keeps the stack trace of a failed job moved to waiting by retryJobs', async () => {
+    const qname = `wq-${randomUUID()}`;
+    const queue = new Queue(qname, { connection: {} });
+    const worker = new Worker(
+      qname,
+      async () => {
+        throw new Error('first failure');
+      },
+      { connection: {}, drainDelay: 1 },
+    );
+
+    await worker.waitUntilReady();
+    const added = await queue.add('failing', {});
+
+    await new Promise<void>((resolve, reject) => {
+      worker.on('failed', () => resolve());
+      worker.on('error', reject);
+    });
+    await worker.close();
+
+    await queue.retryJobs();
+
+    const job = await queue.getJob(added.id!);
+    expect(await job!.getState()).toBe('waiting');
+    expect(job!.stacktrace).toEqual([expect.stringContaining('first failure')]);
+
+    await queue.close();
+  });
+
   it('supports job.waitUntilFinished via QueueEvents', async () => {
     const qname = `wq-${randomUUID()}`;
     const queue = new Queue(qname, { connection: {} });
