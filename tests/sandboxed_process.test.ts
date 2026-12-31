@@ -2002,8 +2002,12 @@ function sandboxProcessTests(
 
         await started;
 
-        // Need some time to create the child job and start processing
-        await delay(250);
+        // The worker emits 'active' before the sandbox finishes initializing.
+        await expect
+          .poll(() => Object.keys(worker['childPool'].retained), {
+            timeout: 5000,
+          })
+          .toHaveLength(1);
 
         const retainedChild = Object.values(worker['childPool'].retained)[0];
         await retainedChild.kill('SIGKILL');
