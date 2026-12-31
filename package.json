@@ -148,7 +148,7 @@
     "ioredis": "6.2.0",
     "lint-staged": "17.7.1",
     "madge": "8.0.0",
-    "minimatch": "11.0.25",
+    "minimatch": "11.0.28",
     "moment": "2.31.0",
     "pg": "8.23.1",
     "prettier": "3.10.3",
@@ -250,7 +250,7 @@
   "resolutions": {
     "fast-uri": "4.2.4",
     "js-yaml": "5.6.1",
-    "minimatch": "11.0.25",
+    "minimatch": "11.0.28",
     "tar": "8.2.2",
     "yaml": "2.9.1",
     "**/@npmcli/map-workspaces/glob": "15.0.10",
