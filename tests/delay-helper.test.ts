@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AbortController } from '../src/classes/abort-controller';
 import { delay } from '../src/utils';
 
 describe('delay', () => {
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
@@ -10,9 +12,11 @@ describe('delay', () => {
     vi.useFakeTimers();
     const controller = new AbortController();
     controller.abort();
+    const addListener = vi.spyOn(controller.signal, 'addEventListener');
 
     const pending = delay(1000, controller);
     expect(vi.getTimerCount()).toBe(0);
+    expect(addListener).not.toHaveBeenCalled();
     await pending;
   });
 
