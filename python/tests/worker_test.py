@@ -133,6 +133,163 @@ class TestWorker(unittest.IsolatedAsyncioTestCase):
         await worker.close(force=True)
         await queue.close()
 
+    async def test_close_renews_locks_until_all_concurrent_jobs_finish(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix})
+        self.addAsyncCleanup(queue.close)
+        quick = await queue.add("quick", {})
+        slow = await queue.add("slow", {})
+        started = {job.id: asyncio.Event() for job in (quick, slow)}
+        release = asyncio.Event()
+        errors = []
+
+        async def process(job: Job, token: str):
+            started[job.id].set()
+            await release.wait()
+            if job.id == slow.id:
+                # Stay active for two lock durations after the quick job returns.
+                await asyncio.sleep(1)
+            return "done"
+
+        worker = Worker(
+            queue.name,
+            process,
+            {"prefix": prefix, "concurrency": 2, "lockDuration": 500},
+        )
+        worker.on("error", lambda err, *args: errors.append(str(err)))
+        try:
+            for event in started.values():
+                await asyncio.wait_for(event.wait(), timeout=5)
+        finally:
+            # close() sets the closing flag before the processors resume.
+            release.set()
+            await worker.close()
+
+        self.assertEqual(errors, [])
+        self.assertEqual(await quick.getState(), "completed")
+        self.assertEqual(await slow.getState(), "completed")
+
+    async def test_close_waits_for_processor_started_by_in_flight_fetch(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix})
+        self.addAsyncCleanup(queue.close)
+        quick = await queue.add("quick", {})
+        late = await queue.add("late", {})
+        started = asyncio.Event()
+        fetched = asyncio.Event()
+        release = asyncio.Event()
+        quick_done = asyncio.Event()
+        renewed = asyncio.Event()
+
+        async def process(job: Job, token: str):
+            if job.id == quick.id:
+                started.set()
+                await release.wait()
+            else:
+                await asyncio.wait_for(renewed.wait(), timeout=5)
+
+        worker = Worker(
+            queue.name,
+            process,
+            {"prefix": prefix, "concurrency": 2, "autorun": False, "lockRenewTime": 100},
+        )
+        get_next_job = worker.getNextJob
+
+        async def gated_fetch(token):
+            job = await get_next_job(token)
+            if job and job.id == late.id:
+                fetched.set()
+                await asyncio.wait_for(quick_done.wait(), timeout=5)
+            return job
+
+        def on_renewed(data):
+            if late.id in data["jobIds"]:
+                renewed.set()
+
+        # The second fetch only hands its job to run() after the first
+        # processor finishes during close().
+        worker.getNextJob = gated_fetch
+        worker.on("completed", lambda job, result: quick_done.set())
+        worker.on("locksRenewed", on_renewed)
+        runner = asyncio.create_task(worker.run())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            await asyncio.wait_for(fetched.wait(), timeout=5)
+            release.set()
+            await worker.close()
+            self.assertTrue(renewed.is_set())
+            self.assertEqual(await late.getState(), "completed")
+        finally:
+            release.set()
+            quick_done.set()
+            renewed.set()
+            if not worker.closed:
+                await worker.close(force=True)
+            await runner
+
+    async def test_force_close_releases_completed_fetch(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix})
+        self.addAsyncCleanup(queue.close)
+        await queue.add("test", {"payload": "data"})
+        processed = []
+        closing = Future()
+
+        async def process(job: Job, token: str):
+            processed.append(job.id)
+
+        worker = Worker(queue.name, process, {"prefix": prefix, "autorun": False})
+
+        def on_active(job, previous):
+            # Close after the fetch claims a job but before run() starts its processor.
+            closing.set_result(asyncio.create_task(worker.close(force=True)))
+
+        worker.on("active", on_active)
+        runner = asyncio.create_task(worker.run())
+        close_task = await asyncio.wait_for(closing, timeout=5)
+        await close_task
+        await runner
+
+        self.assertEqual(processed, [])
+        self.assertFalse(worker.processing)
+
+    async def test_force_close_stops_stalled_checks_during_processor_cleanup(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix})
+        self.addAsyncCleanup(queue.close)
+        await queue.add("quick", {})
+        await queue.add("slow", {})
+        started = asyncio.Queue()
+        release = asyncio.Event()
+
+        async def process(job: Job, token: str):
+            started.put_nowait(job.name)
+            try:
+                await release.wait()
+            except asyncio.CancelledError:
+                if job.name == "slow":
+                    await release.wait()
+
+        worker = Worker(
+            queue.name, process, {"prefix": prefix, "concurrency": 2, "autorun": False}
+        )
+        runner = asyncio.create_task(worker.run())
+        try:
+            for _ in range(2):
+                await asyncio.wait_for(started.get(), timeout=5)
+            await worker.close(force=True)
+            # The slow processor is still cleaning up after cancellation.
+            _, pending = await asyncio.wait(
+                {runner, worker.stalledCheckTimer._task}, timeout=1
+            )
+            self.assertFalse(pending)
+            # Only the processor still doing cleanup should be retained.
+            self.assertEqual(len(worker.processing), 1)
+        finally:
+            release.set()
+            if not worker.closed:
+                await worker.close(force=True)
+            await runner
+            await asyncio.gather(*worker.processing)
+
+        self.assertFalse(worker.processing)
+
     async def test_close_waits_for_job_fetched_while_closing(self):
         queue = Queue(queueName, {"prefix": prefix})
         await queue.add("test", {"idx": 0})

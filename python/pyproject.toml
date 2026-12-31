@@ -31,8 +31,8 @@ dev = [
     "pre-commit==4.7.0",
     "build==1.6.1",
     "types-redis==4.6.0.20241004",
-    "pipenv==2026.12.1",
-    "virtualenv==21.15.9",
+    "pipenv==2026.12.2",
+    "virtualenv==21.15.10",
     "virtualenv-clone==0.5.7"
 ]
 test = [

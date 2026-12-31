@@ -7,7 +7,7 @@ description: >-
 
 # Introduction
 
-BullMQ is an open source library for running background jobs and message queues on top of Redis™ or PostgreSQL. One part of your application adds jobs to a queue, and workers, in the same process or in any number of other processes and machines, process them. BullMQ takes care of delivering every job, retrying the ones that fail, and of delays, priorities, rate limits and schedules.
+BullMQ™ is an open source library for running background jobs and message queues on top of Redis™ or PostgreSQL. One part of your application adds jobs to a queue, and workers, in the same process or in any number of other processes and machines, process them. BullMQ takes care of delivering every job, retrying the ones that fail, and of delays, priorities, rate limits and schedules.
 
 BullMQ is based on 4 classes that together can be used to resolve many different problems. These classes are [_**Queue**_](https://docs.bullmq.io/api/classes/v6.Queue.html), [_**Worker**_](https://docs.bullmq.io/api/classes/v6.Worker.html), [_**QueueEvents**_](https://docs.bullmq.io/api/classes/v6.QueueEvents.html) and [_**FlowProducer**_](https://docs.bullmq.io/api/classes/v6.FlowProducer.html).
 
