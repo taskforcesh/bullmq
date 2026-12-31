@@ -930,6 +930,50 @@ describe('connection', () => {
     });
   });
 
+  describe('stringNumbers', () => {
+    it('should throw exception if using stringNumbers with ioredis', async () => {
+      const connection = new IORedis({
+        host: redisHost,
+        stringNumbers: true,
+      });
+
+      expect(() => new QueueBase(queueName, { connection })).toThrow(
+        'BullMQ: the ioredis option stringNumbers is not supported, use a connection without it.',
+      );
+      await connection.disconnect();
+    });
+
+    it('should throw exception if using stringNumbers with ioredis in cluster mode', async () => {
+      const connection = new IORedis.Cluster(
+        [{ host: '10.0.6.161', port: 7379 }],
+        {
+          redisOptions: { stringNumbers: true },
+          natMap: {},
+        },
+      );
+
+      expect(() => new QueueBase(queueName, { connection })).toThrow(
+        'BullMQ: the ioredis option stringNumbers is not supported, use a connection without it.',
+      );
+      await connection.disconnect();
+    });
+
+    it('should turn stringNumbers off in redis options', async () => {
+      const queue = new Queue(queueName, {
+        connection: { host: redisHost, stringNumbers: true },
+      });
+
+      await queue.add('test', {});
+      await queue.pause();
+
+      expect(await queue.isPaused()).toBe(true);
+      expect(await queue.count()).toBe(1);
+
+      await queue.obliterate();
+      await queue.close();
+    });
+  });
+
   describe('blocking', () => {
     it('should override maxRetriesPerRequest: null as redis options', async () => {
       if (redisHost === 'localhost') {

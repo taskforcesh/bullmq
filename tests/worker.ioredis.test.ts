@@ -9,7 +9,7 @@ import {
 } from 'vitest';
 import * as sinon from 'sinon';
 
-import { Queue, Worker, raw2NextJobData } from '../src/classes';
+import { Queue, Worker } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
 import { delay, randomUUID, removeAllQueueData } from '../src/utils';
 import { createTestConnection } from './utils/connection-factory';
@@ -36,7 +36,7 @@ describe('workers (ioredis-only)', () => {
     await connection.quit();
   });
 
-  it('ignores empty replies with stringNumbers enabled (#3518)', async () => {
+  it('does not get a job from an empty queue when stringNumbers is set (#3518)', async () => {
     const queue = new Queue(queueName, { connection, prefix });
     const worker = new Worker(queueName, null, {
       connection: {
@@ -61,15 +61,6 @@ describe('workers (ioredis-only)', () => {
       await worker.close();
       await queue.close();
     }
-  });
-
-  it('keeps timing fields when stringNumbers returns a zero marker', () => {
-    expect(raw2NextJobData(['0', '0', '120', '0'])).toEqual([
-      null,
-      '0',
-      '120',
-      '0',
-    ]);
   });
 
   describe('when the blocking connection is parked in "reconnecting" (#4585)', () => {

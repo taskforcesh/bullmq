@@ -487,6 +487,8 @@ For more details, refer to the [persistent connections](https://docs.bullmq.io/b
 
 {% hint style="danger" %}
 When using ioredis connections, be careful not to use the "keyPrefix" option in [ioredis](https://redis.github.io/ioredis/interfaces/CommonRedisOptions.html#keyPrefix) as this option is not compatible with BullMQ, which provides its own key prefixing mechanism by using [prefix](https://docs.bullmq.io/api/interfaces/v6.QueueOptions.html#prefix) option.
+
+The "stringNumbers" option is not compatible with BullMQ either, as it expects numbers in the replies from Redis.
 {% endhint %}
 
 If you can afford many connections, by all means just use them. Redis connections have quite low overhead, so you should not need to care about reusing connections unless your service provider imposes hard limitations.
