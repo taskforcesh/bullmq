@@ -66,7 +66,7 @@ function lookupStrategy(
   backoff: BackoffOptions,
   customStrategy?: BackoffStrategy,
 ): BackoffStrategy {
-  if (backoff.type in Backoffs.builtinStrategies) {
+  if (Object.prototype.hasOwnProperty.call(Backoffs.builtinStrategies, backoff.type)) {
     return Backoffs.builtinStrategies[backoff.type](
       backoff.delay!,
       backoff.jitter,
