@@ -7,6 +7,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import { after } from './utils/lodash';
@@ -632,5 +633,119 @@ describe('events', () => {
 
     await completed;
     await worker.close();
+  });
+
+  it('resolves initial $ cursor once and delivers events published between reads', async () => {
+    const localQueueName = `qe-between-reads-${randomUUID()}`;
+    const localQueue = new Queue(localQueueName, { connection, prefix });
+    const localEvents = new QueueEvents(localQueueName, {
+      connection,
+      prefix,
+      autorun: false,
+      blockingTimeout: 100,
+    });
+    const backend = localEvents.getBackend();
+    const realReadEvents = backend.readEvents.bind(backend);
+    let addedJobId: string | undefined;
+    const readSpy = vi
+      .spyOn(backend, 'readEvents')
+      .mockImplementation(async (id, timeout) => {
+        expect(id).not.toBe('$');
+        const res = await realReadEvents(id, timeout);
+        if (!res && !addedJobId) {
+          const job = await localQueue.add('hello', {});
+          addedJobId = job.id;
+        }
+        return res;
+      });
+
+    const received = new Promise<string>(resolve => {
+      localEvents.once('added', ({ jobId }) => resolve(jobId));
+    });
+    const runPromise = localEvents.run().catch(() => {});
+
+    await localEvents.waitForInitialCursor();
+    expect(localEvents.getLastProcessedEventId()).toBe('0-0');
+
+    const gotId = await received;
+    expect(gotId).toBe(addedJobId);
+    expect(readSpy).toHaveBeenCalled();
+
+    await localEvents.close();
+    await runPromise;
+    await localQueue.close();
+    await cleanupQueue(localQueueName);
+  });
+
+  it('handles explicit lastEventId, missing getLastEventId, fence waiters, and run failures', async () => {
+    const localQueueName = `qe-fence-${randomUUID()}`;
+    const explicitEvents = new QueueEvents(localQueueName, {
+      connection,
+      prefix,
+      autorun: false,
+      lastEventId: '100-5',
+    });
+    // Before run() starts, waitForInitialCursor resolves immediately.
+    await expect(
+      explicitEvents.waitForInitialCursor(),
+    ).resolves.toBeUndefined();
+    const explicitRun = explicitEvents.run().catch(() => {});
+    await explicitEvents.waitForInitialCursor();
+    expect(explicitEvents.getLastProcessedEventId()).toBe('100-5');
+    // Already reached returns immediately.
+    await expect(
+      explicitEvents.waitForEventId('100-5'),
+    ).resolves.toBeUndefined();
+    await expect(
+      explicitEvents.waitForEventId('100-2'),
+    ).resolves.toBeUndefined();
+    // Advancing resolves only matching waiters and ignores stale ids.
+    const lowWait = explicitEvents.waitForEventId('100-8');
+    const highWait = explicitEvents.waitForEventId('100-12');
+    (explicitEvents as any).advanceProcessedEventId('100-9');
+    (explicitEvents as any).advanceProcessedEventId('100-1');
+    expect(explicitEvents.getLastProcessedEventId()).toBe('100-9');
+    await expect(lowWait).resolves.toBeUndefined();
+    // Closing flushes remaining fence waiters.
+    await explicitEvents.close();
+    await explicitRun;
+    await expect(highWait).resolves.toBeUndefined();
+
+    // Backend without getLastEventId still resolves cursorReady inside consumeEvents.
+    const noGetEvents = new QueueEvents(localQueueName, {
+      connection,
+      prefix,
+      autorun: false,
+    });
+    const noGetBackend = noGetEvents.getBackend();
+    noGetBackend.getLastEventId = undefined;
+    let enteredRead!: () => void;
+    const readStarted = new Promise<void>(r => (enteredRead = r));
+    vi.spyOn(noGetBackend, 'readEvents').mockImplementationOnce(async () => {
+      enteredRead();
+      return null as any;
+    });
+    const noGetRun = noGetEvents.run().catch(() => {});
+    await readStarted;
+    await expect(noGetEvents.waitForInitialCursor()).resolves.toBeUndefined();
+    expect(noGetEvents.getLastProcessedEventId()).toBeNull();
+    await noGetEvents.close();
+    await noGetRun;
+    delete noGetBackend.getLastEventId;
+
+    // run() error resolves cursorReady and flushes fence waiters.
+    const errEvents = new QueueEvents(localQueueName, {
+      connection,
+      prefix,
+      autorun: false,
+    });
+    vi.spyOn(errEvents.getBackend(), 'setName').mockRejectedValueOnce(
+      new Error('setName boom'),
+    );
+    const pendingFence = errEvents.waitForEventId('999-9');
+    await expect(errEvents.run()).rejects.toThrow('setName boom');
+    await expect(errEvents.waitForInitialCursor()).resolves.toBeUndefined();
+    await expect(pendingFence).resolves.toBeUndefined();
+    await errEvents.close();
   });
 });

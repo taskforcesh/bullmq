@@ -232,6 +232,118 @@ describe('PostgreSQL Worker (end-to-end)', () => {
     await queue.close();
   });
 
+  it('reconciles waitUntilFinished when removeOnComplete/removeOnFail race with isFinished', async () => {
+    const qname = `wq-5526-${randomUUID()}`;
+    const queue = new Queue(qname, { connection: {} });
+    const queueEvents = new QueueEvents(qname, { connection: {} });
+    const backend = queue.getBackend();
+
+    expect(await backend.getLastEventId!()).toBe('0');
+
+    let finish!: (mode: 'ok' | 'fail') => void;
+    let started!: () => void;
+    const worker = new Worker(
+      qname,
+      () =>
+        new Promise((resolve, reject) => {
+          finish = mode =>
+            mode === 'ok' ? resolve('pg-ok') : reject(new Error('pg-boom'));
+          started();
+        }),
+      { connection: {}, drainDelay: 1 },
+    );
+    await queueEvents.waitUntilReady();
+    await worker.waitUntilReady();
+    await queueEvents.waitForInitialCursor();
+
+    // removeOnComplete race: force isFinished to report missing key right
+    // after the job finishes and check reconciliation returns 'pg-ok'.
+    const active1 = new Promise<void>(r => (started = r));
+    const job1 = await queue.add('ok', {}, { removeOnComplete: true });
+    await active1;
+    const cursor1 = queueEvents.getLastProcessedEventId()!;
+    const completed1 = new Promise<void>(r =>
+      queueEvents.once(`completed:${job1.id}`, () => r()),
+    );
+    const origIsFinished = backend.isFinished.bind(backend);
+    vi.spyOn(backend, 'isFinished').mockImplementationOnce(async id => {
+      finish('ok');
+      // Wait briefly until the DB row is gone while bypassing QueueEvents.
+      while ((await origIsFinished(id, false)) !== -1) {
+        await new Promise(r => setTimeout(r, 2));
+      }
+      return [-1, `Missing key for job ${queue.toKey(id)}. isFinished`];
+    });
+    expect(await job1.waitUntilFinished(queueEvents, 5000)).toBe('pg-ok');
+    await completed1;
+    expect(await backend.getLastFinishedEvent!(job1.id!, cursor1)).toEqual({
+      status: 'completed',
+      returnvalue: '"pg-ok"',
+    });
+
+    // removeOnFail race: must reject with 'pg-boom', never Missing key.
+    const active2 = new Promise<void>(r => (started = r));
+    const job2 = await queue.add('fail', {}, { removeOnFail: true });
+    await active2;
+    const cursor2 = queueEvents.getLastProcessedEventId()!;
+    const failed2 = new Promise<void>(r =>
+      queueEvents.once(`failed:${job2.id}`, () => r()),
+    );
+    vi.spyOn(backend, 'isFinished').mockImplementationOnce(async id => {
+      finish('fail');
+      while ((await origIsFinished(id, false)) !== -1) {
+        await new Promise(r => setTimeout(r, 2));
+      }
+      return [-1, `Missing key for job ${queue.toKey(id)}. isFinished`];
+    });
+    await expect(job2.waitUntilFinished(queueEvents, 5000)).rejects.toThrow(
+      'pg-boom',
+    );
+    await failed2;
+    expect(await backend.getLastFinishedEvent!(job2.id!, cursor2)).toEqual({
+      status: 'failed',
+      failedReason: 'pg-boom',
+    });
+
+    // Custom jobId reuse: complete -> re-add -> remove must report missing.
+    const reuseActive = new Promise<void>(r => (started = r));
+    const reused1 = await queue.add(
+      'reuse',
+      {},
+      { jobId: 'pg-reuse', removeOnComplete: true },
+    );
+    await reuseActive;
+    const reuseCursor = queueEvents.getLastProcessedEventId()!;
+    const reusedDone = new Promise<void>(r =>
+      queueEvents.once(`completed:${reused1.id}`, () => r()),
+    );
+    finish('ok');
+    await reusedDone;
+
+    await queue.pause();
+    const reused2 = await queue.add('reuse', {}, { jobId: 'pg-reuse' });
+    await reused2.remove();
+    expect(
+      await backend.getLastFinishedEvent!('pg-reuse', reuseCursor),
+    ).toEqual({ status: 'missing' });
+    expect(await backend.getLastFinishedEvent!('no-such-job', '0')).toEqual({
+      status: 'missing',
+    });
+
+    await backend.publishEvent(
+      { event: 'failed', jobId: 'pg-empty-fail' },
+      100,
+    );
+    expect(await backend.getLastFinishedEvent!('pg-empty-fail', '0')).toEqual({
+      status: 'failed',
+      failedReason: '',
+    });
+
+    await worker.close();
+    await queueEvents.close();
+    await queue.close();
+  });
+
   it('does not spin while the queue is at its global concurrency limit', async () => {
     const qname = `wq-${randomUUID()}`;
     const queue = new Queue(qname, { connection: {} });

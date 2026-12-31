@@ -181,6 +181,16 @@ export interface IRedisClient {
   ): Promise<any>;
 
   /**
+   * Read stream entries in reverse order between `end` and `start`.
+   */
+  xrevrange?(
+    key: string,
+    end: string,
+    start: string,
+    ...args: any[]
+  ): Promise<any>;
+
+  /**
    * Trim a stream.
    *
    * @param key       - Stream key

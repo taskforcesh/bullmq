@@ -500,3 +500,26 @@ export function withDetachedContext<T>(
 
   return contextManager.with(contextManager.root(), callback);
 }
+
+/**
+ * Compares two event stream IDs numerically.
+ *
+ * Supports both Redis stream IDs (`"<ms>-<seq>"`) and PostgreSQL monotonic
+ * bigint IDs (`"<seq>"`). Returns `-1` if `a < b`, `0` if equal, or `1` if
+ * `a > b`.
+ */
+export function compareEventIds(a: string, b: string): -1 | 0 | 1 {
+  const [aHi = '0', aLo = '0'] = a.split('-');
+  const [bHi = '0', bLo = '0'] = b.split('-');
+  const aHiBig = BigInt(aHi);
+  const bHiBig = BigInt(bHi);
+  if (aHiBig !== bHiBig) {
+    return aHiBig < bHiBig ? -1 : 1;
+  }
+  const aLoBig = BigInt(aLo);
+  const bLoBig = BigInt(bLo);
+  if (aLoBig !== bLoBig) {
+    return aLoBig < bLoBig ? -1 : 1;
+  }
+  return 0;
+}

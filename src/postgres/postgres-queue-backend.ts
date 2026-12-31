@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import {
   DependenciesOpts,
+  FinishedEventLookup,
   IQueueBackend,
   JobJson,
   MinimalJob,
@@ -2106,6 +2107,37 @@ export class PostgresQueueBackend
     return [
       ['events', events.map(e => [e.id, e.fields] as [string, string[]])],
     ] as unknown as StreamReadRaw;
+  }
+
+  async getLastEventId(): Promise<string> {
+    const { rows } = await this.run<{ max: string }>('read_events_max', [
+      this.queueName,
+    ]);
+    return String(rows[0].max);
+  }
+
+  async getLastFinishedEvent(
+    jobId: string,
+    afterId: string,
+  ): Promise<FinishedEventLookup> {
+    const { rows } = await this.run<{ event: string; data: any }>(
+      'find_finished_event',
+      [this.queueName, afterId, jobId],
+    );
+    const row = rows[0];
+    if (!row) {
+      return { status: 'missing' };
+    }
+    if (row.event === 'completed') {
+      return { status: 'completed', returnvalue: row.data?.returnvalue };
+    }
+    if (row.event === 'failed') {
+      return {
+        status: 'failed',
+        failedReason: row.data?.failedReason ?? '',
+      };
+    }
+    return { status: 'missing' };
   }
 
   private async fetchEvents(

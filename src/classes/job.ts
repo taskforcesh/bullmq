@@ -1132,6 +1132,7 @@ export class Job<
     const jobId = this.id;
     return new Promise<any>((resolve, reject) => {
       let timeout: NodeJS.Timeout;
+      let settled = false;
       if (ttl) {
         timeout = setTimeout(
           () =>
@@ -1145,11 +1146,13 @@ export class Job<
       }
 
       function onCompleted(args: any) {
+        settled = true;
         removeListeners();
         resolve(args.returnvalue);
       }
 
       function onFailed(args: any) {
+        settled = true;
         removeListeners();
         reject(new Error(args.failedReason || args));
       }
@@ -1172,21 +1175,64 @@ export class Job<
       // during setup cannot be missed.
       const checkFinished = async () => {
         await queueEvents.waitUntilReady();
+        if (settled) {
+          return;
+        }
+        await queueEvents.waitForInitialCursor?.();
+        if (settled) {
+          return;
+        }
         const [status, result] = (await this.backend.isFinished(
           jobId,
           true,
         )) as [number, string];
-        const finished = status != 0;
-        if (finished) {
-          if (status == -1 || status == 2) {
-            onFailed({ failedReason: result });
-          } else {
-            onCompleted({ returnvalue: getReturnValue(result) });
+        if (settled) {
+          return;
+        }
+        if (status === 0) {
+          return;
+        }
+        if (status === 1) {
+          onCompleted({ returnvalue: getReturnValue(result) });
+          return;
+        }
+        if (status === 2) {
+          onFailed({ failedReason: result });
+          return;
+        }
+
+        // status === -1: a job with removeOnComplete/removeOnFail writes its
+        // terminal event and deletes its key atomically, so reconcile strictly
+        // after QueueEvents' processed cursor before reporting a missing key.
+        const afterId = queueEvents.getLastProcessedEventId?.();
+        if (afterId && this.backend.getLastFinishedEvent) {
+          const lookup = await this.backend.getLastFinishedEvent(
+            jobId,
+            afterId,
+          );
+          if (settled) {
+            return;
+          }
+          if (lookup.status === 'completed') {
+            onCompleted({ returnvalue: getReturnValue(lookup.returnvalue) });
+            return;
+          }
+          if (lookup.status === 'failed') {
+            onFailed({ failedReason: lookup.failedReason });
+            return;
+          }
+          if (lookup.status === 'unknown') {
+            await queueEvents.waitForEventId?.(lookup.oldestScannedId);
+            if (settled) {
+              return;
+            }
           }
         }
+        onFailed({ failedReason: result });
       };
 
       checkFinished().catch(err => {
+        settled = true;
         removeListeners();
         reject(err);
       });
