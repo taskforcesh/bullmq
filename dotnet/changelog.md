@@ -1,3 +1,9 @@
+## [1.4.3](https://github.com/taskforcesh/bullmq/compare/vnet1.4.2...vnet1.4.3) (2026-12-31)
+
+### Bug Fixes
+
+* **drain:** keep job scheduler jobs in wait and paused lists (python) (elixir) (rust) (dotnet) (golang) ([#5240](https://github.com/taskforcesh/bullmq/issues/5240)) ([cae5f0a](https://github.com/taskforcesh/bullmq/commit/cae5f0a989f357d0b8de95e0213f80dce7623aad))
+
 ## [1.4.1](https://github.com/taskforcesh/bullmq/compare/vnet1.4.0...vnet1.4.1) (2026-12-19)
 
 ### Bug Fixes
