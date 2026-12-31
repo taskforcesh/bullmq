@@ -113,7 +113,13 @@ export class Child extends EventEmitter {
       parent.removeAllListeners();
       this.removeAllListeners();
     });
-    parent.on('error', (...args) => this.emit('error', ...args));
+    parent.on('error', (...args) => {
+      // Emitting 'error' without listeners throws, which would crash the whole
+      // process, e.g. when an idle child fails.
+      if (this.listenerCount('error') > 0) {
+        this.emit('error', ...args);
+      }
+    });
     parent.on('message', (...args) => this.emit('message', ...args));
     parent.on('close', (...args) => this.emit('close', ...args));
 
@@ -200,6 +206,7 @@ export class Child extends EventEmitter {
         }
         this.off('message', onMessageHandler);
         this.off('close', onCloseHandler);
+        this.off('error', onErrorHandler);
       };
 
       const onCloseHandler = (code: number, signal: number) => {
@@ -212,16 +219,29 @@ export class Child extends EventEmitter {
         );
         this.off('message', onMessageHandler);
         this.off('close', onCloseHandler);
+        this.off('error', onErrorHandler);
+      };
+
+      const onErrorHandler = (err: Error) => {
+        reject(err);
+        this.off('message', onMessageHandler);
+        this.off('close', onCloseHandler);
+        this.off('error', onErrorHandler);
       };
 
       this.on('message', onMessageHandler);
       this.on('close', onCloseHandler);
+      this.on('error', onErrorHandler);
     });
 
-    await this.send({
-      cmd: ChildCommand.Init,
-      value: this.processFile,
-    });
+    // A child process without pid could not be spawned, the reason comes in its
+    // 'error' event.
+    if (!this.childProcess || this.childProcess.pid) {
+      await this.send({
+        cmd: ChildCommand.Init,
+        value: this.processFile,
+      });
+    }
     await onComplete;
   }
 

@@ -16,6 +16,8 @@ const sandbox = <T, R, N extends string>(
     let child: Child;
     let msgHandler: any;
     let exitHandler: any;
+    let errorHandler: any;
+    let childErrored = false;
     let abortHandler: (() => void) | undefined;
     try {
       const done: Promise<R> = new Promise((resolve, reject) => {
@@ -29,8 +31,14 @@ const sandbox = <T, R, N extends string>(
               );
             };
 
+            errorHandler = (err: Error) => {
+              childErrored = true;
+              reject(err);
+            };
+
             child = await childPool.retain(processFile);
             child.on('exit', exitHandler);
+            child.on('error', errorHandler);
 
             msgHandler = async (msg: ChildMessage) => {
               try {
@@ -172,8 +180,16 @@ const sandbox = <T, R, N extends string>(
       if (child) {
         child.off('message', msgHandler);
         child.off('exit', exitHandler);
+        child.off('error', errorHandler);
         if (child.exitCode === null && child.signalCode === null) {
-          childPool.release(child);
+          if (childErrored) {
+            // The child may be about to exit, so it must not be reused.
+            childPool.kill(child).catch(err => {
+              console.error('Failed to kill child after error:', err);
+            });
+          } else {
+            childPool.release(child);
+          }
         }
       }
     }
