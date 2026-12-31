@@ -253,9 +253,9 @@
     "minimatch": "11.0.25",
     "tar": "8.2.2",
     "yaml": "2.9.1",
-    "**/@npmcli/map-workspaces/glob": "15.0.10",
-    "**/@npmcli/package-json/glob": "15.0.10",
-    "**/cacache/glob": "15.0.10",
-    "**/npm/glob": "15.0.10"
+    "**/@npmcli/map-workspaces/glob": "15.0.14",
+    "**/@npmcli/package-json/glob": "15.0.14",
+    "**/cacache/glob": "15.0.14",
+    "**/npm/glob": "15.0.14"
   }
 }

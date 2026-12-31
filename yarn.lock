@@ -3139,12 +3139,12 @@ glob2base@0.0.12:
   dependencies:
     find-index "^0.1.1"
 
-glob@15.0.10, glob@^13.0.6, glob@^14.0.5:
-  version "15.0.10"
-  resolved "https://registry.yarnpkg.com/glob/-/glob-15.0.10.tgz#b718f407fbd519cff99f6e674f68fe9c7b9eeb5a"
-  integrity sha512-hl78sqljbrc9wePN2ymY7j+5MHz9cke4ts6N8mz319Iviiky46bDXhtP1mInQgxegnnF87aINzYCv+JKpPxA2Q==
+glob@15.0.14, glob@^13.0.6, glob@^14.0.5:
+  version "15.0.14"
+  resolved "https://registry.yarnpkg.com/glob/-/glob-15.0.14.tgz#334db03dabc19aad2046b582de9b3302373c2223"
+  integrity sha512-JkjkvDiWnQ5FkEJrS8ttopgKak3MZMshiBVQBEEiisSdiw1bcE8rGmAz/WkfLXNU9XljJwpWyqvZQIlyg5YTgw==
   dependencies:
-    minimatch "^11.0.22"
+    minimatch "^11.0.26"
     path-scurry "^4.1.5"
 
 glob@^14.0.3:
@@ -4154,7 +4154,7 @@ mimic-fn@^4.0.0:
   resolved "https://registry.yarnpkg.com/mimic-fn/-/mimic-fn-4.0.0.tgz#60a90550d5cb0b239cca65d893b1a53b29871ecc"
   integrity sha512-vqiC06CuhBTUdZH+RYl8sFrL096vA45Ok5ISO6sE/Mr1jRbGH4Csnhi8f3wKVl7x8mO4Au7Ir9D3Oyv1VYMFJw==
 
-minimatch@11.0.25, minimatch@^10.0.3, minimatch@^10.2.2, minimatch@^10.2.5, minimatch@^11.0.1, minimatch@^11.0.2, minimatch@^11.0.22, minimatch@^11.0.3, minimatch@^11.0.30, minimatch@^11.0.5, minimatch@^11.0.8, minimatch@^11.0.9:
+minimatch@11.0.25, minimatch@^10.0.3, minimatch@^10.2.2, minimatch@^10.2.5, minimatch@^11.0.1, minimatch@^11.0.2, minimatch@^11.0.26, minimatch@^11.0.3, minimatch@^11.0.30, minimatch@^11.0.5, minimatch@^11.0.8, minimatch@^11.0.9:
   version "11.0.25"
   resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.25.tgz#182edb173ab902f090fba5fc53bfe8937154745b"
   integrity sha512-Oru0C4Ixg+f5WOkcNlaA3a3ZSsLFuCcAlQ0WLA38XtPK55REJF5HwH2nU/c2uCwdDf4vpzrXsYQ/Bx4oigVlVA==

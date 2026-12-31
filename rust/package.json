@@ -64,6 +64,6 @@
   "resolutions": {
     "minimatch": "11.0.25",
     "tar": "8.2.2",
-    "**/npm/glob": "15.0.10"
+    "**/npm/glob": "15.0.14"
   }
 }
