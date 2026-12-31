@@ -112,6 +112,8 @@ Custom job ids must not contain the **:** separator as it will be translated in 
 
 {% hint style="danger" %}
 Custom job ids must not be strings that consist only of digits (for example `"123"`), as these collide with the format used for automatically generated ids. An `Error: Custom Id cannot be integers` will be thrown when adding such a job. If you need to use a numeric business identifier, add a non-digit prefix such as `"job-123"` or `"#123"`.
+
+Custom job ids must also not match the name of one of the keys that a queue uses internally, such as `wait`, `active` or `completed`. An `Error: Custom Id cannot be a reserved name` will be thrown when adding such a job. If your ids come from user input, add a fixed prefix such as `"user-"` to them.
 {% endhint %}
 
 ## Read more:

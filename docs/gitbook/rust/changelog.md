@@ -1,3 +1,21 @@
+## [1.5.6](https://github.com/taskforcesh/bullmq/compare/vrs1.5.5...vrs1.5.6) (2026-12-30)
+
+### Bug Fixes
+
+* **deps:** update security patches [rust] [security] ([#5446](https://github.com/taskforcesh/bullmq/issues/5446)) ([aa143dd](https://github.com/taskforcesh/bullmq/commit/aa143ddab9d4846359a1b159b143b43807b94eb3))
+
+## [1.5.5](https://github.com/taskforcesh/bullmq/compare/vrs1.5.4...vrs1.5.5) (2026-12-28)
+
+### Bug Fixes
+
+* **deps:** update crate redis to v1.8.4 [rust] ([#5306](https://github.com/taskforcesh/bullmq/issues/5306)) ([db68bde](https://github.com/taskforcesh/bullmq/commit/db68bdeec94b222a59c2d00dc6b60746a777ed95))
+* **deps:** update crate serde to v1.0.230 [rust] ([#5319](https://github.com/taskforcesh/bullmq/issues/5319)) ([e00709f](https://github.com/taskforcesh/bullmq/commit/e00709f682a4b124cb7f87d3db45cc731a8b91bb))
+* **deps:** update security patches [rust] [security] ([#5327](https://github.com/taskforcesh/bullmq/issues/5327)) ([2848c35](https://github.com/taskforcesh/bullmq/commit/2848c35a71d42517cfe83aeddfe5e1f9b1443cb4))
+* **deps:** update security patches [rust] [security] [rust] ([#5414](https://github.com/taskforcesh/bullmq/issues/5414)) ([3b17da8](https://github.com/taskforcesh/bullmq/commit/3b17da834880187057f2dc040cc5ce50ac763616))
+* **deps:** update security patches [security] [rust] ([#5340](https://github.com/taskforcesh/bullmq/issues/5340)) ([c1268dc](https://github.com/taskforcesh/bullmq/commit/c1268dc84a322d5c595b5786a977dee84d420bf6))
+* **rate-limit:** use global duration over worker limiter (python) (elixir) (rust) (dotnet) (golang) ([#5330](https://github.com/taskforcesh/bullmq/issues/5330)) ([d4d5367](https://github.com/taskforcesh/bullmq/commit/d4d536705f40f6d7da6b83e1cebd3d00c8174c6f))
+* **worker:** never block for less than 2ms [python] [elixir] [rust] [golang] ([#5423](https://github.com/taskforcesh/bullmq/issues/5423)) ref [#3516](https://github.com/taskforcesh/bullmq/issues/3516) ([25cecd9](https://github.com/taskforcesh/bullmq/commit/25cecd9922af15710f064361af69d2ba72b74ae8))
+
 ## [1.5.4](https://github.com/taskforcesh/bullmq/compare/vrs1.5.3...vrs1.5.4) (2026-12-08)
 
 

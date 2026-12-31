@@ -1,5 +1,5 @@
 -- BullMQ PostgreSQL backend: promote due delayed jobs without waiting for row
--- locks (schema version 14).
+-- locks (schema version 15).
 --
 -- move_to_active starts by promoting every due delayed job with one multi-row
 -- UPDATE. That UPDATE waited for each row another transaction had locked, in
