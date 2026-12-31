@@ -38,9 +38,46 @@ pub(crate) fn validate_prefix(prefix: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Whether a custom job id would share its key with one of the queue's own keys.
+///
+/// Ids starting with `repeat:` are only accepted in the form used by job
+/// schedulers, `repeat:<schedulerId>:<timestamp in ms>`.
+fn is_reserved_job_id(job_id: &str) -> bool {
+    if matches!(
+        job_id,
+        "active"
+            | "wait"
+            | "waiting-children"
+            | "paused"
+            | "id"
+            | "delayed"
+            | "prioritized"
+            | "stalled-check"
+            | "completed"
+            | "failed"
+            | "stalled"
+            | "repeat"
+            | "limiter"
+            | "meta"
+            | "events"
+            | "pc"
+            | "marker"
+            | "priority"
+    ) {
+        return true;
+    }
+    match job_id.split_once(':') {
+        Some(("metrics" | "de" | "dn", _)) => true,
+        Some(("repeat", rest)) => !rest.split_once(':').is_some_and(|(_, millis)| {
+            millis.len() == 13 && millis.bytes().all(|b| b.is_ascii_digit())
+        }),
+        _ => false,
+    }
+}
+
 /// Validate a custom job id, mirroring `Job.validateOptions` in BullMQ Node.js.
 ///
-/// Two restrictions apply:
+/// Three restrictions apply:
 ///
 /// * Integer ids are rejected. The add scripts bump the automatic id counter
 ///   even when a custom id is supplied, so an automatically added job would
@@ -50,6 +87,8 @@ pub(crate) fn validate_prefix(prefix: &str) -> Result<(), Error> {
 ///   (`{prefix}:{queueName}:{jobId}`), so a `:` in the id makes that key
 ///   ambiguous to parse back. Node.js keeps an exception for legacy repeatable
 ///   job ids, which always have exactly three `:`-separated segments.
+/// * Ids that match the name of a queue key, such as `wait`, are rejected because
+///   the job would be stored at that key.
 pub(crate) fn validate_custom_job_id(job_id: &str) -> Result<(), Error> {
     if job_id.is_empty() {
         return Ok(());
@@ -63,6 +102,11 @@ pub(crate) fn validate_custom_job_id(job_id: &str) -> Result<(), Error> {
         return Err(Error::InvalidConfig(
             "Custom Id cannot contain :".to_string(),
         ));
+    }
+    if is_reserved_job_id(job_id) {
+        return Err(Error::InvalidConfig(format!(
+            "Custom Id cannot be a reserved name: {job_id}"
+        )));
     }
     Ok(())
 }
@@ -457,6 +501,27 @@ mod tests {
 
         let err = validate_custom_job_id("a:b:c:d").unwrap_err();
         assert!(matches!(err, Error::InvalidConfig(_)));
+    }
+
+    #[test]
+    fn rejects_reserved_custom_job_ids() {
+        for job_id in [
+            "wait",
+            "active",
+            "priority",
+            "metrics:completed:data",
+            "de:some:id",
+            "dn:some:id",
+            "repeat:tenant:task",
+        ] {
+            let err = validate_custom_job_id(job_id).unwrap_err();
+            assert!(
+                matches!(&err, Error::InvalidConfig(msg)
+                    if msg == &format!("Custom Id cannot be a reserved name: {job_id}")),
+                "got: {err}"
+            );
+        }
+        assert!(validate_custom_job_id("user-wait").is_ok());
     }
 
     #[test]

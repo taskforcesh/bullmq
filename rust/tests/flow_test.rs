@@ -5374,6 +5374,57 @@ async fn flow_add_rejects_invalid_custom_job_ids() {
 }
 
 #[tokio::test]
+async fn flow_rejects_reserved_custom_job_ids() {
+    let prefix = "bf-test";
+    let flow = test_flow_producer(prefix).await;
+    let name = test_queue_name();
+    let queue = Queue::with_options(
+        &name,
+        QueueOptions {
+            connection: test_connection(),
+            prefix: prefix.to_string(),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let node = |job_id: Option<&str>, children: Option<Vec<FlowJob>>| FlowJob {
+        name: "job".to_string(),
+        queue_name: name.clone(),
+        data: serde_json::json!({}),
+        opts: job_id.map(|id| JobOptions {
+            job_id: Some(id.to_string()),
+            ..Default::default()
+        }),
+        prefix: None,
+        children,
+    };
+    let bad_child = || node(None, Some(vec![node(Some("wait"), None)]));
+
+    let errors = [
+        flow.add(node(Some("wait"), None)).await.err(),
+        flow.add(bad_child()).await.err(),
+        // The valid flow comes first: it must not be added either.
+        flow.add_bulk(vec![node(None, None), bad_child()])
+            .await
+            .err(),
+    ];
+    for err in errors {
+        let err = err.expect("the flow should be rejected");
+        assert!(
+            err.to_string()
+                .contains("Custom Id cannot be a reserved name: wait"),
+            "got: {err}"
+        );
+    }
+    let counts = queue.get_job_counts().await.unwrap();
+    assert_eq!((counts.waiting, counts.waiting_children), (0, 0));
+
+    queue.close().await;
+    flow.close().await;
+}
+
+#[tokio::test]
 async fn get_flow_returns_children_with_legacy_repeat_job_ids() {
     // Legacy repeatable ids (`repeat:<schedulerId>:<millis>`) are the one custom
     // id shape allowed to contain `:`. Prefixes and queue names never do, so the

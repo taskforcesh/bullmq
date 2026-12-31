@@ -5,8 +5,9 @@ https://bbc.github.io/cloudfit-public-docs/asyncio/testing.html
 """
 
 from asyncio import Future
+from enum import Enum
 import redis.asyncio as redis
-from bullmq import Queue, Worker, Job
+from bullmq import FlowProducer, Queue, Worker, Job
 from uuid import uuid4
 
 import asyncio
@@ -31,6 +32,41 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
         queue = Queue(queueName, {"connection": "redis://localhost:6379", "prefix": prefix})
 
         self.assertIsInstance(queue, Queue)
+        await queue.close()
+
+    async def test_reserved_custom_job_ids(self):
+        queue = Queue(queueName, {"prefix": prefix})
+        flow = FlowProducer({}, {"prefix": prefix})
+
+        for job_id in ["wait", "active", "priority", "metrics:completed:data",
+                       "de:some:id", "dn:some:id", "repeat:tenant:task"]:
+            opts = {"jobId": job_id}
+            message = f"Custom Id cannot be a reserved name: {job_id}"
+            with self.assertRaisesRegex(ValueError, message):
+                await queue.add("test-job", {}, opts)
+            with self.assertRaisesRegex(ValueError, message):
+                await queue.addBulk([
+                    {"name": "ok", "data": {}},
+                    {"name": "bad", "data": {}, "opts": opts},
+                ])
+            with self.assertRaisesRegex(ValueError, message):
+                await flow.add({
+                    "name": "root", "queueName": queueName,
+                    "children": [{"name": "child", "queueName": queueName, "opts": opts}],
+                })
+
+        class JobId(str, Enum):
+            WAIT = "wait"
+
+        with self.assertRaisesRegex(ValueError, "reserved name: wait"):
+            await queue.add("test-job", {}, {"jobId": JobId.WAIT})
+
+        # The queue is still usable
+        await queue.add("test-job", {}, {"jobId": "user-wait"})
+        await queue.add("test-job", {}, {"jobId": "repeat:scheduler-id:1700000000000"})
+        self.assertEqual(await queue.getJobCountByTypes("waiting"), 2)
+
+        await flow.close()
         await queue.close()
 
     async def test_add_job(self):

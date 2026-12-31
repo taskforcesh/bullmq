@@ -40,7 +40,7 @@ can override a queue default; `bullmq.Int64` and `bullmq.Bool` build them.
 
 | Option                             | Meaning                                                                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `JobID`                            | Custom id. Adding a job whose id exists does nothing and returns that id. Custom ids can't be integers nor contain `:`        |
+| `JobID`                            | Custom id. Adding an existing id does nothing and returns it. Can't be an integer, contain `:` or be a queue key like `wait`  |
 | `Delay`                            | Milliseconds before the job can be processed                                                                                  |
 | `Priority`                         | 1 (highest) to 2,097,151; 0 means no priority                                                                                 |
 | `LIFO`                             | Add the job to the front of the wait list                                                                                     |

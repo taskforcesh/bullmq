@@ -28,6 +28,7 @@ from bullmq.backends import create_backend
 from bullmq.error_code import ErrorCode
 from bullmq.event_emitter import EventEmitter
 from bullmq.job import Job
+from bullmq.queue_keys import validate_job_id
 from bullmq.types import QueueBaseOptions
 from bullmq.utils import get_parent_key
 
@@ -125,6 +126,7 @@ class FlowProducer(EventEmitter):
             opts=jobs_opts,
             job_id=job_id
         )
+        validate_job_id(job.id)
 
         node_children = node.get("children", [])
 

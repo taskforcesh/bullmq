@@ -9,11 +9,60 @@ namespace BullMQ;
  */
 class QueueKeys
 {
+    /**
+     * Names of the keys that a queue stores next to its job hashes. A job is
+     * stored at `<prefix>:<queue>:<jobId>`, so a custom job id must never match
+     * one of them.
+     */
+    private const RESERVED_JOB_IDS = [
+        'active',
+        'wait',
+        'waiting-children',
+        'paused',
+        'id',
+        'delayed',
+        'prioritized',
+        'stalled-check',
+        'completed',
+        'failed',
+        'stalled',
+        'repeat',
+        'limiter',
+        'meta',
+        'events',
+        'pc',
+        'marker',
+        'priority',
+    ];
+
     private string $prefix;
 
     public function __construct(string $prefix = 'bull')
     {
         $this->prefix = $prefix;
+    }
+
+    /**
+     * Check that a custom job id does not share its key with one of the queue's
+     * own keys. Ids starting with `repeat:` are only accepted in the form used by
+     * job schedulers, `repeat:<schedulerId>:<timestamp in ms>`.
+     *
+     * @throws \InvalidArgumentException If the id is reserved
+     */
+    public static function validateJobId(?string $jobId): void
+    {
+        if ($jobId === null) {
+            return;
+        }
+
+        if (
+            in_array($jobId, self::RESERVED_JOB_IDS, true)
+            || preg_match('/^(metrics|de|dn):/', $jobId) === 1
+            || (str_starts_with($jobId, 'repeat:')
+                && preg_match('/^repeat:[^:]*:[0-9]{13}\z/', $jobId) !== 1)
+        ) {
+            throw new \InvalidArgumentException("Custom Id cannot be a reserved name: {$jobId}");
+        }
     }
 
     /**

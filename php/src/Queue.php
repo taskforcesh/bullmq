@@ -118,6 +118,7 @@ class Queue
     public function add(string $name, mixed $data, JobOptions|array $opts = []): Job
     {
         $job = new Job($this, $name, $data, $opts);
+        QueueKeys::validateJobId($job->id);
 
         // Generate job ID if not provided
         if ($job->id === null) {
@@ -155,6 +156,7 @@ class Queue
             $opts = $jobData['opts'] ?? [];
 
             $job = new Job($this, $name, $data, $opts);
+            QueueKeys::validateJobId($job->id);
 
             if ($job->id === null) {
                 $job->id = $this->generateJobId();

@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace BullMQ;
 
 /// <summary>
@@ -38,6 +40,28 @@ public sealed class QueueKeys
 
     /// <summary>The queue's fully-qualified name (<c>"&lt;prefix&gt;:&lt;name&gt;"</c>).</summary>
     public string GetQueueQualifiedName(string name) => $"{Prefix}:{name}";
+
+    /// <summary>
+    /// Whether a custom job id would share its key with one of the queue's own keys,
+    /// which are stored next to the jobs (<c>"&lt;prefix&gt;:&lt;name&gt;:&lt;jobId&gt;"</c>).
+    /// Ids starting with <c>repeat:</c> are only accepted in the form used by job
+    /// schedulers, <c>repeat:&lt;schedulerId&gt;:&lt;timestamp in ms&gt;</c>.
+    /// </summary>
+    internal static bool IsReservedJobId(string jobId) =>
+        ReservedJobIds.Contains(jobId)
+        || jobId.StartsWith("metrics:", StringComparison.Ordinal)
+        || jobId.StartsWith("de:", StringComparison.Ordinal)
+        || jobId.StartsWith("dn:", StringComparison.Ordinal)
+        || (jobId.StartsWith("repeat:", StringComparison.Ordinal) && !SchedulerJobId.IsMatch(jobId));
+
+    private static readonly Regex SchedulerJobId = new(@"^repeat:[^:]*:[0-9]{13}\z", RegexOptions.CultureInvariant);
+
+    private static readonly HashSet<string> ReservedJobIds = new(StringComparer.Ordinal)
+    {
+        "active", "wait", "waiting-children", "paused", "id", "delayed",
+        "prioritized", "stalled-check", "completed", "failed", "stalled", "repeat",
+        "limiter", "meta", "events", "pc", "marker", "priority",
+    };
 
     private static readonly string[] KeyTypes =
     {

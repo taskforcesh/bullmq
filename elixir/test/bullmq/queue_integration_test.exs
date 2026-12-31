@@ -40,6 +40,35 @@ defmodule BullMQ.QueueIntegrationTest do
     {:ok, conn: conn_name, queue_name: queue_name, prefix: @test_prefix}
   end
 
+  describe "reserved custom job ids" do
+    test "are rejected and leave the queue usable", ctx do
+      opts = [connection: ctx.conn, prefix: ctx.prefix]
+      jobs = [{"ok", %{}, []}, {"bad", %{}, [job_id: "wait"]}]
+      reserved = {:error, {:invalid_job_id, "Custom Id cannot be a reserved name: wait"}}
+
+      assert Queue.add(ctx.queue_name, "job", %{}, [job_id: "wait"] ++ opts) == reserved
+      assert Queue.add_bulk(ctx.queue_name, jobs, opts) == reserved
+      assert Queue.add_bulk(ctx.queue_name, jobs, [pipeline: false] ++ opts) == reserved
+
+      {:ok, queue} = Queue.start_link([name: :reserved_ids_queue, queue: ctx.queue_name] ++ opts)
+      assert Queue.add(queue, "job", %{}, job_id: "wait") == reserved
+      assert Queue.add_bulk(queue, jobs, []) == reserved
+
+      flow = %{
+        name: "root",
+        queue_name: ctx.queue_name,
+        children: [%{name: "child", queue_name: ctx.queue_name, opts: %{job_id: "wait"}}]
+      }
+
+      assert BullMQ.FlowProducer.add(flow, opts) == reserved
+
+      assert {:ok, %Job{id: "user-wait"}} =
+               Queue.add(ctx.queue_name, "job", %{}, [job_id: "user-wait"] ++ opts)
+
+      assert {:ok, %{waiting: 1}} = Queue.get_counts(ctx.queue_name, opts)
+    end
+  end
+
   defp cleanup_queue_data(queue_name) do
     case Redix.start_link(@redis_url) do
       {:ok, cleanup_conn} ->

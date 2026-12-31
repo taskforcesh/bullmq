@@ -409,6 +409,10 @@ defmodule BullMQ.FlowProducer do
     # Generate job ID (like Node.js uses UUID)
     job_id = Map.get(opts, :job_id) || generate_id()
 
+    with {:error, _} = error <- Keys.validate_job_id(job_id) do
+      throw(error)
+    end
+
     ctx = Keys.new(queue_name, prefix: prefix)
     timestamp = System.system_time(:millisecond)
 

@@ -10,11 +10,51 @@ defmodule BullMQ.Keys do
 
   @default_prefix "bull"
 
+  # Names of the keys that a queue stores next to its job hashes. A job is stored
+  # at `<prefix>:<queue>:<job_id>`, so a custom job id must never match one of them.
+  @reserved_job_ids ~w(
+    active wait waiting-children paused id delayed prioritized stalled-check
+    completed failed stalled repeat limiter meta events pc marker priority
+  )
+
   @typedoc "Queue key context containing prefix and name"
   @type queue_context :: %{
           prefix: String.t(),
           name: String.t()
         }
+
+  @doc """
+  Checks that a custom job id does not share its key with one of the queue's own keys.
+
+  Ids starting with `repeat:` are only accepted in the form used by job schedulers,
+  `repeat:<scheduler_id>:<timestamp in ms>`.
+
+  ## Examples
+
+      iex> BullMQ.Keys.validate_job_id("user-wait")
+      :ok
+
+      iex> BullMQ.Keys.validate_job_id("wait")
+      {:error, {:invalid_job_id, "Custom Id cannot be a reserved name: wait"}}
+  """
+  @spec validate_job_id(term()) :: :ok | {:error, {:invalid_job_id, String.t()}}
+  def validate_job_id(nil), do: :ok
+
+  def validate_job_id(job_id) do
+    id = to_string(job_id)
+
+    if reserved_job_id?(id) do
+      {:error, {:invalid_job_id, "Custom Id cannot be a reserved name: #{id}"}}
+    else
+      :ok
+    end
+  end
+
+  defp reserved_job_id?("repeat:" <> _ = id), do: not (id =~ ~r/\Arepeat:[^:]*:[0-9]{13}\z/)
+
+  defp reserved_job_id?(id) do
+    id in @reserved_job_ids or String.starts_with?(id, ["metrics:", "de:", "dn:"])
+  end
 
   @doc """
   Creates a new queue context for key generation.
