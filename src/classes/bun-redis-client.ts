@@ -45,10 +45,15 @@ function normalizeScriptArgs(args: any[]): any[] {
  * Returns true when the error is one that Bun's Redis client throws because
  * the underlying TCP connection has been closed or is in the process of being
  * closed (either intentionally via disconnect()/quit() or unexpectedly).
+ *
+ * The code is checked first because the message varies between Bun versions: a
+ * refused connection is "Connection closed" in Bun 1.4 and "connect
+ * ECONNREFUSED <host>:<port>" in Bun 1.5.
  */
 function isBunConnectionClosedError(err: any): boolean {
   const msg: string = err?.message ?? '';
   return (
+    err?.code === 'ERR_REDIS_CONNECTION_CLOSED' ||
     msg === 'Socket closed unexpectedly' ||
     msg.startsWith('Connection closed') ||
     msg === 'Connection is closed.' ||

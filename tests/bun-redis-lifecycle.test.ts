@@ -51,13 +51,12 @@ class ControlledRaw {
     this.connectResolve();
   }
 
-  failConnect(): void {
-    this.onclose?.(new Error('Connection closed'));
-    this.connectReject(
-      Object.assign(new Error('Connection closed'), {
-        code: 'ERR_REDIS_CONNECTION_CLOSED',
-      }),
-    );
+  failConnect(message = 'Connection closed'): void {
+    const err = Object.assign(new Error(message), {
+      code: 'ERR_REDIS_CONNECTION_CLOSED',
+    });
+    this.onclose?.(err);
+    this.connectReject(err);
   }
 
   /** The next `duplicate()` rejects once, as a dropped connection during setup. */
@@ -150,6 +149,22 @@ async function connectedAdapter(created: ControlledRaw[]) {
 }
 
 describe('bun adapter connection lifecycle', () => {
+  it('a refused connection is a ConnectionClosedError whatever its message', async () => {
+    const raw = new ControlledRaw([]);
+    const adapter = createBunRedisClient(raw as any);
+    const errors: unknown[] = [];
+    adapter.on('error', err => errors.push(err));
+    try {
+      const connecting = adapter.connect();
+      await flush();
+      raw.failConnect('connect ECONNREFUSED 127.0.0.1:6379');
+      await expect(connecting).rejects.toBeInstanceOf(ConnectionClosedError);
+      expect(errors[0]).toBeInstanceOf(ConnectionClosedError);
+    } finally {
+      await adapter.quit();
+    }
+  });
+
   it('quit() cancels a duplicate that is still materializing', async () => {
     const created: ControlledRaw[] = [];
     const raw = new ControlledRaw(created);
