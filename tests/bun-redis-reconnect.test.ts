@@ -553,6 +553,9 @@ describe('bun adapter watchdog & reconnect recovery (#5385)', () => {
     const pending = dup.connect();
     await dup.quit();
 
+    // A new connect must not adopt the duplicate invalidated by quit().
+    await expect(dup.connect()).rejects.toBeInstanceOf(ConnectionClosedError);
+
     const lateRaw = new MockBunRaw(() => async () => {});
     lateRaw.connected = true;
     const closeSpy = vi.spyOn(lateRaw, 'close');
