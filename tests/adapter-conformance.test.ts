@@ -11,7 +11,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import { createClient } from 'redis';
-import { createNodeRedisClient } from '../src/classes';
+import { createNodeRedisClient, Queue } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
 import { Readable } from 'node:stream';
 
@@ -851,6 +851,57 @@ describe('Adapter Conformance', () => {
       const results = await Promise.all(gets);
       for (let i = 0; i < 10; i++) {
         expect(results[i]).toBe(String(i));
+      }
+    });
+  });
+  // =========================================================================
+  // Transaction script cache recovery
+  // =========================================================================
+  describe('Transaction script cache recovery', () => {
+    it('should recover addBulk after the server script cache is flushed', async () => {
+      // The transaction path queues EVALSHA calls, so a script cache emptied by
+      // a restart, a failover or SCRIPT FLUSH makes every one of them fail with
+      // NOSCRIPT. It has to recover the way the single-command path already does.
+      const raw = createClient({
+        socket: { host: redisHost, port: redisPort },
+      });
+      const adapter = createNodeRedisClient(raw);
+      await adapter.connect();
+
+      const queueName = `noscript-${process.pid}-${Date.now()}`;
+      const queue = new Queue(queueName, {
+        connection: adapter,
+        prefix: testPrefix,
+      });
+
+      try {
+        const before = await queue.addBulk([
+          { name: 'before-flush', data: { n: 1 } },
+        ]);
+        expect(before).toHaveLength(1);
+
+        await raw.scriptFlush();
+
+        const after = await queue.addBulk([
+          { name: 'after-flush-1', data: { n: 2 } },
+          { name: 'after-flush-2', data: { n: 3 } },
+        ]);
+        expect(after).toHaveLength(2);
+        expect(after.map(job => job.name)).toEqual([
+          'after-flush-1',
+          'after-flush-2',
+        ]);
+        expect(await queue.getJobCounts('wait')).toEqual({ wait: 3 });
+      } finally {
+        await queue.close();
+        await adapter.quit();
+        const [, keys] = await client.scan(0, {
+          MATCH: `${testPrefix}${queueName}:*`,
+          COUNT: 1000,
+        });
+        if (keys.length > 0) {
+          await client.del(...keys);
+        }
       }
     });
   });
