@@ -132,9 +132,10 @@ export const MIGRATIONS: readonly Migration[] = [
   {
     version: 15,
     name: '0015_add_job_status',
-    // Additive only: new `*_status` add functions. The existing add functions
-    // keep their signatures and results (they now delegate to the new ones),
-    // so instances on the previous code keep working.
+    // New `*_status` add functions, plus job locking in adds and removals.
+    // Existing functions keep their signatures and results (the add functions
+    // now delegate to the new ones), so instances on the previous code keep
+    // working.
     minClientVersion: 6,
     load: () => loadMigrationSql('0015_add_job_status.sql'),
   },

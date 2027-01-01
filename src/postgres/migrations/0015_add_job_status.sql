@@ -9,6 +9,19 @@
 --
 -- The previous functions keep their signatures and return the bare id, so
 -- instances still running the previous library code keep working.
+--
+-- A custom id is checked for existence before deduplication touches any state,
+-- so every path that inserts one takes its advisory lock first. Lock order:
+-- deduplication locks, then custom id locks in ascending key order.
+
+-- Lock key of a custom job id, to be used in the 'bullmq:jobid' lock space. Ids
+-- share 1024 locks per database, which bounds the lock table usage of a batch.
+CREATE FUNCTION job_id_lock_key(p_queue text, p_id text) RETURNS integer
+LANGUAGE sql
+SET search_path FROM CURRENT
+AS $$
+  SELECT hashtext(p_queue || ':' || p_id) & 1023;
+$$;
 
 -- ──────────────────────────────────────────────────────────────────────────
 -- add_job_unlocked_status
@@ -57,12 +70,26 @@ BEGIN
   IF v_id IS NULL OR v_id = '' THEN
     v_id := next_job_id(p_queue);
   ELSE
+    -- Held until commit, so that no other producer can insert this id between
+    -- the check below and our own insert.
+    PERFORM pg_advisory_xact_lock(
+      hashtext('bullmq:jobid'), job_id_lock_key(p_queue, v_id));
+
     -- An existing custom id wins over deduplication (as in Redis), so the dedup
-    -- key and its winner are left untouched. Read after the advisory lock to see
-    -- what the previous holder committed, and without locking the job row, which
-    -- must never be locked before the dedup row.
-    v_duplicated := EXISTS (
-      SELECT 1 FROM job WHERE queue = p_queue AND id = v_id);
+    -- key and its winner are left untouched. Read after the advisory locks to
+    -- see what their previous holders committed.
+    IF p_parent_id IS NOT NULL AND p_parent_queue IS NOT NULL THEN
+      -- The job will be attached to the parent, so it must not be completed or
+      -- removed until commit. The row lock waits for a concurrent one, and
+      -- finds nothing if the job was removed: it is then added as a new one.
+      -- A found job skips deduplication, so no dedup lock follows this one.
+      PERFORM 1 FROM job WHERE queue = p_queue AND id = v_id FOR UPDATE;
+      v_duplicated := FOUND;
+    ELSE
+      -- No lock: a job row must never be locked before the dedup row.
+      v_duplicated := EXISTS (
+        SELECT 1 FROM job WHERE queue = p_queue AND id = v_id);
+    END IF;
   END IF;
 
   -- Deduplication: if a live key wins, skip the insert and return its id.
@@ -278,6 +305,15 @@ BEGIN
     PERFORM pg_advisory_xact_lock(v_lock_key);
   END LOOP;
 
+  FOR v_lock_key IN
+    SELECT DISTINCT job_id_lock_key(value ->> 'queue', value ->> 'id')
+      FROM jsonb_array_elements(p_entries)
+     WHERE value ->> 'id' <> ''
+     ORDER BY 1
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('bullmq:jobid'), v_lock_key);
+  END LOOP;
+
   FOR e IN SELECT value FROM jsonb_array_elements(p_entries)
   LOOP
     v_queue        := e ->> 'queue';
@@ -293,6 +329,10 @@ BEGIN
     IF v_id IS NULL OR v_id = '' THEN
       v_id := next_job_id(v_queue);
       v_duplicated := false;
+    ELSIF v_parent_id IS NOT NULL AND v_parent_queue IS NOT NULL THEN
+      -- Locks an existing child until commit (see add_job_unlocked_status).
+      PERFORM 1 FROM job WHERE queue = v_queue AND id = v_id FOR UPDATE;
+      v_duplicated := FOUND;
     ELSE
       -- An existing custom id wins over deduplication (see
       -- add_job_unlocked_status). Earlier entries of this batch count too.
@@ -507,7 +547,18 @@ SET search_path FROM CURRENT
 AS $$
 DECLARE
   v_seq_name text := job_id_seq_name(p_queue);
+  v_lock_key integer;
 BEGIN
+  -- Custom id locks, taken before anything else this transaction may hold.
+  FOR v_lock_key IN
+    SELECT DISTINCT job_id_lock_key(p_queue, value ->> 'id')
+      FROM jsonb_array_elements(p_entries)
+     WHERE value ->> 'id' <> ''
+     ORDER BY 1
+  LOOP
+    PERFORM pg_advisory_xact_lock(hashtext('bullmq:jobid'), v_lock_key);
+  END LOOP;
+
   -- Ensure the per-queue id sequence exists (mirrors next_job_id).
   IF to_regclass(v_seq_name) IS NULL THEN
     PERFORM pg_advisory_xact_lock(hashtext('bullmq:jidseq:' || p_queue));
@@ -640,5 +691,398 @@ BEGIN
   PERFORM lock_producer_queues(jsonb_build_array(
     jsonb_build_object('queue', p_queue)));
   RETURN QUERY SELECT * FROM add_jobs_bulk_unlocked_status(p_queue, p_entries);
+END;
+$$;
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- requeue_dedup_next: locks a custom id before inserting the stored next job
+-- ──────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION requeue_dedup_next(
+  p_queue text, p_dedup_id text, p_now bigint
+) RETURNS void
+LANGUAGE plpgsql
+SET search_path FROM CURRENT
+AS $$
+DECLARE
+  v_payload  jsonb;
+  v_name     text;
+  v_data     jsonb;
+  v_opts     jsonb;
+  v_job_id   text;
+  v_de       jsonb;
+  v_delay    bigint;
+  v_priority integer;
+  v_lifo     boolean;
+  v_keeplast boolean;
+  v_ttl      bigint;
+  v_seq      bigint;
+  v_state    job_state;
+  v_process_at bigint;
+BEGIN
+  IF p_dedup_id IS NULL OR p_dedup_id = '' THEN
+    RETURN;
+  END IF;
+  SELECT payload INTO v_payload
+    FROM dedup_next WHERE queue = p_queue AND dedup_id = p_dedup_id;
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+
+  v_name   := v_payload->>'name';
+  v_data   := COALESCE(v_payload->'data', '{}'::jsonb);
+  v_opts   := COALESCE(v_payload->'opts', '{}'::jsonb);
+  v_job_id := v_payload->>'jobId';
+  IF v_job_id IS NULL OR v_job_id = '' THEN
+    v_job_id := next_job_id(p_queue);
+  ELSE
+    -- The caller already holds the deduplication lock, as the order requires.
+    PERFORM pg_advisory_xact_lock(
+      hashtext('bullmq:jobid'), job_id_lock_key(p_queue, v_job_id));
+  END IF;
+
+  v_de       := COALESCE(v_opts->'deduplication', v_opts->'debounce');
+  v_delay    := COALESCE((v_opts->>'delay')::bigint, 0);
+  v_priority := COALESCE((v_opts->>'priority')::integer, 0);
+  v_lifo     := COALESCE((v_opts->>'lifo')::boolean, false);
+  v_keeplast := COALESCE((v_de->>'keepLastIfActive')::boolean, false);
+  v_ttl      := NULLIF(v_de->>'ttl', '')::bigint;
+
+  v_seq := nextval('job_seq');
+  IF v_lifo THEN
+    v_seq := -v_seq;
+  END IF;
+  IF v_delay > 0 THEN
+    v_state := 'delayed';
+    v_process_at := p_now + v_delay;
+  ELSE
+    v_state := 'waiting';
+    v_process_at := NULL;
+  END IF;
+
+  INSERT INTO job (
+    queue, id, seq, name, state, data, opts, priority, delay_ms,
+    max_attempts, added_at_ms, process_at_ms, dedup_id
+  ) VALUES (
+    p_queue, v_job_id, v_seq, v_name, v_state, v_data, v_opts, v_priority,
+    v_delay, COALESCE((v_opts->>'attempts')::integer, 1), p_now, v_process_at,
+    p_dedup_id
+  )
+  ON CONFLICT (queue, id) DO NOTHING;
+
+  -- New winner key (no expiry while keepLastIfActive, else honour ttl).
+  INSERT INTO dedup (queue, dedup_id, job_id, expire_at_ms)
+    VALUES (p_queue, p_dedup_id, v_job_id,
+      CASE WHEN v_keeplast OR COALESCE(v_ttl, 0) <= 0
+           THEN NULL ELSE p_now + v_ttl END)
+  ON CONFLICT (queue, dedup_id) DO UPDATE
+    SET job_id = EXCLUDED.job_id, expire_at_ms = EXCLUDED.expire_at_ms;
+
+  DELETE FROM dedup_next WHERE queue = p_queue AND dedup_id = p_dedup_id;
+
+  PERFORM pg_notify('bullmq_jobs', p_queue);
+  IF v_state = 'delayed' THEN
+    PERFORM publish_event(p_queue, 'delayed',
+      jsonb_build_object('jobId', v_job_id, 'delay', v_process_at));
+  ELSE
+    PERFORM publish_event(p_queue, 'waiting',
+      jsonb_build_object('jobId', v_job_id));
+  END IF;
+END;
+$$;
+
+-- ──────────────────────────────────────────────────────────────────────────
+-- remove, drain, clean: read a job's parent only once the job is locked, so a
+-- parent attached by a concurrent add is released too
+-- ──────────────────────────────────────────────────────────────────────────
+CREATE OR REPLACE FUNCTION remove(
+  p_queue text, p_id text, p_remove_children boolean
+) RETURNS integer
+LANGUAGE plpgsql
+SET search_path FROM CURRENT
+AS $$
+DECLARE
+  v_found     boolean := false;
+  v_scheduler text;
+  v_pq        text;
+  v_pid       text;
+  v_locked    boolean;
+  v_remaining integer;
+  v_deleted   integer := 0;
+  v_now       bigint := (extract(epoch from clock_timestamp()) * 1000)::bigint;
+  r           RECORD;
+BEGIN
+  SELECT true, scheduler_id
+    INTO v_found, v_scheduler
+    FROM job WHERE queue = p_queue AND id = p_id;
+
+  IF NOT COALESCE(v_found, false) THEN
+    RETURN 0;
+  END IF;
+
+  IF v_scheduler IS NOT NULL THEN
+    RAISE EXCEPTION 'job belongs to a scheduler'
+      USING ERRCODE = 'BM001', DETAIL = '-8';
+  END IF;
+
+  -- Lock check. A job cannot be removed while it is locked; with removeChildren
+  -- the check recurses through still-pending descendants (mirrors isLocked()).
+  IF p_remove_children THEN
+    WITH RECURSIVE subtree AS (
+      SELECT p_queue AS q, p_id AS id
+      UNION
+      SELECT d.child_queue, d.child_id
+        FROM subtree s
+        JOIN job_dependency d
+          ON d.parent_queue = s.q AND d.parent_id = s.id
+         AND d.status = 'pending'
+    )
+    SELECT EXISTS (
+      SELECT 1 FROM subtree s
+       JOIN job j ON j.queue = s.q AND j.id = s.id
+      WHERE j.lock_token IS NOT NULL AND j.locked_until_ms > v_now
+    ) INTO v_locked;
+  ELSE
+    SELECT lock_token IS NOT NULL AND locked_until_ms > v_now INTO v_locked
+      FROM job WHERE queue = p_queue AND id = p_id;
+  END IF;
+
+  IF v_locked THEN
+    RETURN 0;
+  END IF;
+
+  -- Lock the job before reading its parent: an add may be attaching one. The
+  -- deduplication rows are locked first, keeping the dedup -> job lock order.
+  PERFORM 1 FROM dedup
+    WHERE queue = p_queue AND job_id = p_id
+    ORDER BY dedup_id
+    FOR UPDATE;
+  SELECT parent_queue, parent_id,
+         lock_token IS NOT NULL AND locked_until_ms > v_now
+    INTO v_pq, v_pid, v_locked
+    FROM job WHERE queue = p_queue AND id = p_id
+    FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN 0;
+  END IF;
+  -- A worker may have taken the job since the check above.
+  IF v_locked THEN
+    RETURN 0;
+  END IF;
+
+  -- Detach the removed root from its parent's pending dependency set; if that
+  -- clears the parent's last pending dependency, promote it to wait. Only
+  -- pending links matter (a processed/failed child was already accounted for).
+  IF v_pq IS NOT NULL AND v_pid IS NOT NULL THEN
+    DELETE FROM job_dependency
+     WHERE parent_queue = v_pq AND parent_id = v_pid
+       AND child_key = p_queue || ':' || p_id
+       AND status = 'pending';
+    IF FOUND THEN
+      UPDATE job SET pending_deps = GREATEST(pending_deps - 1, 0)
+       WHERE queue = v_pq AND id = v_pid
+      RETURNING pending_deps INTO v_remaining;
+      IF v_remaining = 0 THEN
+        PERFORM move_parent_to_wait(v_pq, v_pid, v_now);
+      END IF;
+    END IF;
+  END IF;
+
+  IF p_remove_children THEN
+    -- Delete the whole subtree (root + descendants via parent_queue/parent_id).
+    FOR r IN
+      WITH RECURSIVE subtree AS (
+        SELECT p_queue AS q, p_id AS id, dedup_id AS dd
+          FROM job WHERE queue = p_queue AND id = p_id
+        UNION
+        SELECT j.queue, j.id, j.dedup_id
+          FROM subtree s
+          JOIN job j ON j.parent_queue = s.q AND j.parent_id = s.id
+      )
+      SELECT q, id, dd FROM subtree
+    LOOP
+      PERFORM dedup_on_removal(r.q, r.id, r.dd);
+      DELETE FROM job WHERE queue = r.q AND id = r.id;
+      v_deleted := v_deleted + 1;
+    END LOOP;
+  ELSE
+    PERFORM dedup_on_removal(
+      p_queue, p_id,
+      (SELECT dedup_id FROM job WHERE queue = p_queue AND id = p_id));
+    DELETE FROM job WHERE queue = p_queue AND id = p_id;
+    GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  END IF;
+
+  RETURN v_deleted;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION drain(p_queue text, p_delayed boolean)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path FROM CURRENT
+AS $$
+DECLARE
+  v_ids text[];
+  v_cq  text[];
+  v_cp  text[];
+  v_pq  text[];
+  v_pid text[];
+  i     integer;
+BEGIN
+  -- Delete first and take the parents from the deleted rows: an add may be
+  -- attaching one, and the delete waits for it and sees its result.
+  WITH removed AS (
+    DELETE FROM job
+     WHERE queue = p_queue
+       AND scheduler_id IS NULL
+       AND (state = 'waiting' OR (p_delayed AND state = 'delayed'))
+    RETURNING id, parent_queue, parent_id
+  )
+  SELECT array_agg(id), array_agg(parent_queue), array_agg(parent_id)
+    INTO v_ids, v_cq, v_cp
+    FROM removed
+   WHERE parent_id IS NOT NULL;
+
+  -- A separate statement, so that it sees the links committed while waiting.
+  DELETE FROM job_dependency
+   WHERE child_queue = p_queue AND child_id = ANY(v_ids);
+
+  SELECT array_agg(pq), array_agg(pid) INTO v_pq, v_pid FROM (
+    SELECT DISTINCT pq, pid FROM unnest(v_cq, v_cp) AS t(pq, pid)
+  ) s;
+
+  IF v_pq IS NOT NULL THEN
+    FOR i IN 1 .. array_length(v_pq, 1) LOOP
+      UPDATE job p
+         SET pending_deps = (
+           SELECT count(*) FROM job_dependency d
+            WHERE d.parent_queue = v_pq[i]
+              AND d.parent_id = v_pid[i]
+              AND d.status = 'pending'
+         )
+       WHERE p.queue = v_pq[i] AND p.id = v_pid[i];
+
+      PERFORM 1 FROM job p
+       WHERE p.queue = v_pq[i] AND p.id = v_pid[i]
+         AND p.state = 'waiting-children'
+         AND p.pending_deps = 0;
+
+      IF FOUND THEN
+        IF v_pq[i] = p_queue THEN
+          DELETE FROM job WHERE queue = v_pq[i] AND id = v_pid[i];
+        ELSE
+          UPDATE job
+             SET state = 'waiting', seq = nextval('job_seq')
+           WHERE queue = v_pq[i] AND id = v_pid[i];
+          PERFORM pg_notify('bullmq_jobs', v_pq[i]);
+          PERFORM publish_event(v_pq[i], 'waiting',
+            jsonb_build_object('jobId', v_pid[i], 'prev', 'waiting-children'));
+        END IF;
+      END IF;
+    END LOOP;
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION clean(
+  p_queue text, p_type text, p_ts bigint, p_limit integer
+) RETURNS SETOF text
+LANGUAGE plpgsql
+SET search_path FROM CURRENT
+AS $$
+DECLARE
+  v_where             text;
+  v_scheduler_filter  text := 'AND scheduler_id IS NULL';
+  v_ids               text[];
+  v_cq                text[];
+  v_cp                text[];
+  v_pq                text[];
+  v_pid               text[];
+  i                   integer;
+BEGIN
+  IF p_type IN ('completed', 'failed') THEN
+    v_where := format('state = %L AND finished_at_ms <= %s', p_type, p_ts);
+    -- Finished jobs are cleaned regardless of scheduler origin (mirrors
+    -- cleanJobsInSet-3.lua omitting the repeat key for finished states).
+    v_scheduler_filter := '';
+  ELSIF p_type = 'delayed' THEN
+    v_where := format('state = ''delayed'' AND added_at_ms <= %s', p_ts);
+  ELSIF p_type = 'prioritized' THEN
+    v_where := format('state = ''waiting'' AND priority > 0 AND added_at_ms <= %s', p_ts);
+  ELSIF p_type IN ('wait', 'waiting', 'paused') THEN
+    v_where := format('state = ''waiting'' AND priority = 0 AND added_at_ms <= %s', p_ts);
+  ELSIF p_type = 'active' THEN
+    v_where := format('state = ''active'' AND added_at_ms <= %s', p_ts);
+  ELSE
+    RETURN;
+  END IF;
+
+  -- Collect the ids to clean (respecting FIFO order + limit).
+  EXECUTE format(
+    'SELECT array_agg(id) FROM (SELECT id FROM job '
+    || 'WHERE queue = %L AND %s %s ORDER BY seq %s) s',
+    p_queue, v_where, v_scheduler_filter,
+    CASE WHEN p_limit > 0 THEN 'LIMIT ' || p_limit ELSE '' END
+  ) INTO v_ids;
+
+  IF v_ids IS NULL THEN
+    RETURN;
+  END IF;
+
+  -- Delete the jobs, then break their dependency links. The parents are taken
+  -- from the deleted rows: an add may be attaching one, and the delete waits
+  -- for it and sees its result.
+  WITH removed AS (
+    DELETE FROM job
+     WHERE queue = p_queue AND id = ANY(v_ids)
+    RETURNING parent_queue, parent_id
+  )
+  SELECT array_agg(parent_queue), array_agg(parent_id)
+    INTO v_cq, v_cp
+    FROM removed
+   WHERE parent_queue IS NOT NULL AND parent_id IS NOT NULL;
+
+  -- A separate statement, so that it sees the links committed while waiting.
+  DELETE FROM job_dependency
+   WHERE child_queue = p_queue AND child_id = ANY(v_ids);
+
+  SELECT array_agg(pq), array_agg(pid) INTO v_pq, v_pid FROM (
+    SELECT DISTINCT pq, pid FROM unnest(v_cq, v_cp) AS t(pq, pid)
+  ) s;
+
+  -- Release affected parents: a parent with no remaining pending dependencies
+  -- is removed when it lives in the cleaned queue, else moved to wait.
+  IF v_pq IS NOT NULL THEN
+    FOR i IN 1 .. array_length(v_pq, 1) LOOP
+      UPDATE job p SET pending_deps = (
+        SELECT count(*) FROM job_dependency d
+         WHERE d.parent_queue = v_pq[i] AND d.parent_id = v_pid[i]
+           AND d.status = 'pending'
+      ) WHERE p.queue = v_pq[i] AND p.id = v_pid[i];
+
+      PERFORM 1 FROM job p
+       WHERE p.queue = v_pq[i] AND p.id = v_pid[i]
+         AND p.state = 'waiting-children' AND p.pending_deps = 0;
+      IF FOUND THEN
+        IF v_pq[i] = p_queue THEN
+          DELETE FROM job WHERE queue = v_pq[i] AND id = v_pid[i];
+        ELSE
+          UPDATE job
+             SET state = 'waiting', seq = nextval('job_seq')
+           WHERE queue = v_pq[i] AND id = v_pid[i];
+          PERFORM pg_notify('bullmq_jobs', v_pq[i]);
+          PERFORM publish_event(v_pq[i], 'waiting',
+            jsonb_build_object('jobId', v_pid[i], 'prev', 'waiting-children'));
+        END IF;
+      END IF;
+    END LOOP;
+  END IF;
+
+  -- Announce how many jobs were cleaned (mirrors cleanJobsInSet-3.lua's
+  -- `cleaned` event; count is a string, as on the Redis stream).
+  PERFORM publish_event(p_queue, 'cleaned',
+    jsonb_build_object('count', array_length(v_ids, 1)::text));
+
+  RETURN QUERY SELECT unnest(v_ids);
 END;
 $$;

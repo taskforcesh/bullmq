@@ -1666,6 +1666,70 @@ describe('PostgreSQL backend operations', () => {
       }
     });
 
+    it.each(['single', 'flow', 'bulk'] as const)(
+      'waits for an uncommitted %s add of the id before deduplicating',
+      async kind => {
+        const queue = `id-lock-${randomUUID()}`;
+        const backend = createPostgresBackend(queue, {
+          connection: { connectionString: url, schema, migrate: true },
+        });
+        const holder = await pool.connect();
+        try {
+          await backend.waitUntilReady();
+          const replacing = () =>
+            dedupJob('d', {
+              delay: 60000,
+              opts: {
+                delay: 60000,
+                deduplication: { id: 'd', replace: true },
+              },
+            });
+          await backend.addJob(replacing(), 'winner');
+
+          const entries = JSON.stringify([{ queue, id: 'taken', name: 'job' }]);
+          await holder.query(`SET search_path TO "${schema}"`);
+          await holder.query('BEGIN');
+          if (kind === 'single') {
+            await holder.query(
+              `SELECT add_job($1, 'taken', 'job', '{}'::jsonb, '{}'::jsonb,
+                 0, 0, 0, 1, NULL, NULL, NULL, NULL, NULL, false)`,
+              [queue],
+            );
+          } else if (kind === 'flow') {
+            await holder.query('SELECT add_flow($1::jsonb)', [entries]);
+          } else {
+            await holder.query('SELECT add_jobs_bulk($1, $2::jsonb)', [
+              queue,
+              entries,
+            ]);
+          }
+
+          const adds = Promise.all([
+            backend.addJob(replacing(), 'taken'),
+            backend.addJobs([{ job: replacing(), jobId: 'taken' }]),
+          ]);
+          await vi.waitFor(async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock'
+                  AND query LIKE '%add\\_%status%'`,
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          });
+          await holder.query('COMMIT');
+
+          const duplicated = { id: 'taken', status: 'duplicated' };
+          expect(await adds).toEqual([duplicated, [duplicated]]);
+          expect(await backend.getState('winner')).toBe('delayed');
+          expect(await backend.getDeduplicationJobId('d')).toBe('winner');
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+          await backend.close();
+        }
+      },
+    );
+
     it('still attaches the job to a parent and rejects another one', async () => {
       const queueName = `ops-${randomUUID()}`;
       const backend = createPostgresBackend(queueName, {
@@ -1726,6 +1790,142 @@ describe('PostgreSQL backend operations', () => {
         await backend.close();
       }
     });
+  });
+
+  describe('when an existing child changes while it is added to a parent', () => {
+    it.each([
+      ['single', 'removed'],
+      ['single', 'completed'],
+      ['flow', 'removed'],
+      ['flow', 'completed'],
+    ] as const)(
+      'waits on a %s add for the child being %s',
+      async (kind, change) => {
+        const queue = `child-lock-${randomUUID()}`;
+        const backend = createPostgresBackend(queue, {
+          connection: { connectionString: url, schema, migrate: true },
+        });
+        const holder = await pool.connect();
+        try {
+          await backend.waitUntilReady();
+          await backend.addJob(makeJob(), 'child');
+          await backend.addJobs([
+            {
+              job: makeJob(),
+              jobId: 'parent',
+              parentKeyOpts: { addToWaitingChildren: true },
+            },
+          ]);
+          const child = makeJob({
+            parent: { id: 'parent', queueKey: queue },
+            parentKey: `${queue}:parent`,
+          } as Partial<JobJson>);
+
+          await holder.query('BEGIN');
+          await holder.query(
+            change === 'removed'
+              ? `DELETE FROM "${schema}".job WHERE queue = $1 AND id = 'child'`
+              : `UPDATE "${schema}".job SET state = 'completed'
+                  WHERE queue = $1 AND id = 'child'`,
+            [queue],
+          );
+
+          const add =
+            kind === 'single'
+              ? backend.addJob(child, 'child')
+              : backend
+                  .addJobs([{ job: child, jobId: 'child' }])
+                  .then(([result]) => result);
+          await vi.waitFor(async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock'
+                  AND query LIKE '%add\\_%status%'`,
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          });
+          await holder.query('COMMIT');
+
+          // A removed child is added again; a completed one releases the parent.
+          expect(await add).toEqual({
+            id: 'child',
+            status: change === 'removed' ? 'added' : 'duplicated',
+          });
+          expect(await backend.getState('parent')).toBe(
+            change === 'removed' ? 'waiting-children' : 'waiting',
+          );
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+          await backend.close();
+        }
+      },
+    );
+  });
+
+  describe('when a job is removed while it is added to a parent', () => {
+    it.each(['remove', 'drain', 'clean'] as const)(
+      'releases the parent attached before %s deletes the job',
+      async removal => {
+        const queue = `attach-lock-${randomUUID()}`;
+        const backend = createPostgresBackend(queue, {
+          connection: { connectionString: url, schema, migrate: true },
+        });
+        const holder = await pool.connect();
+        try {
+          await backend.waitUntilReady();
+          await backend.addJob(makeJob(), 'child');
+          await backend.addJobs([
+            {
+              job: makeJob(),
+              jobId: 'parent',
+              parentKeyOpts: { addToWaitingChildren: true },
+            },
+          ]);
+
+          await holder.query(`SET search_path TO "${schema}"`);
+          await holder.query('BEGIN');
+          await holder.query(
+            `SELECT add_job($1, 'child', 'job', '{}'::jsonb, '{}'::jsonb,
+               0, 0, 0, 1, $1, 'parent', $1 || ':parent', NULL, NULL, false)`,
+            [queue],
+          );
+
+          const removing =
+            removal === 'remove'
+              ? backend.remove('child', false)
+              : removal === 'drain'
+                ? backend.drain(false)
+                : backend.cleanJobsByState('wait', Date.now());
+          await vi.waitFor(async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND query LIKE $1`,
+              [`%${removal}(%`],
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          });
+          await holder.query('COMMIT');
+          await removing;
+
+          const { rows } = await pool.query(
+            `SELECT 1 FROM "${schema}".job_dependency
+              WHERE child_queue = $1 AND status = 'pending'`,
+            [queue],
+          );
+          expect(rows).toHaveLength(0);
+          // A drained or cleaned parent of the same queue is removed with its
+          // last child, a removed child releases it.
+          expect(await backend.getState('parent')).toBe(
+            removal === 'remove' ? 'waiting' : 'unknown',
+          );
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+          await backend.close();
+        }
+      },
+    );
   });
 
   describe('deduplication when the winner job no longer exists', () => {
