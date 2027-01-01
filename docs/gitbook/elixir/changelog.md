@@ -1,3 +1,15 @@
+## [2.5.6](https://github.com/taskforcesh/bullmq/compare/vex2.5.5...vex2.5.6) (2027-01-01)
+
+### Bug Fixes
+
+* **deps:** update dependency redix to v1.11.0 [elixir] [security] ([#5541](https://github.com/taskforcesh/bullmq/issues/5541)) ([cdb59ac](https://github.com/taskforcesh/bullmq/commit/cdb59ac39708e93529c8a694a90aaab2f7303ac6))
+
+## [2.5.5](https://github.com/taskforcesh/bullmq/compare/vex2.5.4...vex2.5.5) (2026-12-31)
+
+### Bug Fixes
+
+* **drain:** keep job scheduler jobs in wait and paused lists (python) (elixir) (rust) (dotnet) (golang) ([#5240](https://github.com/taskforcesh/bullmq/issues/5240)) ([cae5f0a](https://github.com/taskforcesh/bullmq/commit/cae5f0a989f357d0b8de95e0213f80dce7623aad))
+
 ## [2.5.4](https://github.com/taskforcesh/bullmq/compare/vex2.5.3...vex2.5.4) (2026-12-25)
 
 ### Bug Fixes

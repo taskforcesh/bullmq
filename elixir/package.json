@@ -78,9 +78,13 @@
     "ajv": "8.20.0",
     "brace-expansion": "5.1.6",
     "fast-uri": "4.2.4",
-    "minimatch": "11.0.25",
+    "minimatch": "11.0.28",
     "picomatch": "4.0.7",
     "tar": "8.2.2",
-    "**/npm/glob": "15.0.10"
+    "**/@npmcli/map-workspaces/glob": "15.0.14",
+    "**/@npmcli/package-json/glob": "15.0.14",
+    "**/cacache/glob": "15.0.14",
+    "**/npm/glob": "15.0.14",
+    "**/npm-packlist/glob": "15.0.14"
   }
 }
