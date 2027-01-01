@@ -126,6 +126,10 @@ describe('Redis backend extension points', () => {
       const fetched = await queue.getJob(id!);
       expect(fetched?.data).toEqual({ foo: 'bar' });
       expect(queue.getBackend().decodedFields).toHaveLength(1);
+
+      const [active] = await queue.getActive(0, 0);
+      expect(active.data).toEqual({ foo: 'bar' });
+      expect(queue.getBackend().decodedFields).toHaveLength(2);
     } finally {
       await worker.close();
       await queue.close();

@@ -1,7 +1,8 @@
 'use strict';
 
 /**
- * Redis-only `Queue` getter tests.
+ * Redis-only `Queue` getter tests. The `getJobs` test exercises the atomic
+ * read performed by the Redis script.
  *
  * `getWorkers` itself is implemented on PostgreSQL (via `application_name` /
  * `pg_stat_activity`), so its discovery tests live in `getters.test.ts` and run
@@ -20,6 +21,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import { Queue, Worker } from '../src/classes';
@@ -49,6 +51,23 @@ describe('Jobs getters (redis-only)', () => {
 
   afterAll(async function () {
     await connection.quit();
+  });
+
+  it('keeps the waiting job when its id is reused after the script returns', async () => {
+    const jobId = 'reused';
+    const job = await queue.add('original', {}, { jobId });
+    const backend = queue.getBackend();
+    const getJobs = backend.getJobs.bind(backend);
+    vi.spyOn(backend, 'getJobs').mockImplementationOnce(async (...args) => {
+      const jobs = await getJobs(...args);
+      await job.remove();
+      await queue.add('replacement', {}, { jobId, delay: 60000 });
+      return jobs;
+    });
+
+    const jobs = await queue.getWaiting(0, 0);
+
+    expect(jobs.map(job => job.name)).toEqual(['original']);
   });
 
   describe('.getWorkers', () => {
