@@ -322,6 +322,7 @@ async fn test_cluster_flow_across_queues() {
     let flow = FlowProducer::with_options(FlowProducerOptions {
         connection: opts.clone(),
         prefix: Some(PREFIX.to_string()),
+        ..Default::default()
     })
     .await
     .unwrap();

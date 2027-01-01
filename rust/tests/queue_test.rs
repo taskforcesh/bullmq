@@ -711,6 +711,7 @@ async fn test_get_dependencies_processed_cross_prefix_child_context() {
     let flow_producer = FlowProducer::with_options(FlowProducerOptions {
         connection: conn.clone(),
         prefix: Some(parent_prefix.to_string()),
+        ..Default::default()
     })
     .await
     .unwrap();

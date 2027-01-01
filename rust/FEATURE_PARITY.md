@@ -21,6 +21,8 @@ Compared against Node.js BullMQ (master branch). Updated: 2026-06-18.
 | JobScheduler        | ✅     | Cron/interval scheduling (methods live on `Queue`)    |
 | QueueEvents         | ✅     | Cross-process stream event listener (`queue_events`)  |
 | Sandbox / ChildPool | ❌     | Not applicable — use native Rust tasks/threads        |
+| Backend (Redis)     | ✅     | `Backend` trait, default `RedisBackend`               |
+| Backend (Postgres)  | ✅     | `postgres` cargo feature (`sqlx`), shared SQL files   |
 
 ---
 

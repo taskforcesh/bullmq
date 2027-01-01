@@ -399,7 +399,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Copy Lua scripts for Rust
         if: ${{ contains(env.commitmsg, '[rust]') || contains(env.commitmsg, '(rust)') }}
-        run: yarn copy:lua:rust
+        run: |
+          yarn copy:lua:rust
+          yarn copy:sql:rust
       - name: Cache Cargo registry
         uses: actions/cache@v6.1.0
         with:

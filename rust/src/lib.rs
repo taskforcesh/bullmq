@@ -2,7 +2,8 @@
 
 //! # BullMQ - Rust Port
 //!
-//! A powerful, fast, and robust job queue backed by Redis.
+//! A powerful, fast, and robust job queue backed by Redis (or any other
+//! datastore that implements the [`Backend`] trait).
 //!
 //! This crate provides a Rust implementation of the BullMQ job queue system,
 //! fully compatible with the Node.js and Elixir implementations.
@@ -33,6 +34,8 @@
 //! }
 //! ```
 
+/// Datastore-agnostic queue backend contract.
+pub mod backend;
 /// Error types for BullMQ operations.
 pub mod error;
 /// FlowProducer — atomically add trees of dependent jobs (flows).
@@ -45,12 +48,15 @@ pub mod job_scheduler;
 pub mod keys;
 /// Configuration options for queues, workers, and jobs.
 pub mod options;
-/// Shared pagination parsing helpers for Lua `paginate` replies.
-mod paginate;
+/// PostgreSQL backend (cargo feature `postgres`).
+#[cfg(feature = "postgres")]
+pub mod postgres;
 /// Queue management and job submission.
 pub mod queue;
 /// Cross-process queue event listener (stream-based).
 pub mod queue_events;
+/// Redis implementation of the [`Backend`] contract.
+pub mod redis_backend;
 /// Redis connection handling.
 pub mod redis_connection;
 /// Lua script registry and execution.
@@ -60,6 +66,13 @@ pub mod types;
 /// Worker implementation for processing jobs...
 pub mod worker;
 
+pub use backend::{
+    Backend, BackendCapabilities, BackendFactory, BackendOptions, Dependencies,
+    DependenciesOptions, DependencyPage, FailureInfo, FetchResult, FinishOptions, FinishResult,
+    FlowEntry, JobLock, JobRecord, JobSchedulerNext, MoveToActiveOptions, MoveToDelayedOptions,
+    NewJob, NewJobScheduler, ResolvedParent, SharedBackend, StalledOptions, StreamEvent,
+    WaitResult,
+};
 pub use error::Error;
 pub use flow_producer::{
     FlowJob, FlowOptions, FlowProducer, FlowProducerOptions, FlowQueueOptions, GetFlowOptions,
@@ -71,6 +84,8 @@ pub use options::{
     BackoffStrategyFn, DeduplicationOptions, JobOptions, MetricsOptions, ParentOptions,
     QueueOptions, RateLimiterOptions, WorkerOptions,
 };
+#[cfg(feature = "postgres")]
+pub use postgres::{migrate, PostgresBackend, PostgresBackendFactory, PostgresOptions};
 pub use queue::AddJob;
 pub use queue::BulkJob;
 pub use queue::DependencyItem;
@@ -78,6 +93,7 @@ pub use queue::JobCountRecorder;
 pub use queue::Queue;
 pub use queue::QueueDependencies;
 pub use queue_events::{QueueEvent, QueueEventEntry, QueueEvents, QueueEventsOptions};
+pub use redis_backend::{RedisBackend, RedisBackendFactory};
 pub use types::{
     DependenciesCount, DependenciesResult, JobProgress, JobState, Metrics, MetricsMeta, QueueMeta,
     RetryOptions,

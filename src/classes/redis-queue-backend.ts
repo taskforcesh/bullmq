@@ -42,7 +42,6 @@ import {
   KeepJobs,
   JobProgress,
 } from '../types';
-import { ErrorCode } from '../enums';
 import {
   array2obj,
   clientCommandMessageReg,
@@ -61,7 +60,6 @@ import { IRedisTransaction } from '../interfaces';
 import { QueueBaseOptions } from '../interfaces';
 import { version as packageVersion } from '../version';
 import { finishedErrors } from './finished-errors';
-import { UnrecoverableError } from './errors';
 import { KeysMap, QueueKeys } from './queue-keys';
 import { RedisConnection } from './redis-connection';
 export type JobData = [JobJson | number, string?];
