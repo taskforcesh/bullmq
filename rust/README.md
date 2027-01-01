@@ -1,6 +1,6 @@
 # BullMQ Rust
 
-A high-performance Rust port of [BullMQ](https://bullmq.io) — a robust job queue backed by Redis.
+A high-performance Rust port of [BullMQ™](https://bullmq.io) — a robust job queue backed by Redis.
 
 Fully compatible with Node.js and Elixir BullMQ queues (same Lua scripts and Redis data structures).
 

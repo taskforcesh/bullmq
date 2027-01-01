@@ -168,6 +168,7 @@ migrations! {
     (11, "0011_obliterate_producer_lock"),
     (12, "0012_move_active_to_wait_lock_check"),
     (13, "0013_get_range_ascending"),
+    (14, "0014_scheduler_lock"),
 }
 
 #[cfg(test)]

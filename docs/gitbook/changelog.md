@@ -1,3 +1,51 @@
+## [6.9.11](https://github.com/taskforcesh/bullmq/compare/v6.9.10...v6.9.11) (2026-12-30)
+
+### Bug Fixes
+
+* **queue:** keep priority when promoting or retrying jobs in bulk (python) (php) (rust) (dotnet) (golang) ([#5057](https://github.com/taskforcesh/bullmq/issues/5057)) ([4586d4d](https://github.com/taskforcesh/bullmq/commit/4586d4d20ec57d4398c000e4d79c0275f7a80435)), closes [#5056](https://github.com/taskforcesh/bullmq/issues/5056)
+
+## [6.9.9](https://github.com/taskforcesh/bullmq/compare/v6.9.8...v6.9.9) (2026-12-30)
+
+### Bug Fixes
+
+* **deps:** remediate Vanta vulnerabilities ([#5494](https://github.com/taskforcesh/bullmq/issues/5494)) ([9b196a6](https://github.com/taskforcesh/bullmq/commit/9b196a6306997c0d314d14f75e86a92bc52963b9)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#708](https://github.com/taskforcesh/bullmq/issues/708) [#711](https://github.com/taskforcesh/bullmq/issues/711) [#714](https://github.com/taskforcesh/bullmq/issues/714) [#717](https://github.com/taskforcesh/bullmq/issues/717) [#720](https://github.com/taskforcesh/bullmq/issues/720) [#723](https://github.com/taskforcesh/bullmq/issues/723) [#726](https://github.com/taskforcesh/bullmq/issues/726), references [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705) [#707](https://github.com/taskforcesh/bullmq/issues/707) [#709](https://github.com/taskforcesh/bullmq/issues/709) [#710](https://github.com/taskforcesh/bullmq/issues/710) [#712](https://github.com/taskforcesh/bullmq/issues/712) [#713](https://github.com/taskforcesh/bullmq/issues/713) [#715](https://github.com/taskforcesh/bullmq/issues/715) [#716](https://github.com/taskforcesh/bullmq/issues/716) [#718](https://github.com/taskforcesh/bullmq/issues/718) [#719](https://github.com/taskforcesh/bullmq/issues/719) [#721](https://github.com/taskforcesh/bullmq/issues/721) [#722](https://github.com/taskforcesh/bullmq/issues/722) [#724](https://github.com/taskforcesh/bullmq/issues/724) [#725](https://github.com/taskforcesh/bullmq/issues/725) [#727](https://github.com/taskforcesh/bullmq/issues/727)
+
+## [6.9.8](https://github.com/taskforcesh/bullmq/compare/v6.9.7...v6.9.8) (2026-12-29)
+
+### Bug Fixes
+
+* **postgres:** serialize job scheduler functions per scheduler in the database ([#5395](https://github.com/taskforcesh/bullmq/issues/5395)) ([aea9cee](https://github.com/taskforcesh/bullmq/commit/aea9cee577ca8316f555977e0d2ec8dc7a3dab5e))
+
+## [6.9.7](https://github.com/taskforcesh/bullmq/compare/v6.9.6...v6.9.7) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject custom job ids that match queue key names ([#5474](https://github.com/taskforcesh/bullmq/issues/5474)) ([744699b](https://github.com/taskforcesh/bullmq/commit/744699b5d06561a913bdb7d7710ed6d259076b6d))
+
+## [6.9.6](https://github.com/taskforcesh/bullmq/compare/v6.9.5...v6.9.6) (2026-12-29)
+
+### Bug Fixes
+
+* **worker:** fail the job when a processor rejects with a non-Error value ([#5457](https://github.com/taskforcesh/bullmq/issues/5457)) ([fafbf23](https://github.com/taskforcesh/bullmq/commit/fafbf23d1a92e1ba4526a8621c31b0bccea2d02c))
+
+## [6.9.5](https://github.com/taskforcesh/bullmq/compare/v6.9.4...v6.9.5) (2026-12-29)
+
+### Bug Fixes
+
+* **job:** reject waitUntilFinished when readiness or status checks fail ([#5438](https://github.com/taskforcesh/bullmq/issues/5438)) ([5a60779](https://github.com/taskforcesh/bullmq/commit/5a607793f078c958f4c65e704030b3990d022393)), closes [#5436](https://github.com/taskforcesh/bullmq/issues/5436)
+
+## [6.9.4](https://github.com/taskforcesh/bullmq/compare/v6.9.3...v6.9.4) (2026-12-29)
+
+### Bug Fixes
+
+* **flow-producer:** propagate telemetry context to nodes without opts ([#5421](https://github.com/taskforcesh/bullmq/issues/5421)) ([b440bd4](https://github.com/taskforcesh/bullmq/commit/b440bd4e7cd7cb037d45ca69e6253a19aeab00da))
+
+## [6.9.3](https://github.com/taskforcesh/bullmq/compare/v6.9.2...v6.9.3) (2026-12-26)
+
+### Bug Fixes
+
+* **deps:** update security patches [node] [security] ([#5413](https://github.com/taskforcesh/bullmq/issues/5413)) ([4c918c5](https://github.com/taskforcesh/bullmq/commit/4c918c5ec9df24d1c0f8d2331015b53d40f4bace))
+
 ## [6.9.2](https://github.com/taskforcesh/bullmq/compare/v6.9.1...v6.9.2) (2026-12-25)
 
 ### Bug Fixes
@@ -10,6 +58,13 @@
 ### Bug Fixes
 
 * **deps:** remediate Vanta vulnerabilities ([#5407](https://github.com/taskforcesh/bullmq/issues/5407)) ([b61829c](https://github.com/taskforcesh/bullmq/commit/b61829c77d311bb177b00d0408e0ef75b6167cc6)), closes [#701](https://github.com/taskforcesh/bullmq/issues/701) [#706](https://github.com/taskforcesh/bullmq/issues/706) [#699](https://github.com/taskforcesh/bullmq/issues/699) [#700](https://github.com/taskforcesh/bullmq/issues/700) [702-#705](https://github.com/702-/issues/705)
+
+# [6.9.0](https://github.com/taskforcesh/bullmq/compare/v6.8.0...v6.9.0) (2026-12-19)
+
+
+### Features
+
+* **metrics:** mesure job addition rate ([#5339](https://github.com/taskforcesh/bullmq/issues/5339)) ([5490951](https://github.com/taskforcesh/bullmq/commit/54909514a343ac7f3be84fc1fde4b09e235c6f62))
 
 # [6.8.0](https://github.com/taskforcesh/bullmq/compare/v6.7.16...v6.8.0) (2026-12-19)
 

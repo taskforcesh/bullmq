@@ -416,13 +416,19 @@ jobs:
         if: ${{ contains(env.commitmsg, '[rust]') || contains(env.commitmsg, '(rust)') }}
         working-directory: rust
         run: yarn install --frozen-lockfile --non-interactive
+      - name: crates.io login (Trusted Publishing / OIDC)
+        id: crates_io_login
+        if: ${{ contains(env.commitmsg, '[rust]') || contains(env.commitmsg, '(rust)') }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Release Rust
         id: semantic_release_rust
         if: ${{ contains(env.commitmsg, '[rust]') || contains(env.commitmsg, '(rust)') }}
         working-directory: rust
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+          # Short-lived token minted by the Trusted Publishing OIDC exchange above
+          # (no long-lived CARGO_REGISTRY_TOKEN secret required).
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_io_login.outputs.token }}
         run: npx semantic-release
       - name: Create PR with Rust release changes
         if: ${{ success() && steps.semantic_release_rust.outcome == 'success' }}

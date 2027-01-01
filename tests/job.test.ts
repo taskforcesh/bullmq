@@ -10,6 +10,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import { Job, Queue, QueueEvents, Worker } from '../src/classes';
@@ -1542,6 +1543,44 @@ describe('Job', () => {
 
     afterEach(async () => {
       await queueEvents.close();
+    });
+
+    it.each(['waitUntilReady', 'isFinished'])(
+      'rejects and removes listeners when %s fails',
+      async method => {
+        const job = await queue.add('test', {});
+        const error = new Error('connection lost');
+        const closingListeners = queue.listenerCount('closing');
+
+        if (method === 'waitUntilReady') {
+          vi.spyOn(queueEvents, 'waitUntilReady').mockRejectedValueOnce(error);
+        } else {
+          vi.spyOn(queue.getBackend(), 'isFinished').mockRejectedValueOnce(
+            error,
+          );
+        }
+
+        await expect(job.waitUntilFinished(queueEvents, 1000)).rejects.toBe(
+          error,
+        );
+        expect(queueEvents.listenerCount(`completed:${job.id}`)).toBe(0);
+        expect(queueEvents.listenerCount(`failed:${job.id}`)).toBe(0);
+        expect(queue.listenerCount('closing')).toBe(closingListeners);
+      },
+    );
+
+    it('keeps the completion result if the status check fails later', async () => {
+      const job = await queue.add('test', {});
+      vi.spyOn(queue.getBackend(), 'isFinished').mockImplementationOnce(
+        async () => {
+          queueEvents.emit(`completed:${job.id}` as any, {
+            returnvalue: 'done',
+          });
+          throw new Error('late failure');
+        },
+      );
+
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toBe('done');
     });
 
     it('should resolve when the job has been completed', async () => {

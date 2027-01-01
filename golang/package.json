@@ -14,7 +14,7 @@
     "@semantic-release/git": "12.0.0",
     "@semantic-release/github": "13.0.2",
     "@semantic-release/release-notes-generator": "15.0.1",
-    "semantic-release": "26.0.2"
+    "semantic-release": "26.0.3"
   },
   "release": {
     "tagFormat": "golang/v${version}",
@@ -58,8 +58,12 @@
   "packageManager": "yarn@1.22.22",
   "resolutions": {
     "handlebars": "4.7.10",
-    "minimatch": "11.0.19",
-    "tar": "8.1.10",
-    "**/npm/glob": "15.0.10"
+    "minimatch": "11.0.28",
+    "tar": "8.2.2",
+    "**/@npmcli/map-workspaces/glob": "15.0.14",
+    "**/@npmcli/package-json/glob": "15.0.14",
+    "**/cacache/glob": "15.0.14",
+    "**/npm/glob": "15.0.14",
+    "**/npm-packlist/glob": "15.0.14"
   }
 }

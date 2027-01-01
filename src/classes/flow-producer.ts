@@ -19,6 +19,7 @@ import { getParentKey, randomUUID, trace } from '../utils';
 import { getDefaultBackendFactory } from '../utils/create-backend';
 import { recordJobAddedMetric } from '../utils/record-job-added-metric';
 import type { DefaultQueueOptions } from '../types/default-queue-options';
+import type { JobsOptions } from '../types/job-options';
 import { Job } from './job';
 import { RedisQueueBackend } from './redis-queue-backend';
 import { KeysMap } from './queue-keys';
@@ -240,7 +241,7 @@ export class FlowProducer<
       return;
     }
 
-    this.validateFlowJobs([flow]);
+    this.validateFlowJobs([flow], opts?.queuesOptions);
 
     // Ensure the backend (and thus the connection) is ready before building
     // the per-node queue contexts used to create jobs.
@@ -453,10 +454,10 @@ export class FlowProducer<
         const opts = node.opts;
         let telemetry = opts?.telemetry;
 
-        if (srcPropagationMetadata && opts) {
-          const omitContext = opts.telemetry?.omitContext;
+        if (srcPropagationMetadata) {
+          const omitContext = opts?.telemetry?.omitContext;
           const telemetryMetadata =
-            opts.telemetry?.metadata ||
+            opts?.telemetry?.metadata ||
             (!omitContext && srcPropagationMetadata);
 
           if (telemetryMetadata || omitContext) {
@@ -621,22 +622,28 @@ export class FlowProducer<
     }
   }
 
-  private validateFlowJobs(nodes: FlowJob[]): void {
+  private validateFlowJobs(
+    nodes: FlowJob[],
+    queuesOpts?: FlowQueuesOpts,
+  ): void {
     // TODO: In the next breaking change, reject deduplication on every flow
     // node. Parent IDs must be known before any add scripts run.
     for (const node of nodes) {
       const children = node.children;
       if (children && children.length > 0) {
-        const nodeOpts = node.opts;
-        const hasDeduplication =
-          nodeOpts && 'deduplication' in nodeOpts && nodeOpts.deduplication;
-        if (hasDeduplication) {
+        // Merged as in addNode, since the default job options of the queue may
+        // also include deduplication.
+        const jobOpts: JobsOptions = {
+          ...queuesOpts?.[node.queueName]?.defaultJobOptions,
+          ...node.opts,
+        };
+        if (jobOpts.deduplication) {
           throw new Error(
             'Deduplication options cannot be used on flow nodes with children',
           );
         }
 
-        this.validateFlowJobs(children);
+        this.validateFlowJobs(children, queuesOpts);
       }
     }
   }

@@ -371,6 +371,8 @@ impl RedisBackend {
             k.meta(),
             k.active(),
             k.marker(),
+            k.prioritized(),
+            k.pc(),
         ];
         let count_str = count.to_string();
         let ts_str = timestamp.to_string();
