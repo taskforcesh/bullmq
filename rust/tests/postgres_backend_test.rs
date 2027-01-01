@@ -324,9 +324,9 @@ async fn migrations_are_idempotent_and_recorded_like_the_other_ports() {
     migrate(&options).await.unwrap();
 
     let rows = ledger(&h.admin, &h.schema).await;
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 14);
     assert_eq!(rows[0].1, "0001_schema");
-    assert_eq!(rows[12].1, "0013_get_range_ascending");
+    assert_eq!(rows[13].1, "0014_scheduler_lock");
     for (i, (version, name, min_client)) in rows.iter().enumerate() {
         assert_eq!(*version as usize, i + 1);
         assert!(name.starts_with(&format!("{:04}_", version)));
@@ -336,7 +336,7 @@ async fn migrations_are_idempotent_and_recorded_like_the_other_ports() {
     // A backend on the migrated schema works and applies nothing more.
     let b = h.queue().await;
     b.add_job(&job("a", json!({}))).await.unwrap();
-    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 13);
+    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 14);
     h.finish().await;
 }
 
@@ -352,7 +352,7 @@ async fn concurrent_migrations_are_serialized() {
     for t in tasks {
         t.await.unwrap().unwrap();
     }
-    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 13);
+    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 14);
 
     // Backends racing to prepare the same fresh schema do not fail either.
     let h2 = Harness::new().await;
@@ -381,7 +381,7 @@ async fn migrations_apply_only_what_the_ledger_lacks() {
     .await
     .unwrap();
     migrate(&options).await.unwrap();
-    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 13);
+    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 14);
     h.finish().await;
 }
 
@@ -465,7 +465,7 @@ async fn migrations_run_again_when_the_schema_was_dropped() {
         .unwrap();
     let fresh = h.backend(&Harness::queue_name()).await;
     fresh.wait_until_ready().await.unwrap();
-    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 13);
+    assert_eq!(ledger(&h.admin, &h.schema).await.len(), 14);
     h.finish().await;
 }
 
