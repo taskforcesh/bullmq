@@ -31,7 +31,7 @@ redis = { version = "=1.8.6", features = ["tokio-comp", "connection-manager", "c
 tokio = { version = "=1.55.1", features = ["full"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-thiserror = "=2.0.26"
+thiserror = "=2.0.27"
 uuid = { version = "=1.30.0", features = ["v4"] }
 sha1 = "=0.11.0"
 tracing = "=0.1.45"
