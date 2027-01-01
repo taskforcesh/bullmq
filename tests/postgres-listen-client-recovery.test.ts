@@ -389,4 +389,99 @@ describe('PostgresQueueBackend LISTEN client recovery', () => {
     (connection as any).listenClientKeepAlive = false;
     expect(backend.maximumBlockTimeout).toBe(10);
   });
+
+  it('re-probes events after attaching listener so missed NOTIFY wakes readEvents', async () => {
+    const connection = new EventEmitter() as unknown as PostgresConnection;
+    const fakeClient = new EventEmitter() as any;
+    fakeClient.query = vi.fn().mockResolvedValue({ rows: [] });
+    let resolveListen!: (client: any) => void;
+    (connection as any).schema = 'bullmq';
+    (connection as any).isClosing = false;
+    (connection as any).getListenClient = vi.fn(
+      () =>
+        new Promise(resolve => {
+          resolveListen = resolve;
+        }),
+    );
+
+    const backend = new PostgresQueueBackend(
+      connection,
+      'test-queue',
+      {} as any,
+      true,
+    );
+    const anyBackend = backend as any;
+    let eventRows: any[] = [];
+    anyBackend.run = vi.fn(async (cmd: string) => {
+      if (cmd === 'read_events') {
+        return { rows: eventRows };
+      }
+      return { rows: [] };
+    });
+
+    const readPromise = backend.readEvents('0', 10000);
+    await vi.waitFor(() => {
+      expect((connection as any).getListenClient).toHaveBeenCalledTimes(1);
+    });
+
+    // Event is committed while ensureListeningEvents is still in flight; its
+    // NOTIFY fires before client.on('notification') is attached.
+    eventRows = [{ id: '1', event: 'completed', data: { jobId: '42' } }];
+    resolveListen(fakeClient);
+
+    const outcome = await Promise.race([
+      readPromise,
+      new Promise(resolve => setTimeout(() => resolve('TIMED_OUT'), 200)),
+    ]);
+
+    expect(outcome).not.toBe('TIMED_OUT');
+    expect(outcome).toEqual([
+      ['events', [['1', ['event', 'completed', 'jobId', '42']]]],
+    ]);
+    // Clean up any dangling wait if the test failed
+    anyBackend.cancelEventWait?.();
+  });
+
+  it('does not hang on close when disconnect runs while ensureListeningEvents is in flight', async () => {
+    const connection = new EventEmitter() as unknown as PostgresConnection;
+    const fakeClient = new EventEmitter() as any;
+    fakeClient.query = vi.fn().mockResolvedValue({ rows: [] });
+    let resolveListen!: (client: any) => void;
+    (connection as any).schema = 'bullmq';
+    (connection as any).isClosing = false;
+    (connection as any).disconnect = vi.fn().mockResolvedValue(undefined);
+    (connection as any).getListenClient = vi.fn(
+      () =>
+        new Promise(resolve => {
+          resolveListen = resolve;
+        }),
+    );
+
+    const backend = new PostgresQueueBackend(
+      connection,
+      'test-queue',
+      {} as any,
+      true,
+    );
+    const anyBackend = backend as any;
+    anyBackend.run = vi.fn(async () => ({ rows: [] }));
+
+    const readPromise = backend.readEvents('0', 10000);
+    await vi.waitFor(() => {
+      expect((connection as any).getListenClient).toHaveBeenCalledTimes(1);
+    });
+
+    // Close starts while ensureListeningEvents is still awaiting.
+    (connection as any).isClosing = true;
+    await backend.disconnect();
+    resolveListen(fakeClient);
+
+    const outcome = await Promise.race([
+      readPromise,
+      new Promise(resolve => setTimeout(() => resolve('TIMED_OUT'), 200)),
+    ]);
+
+    expect(outcome).toBeNull();
+    anyBackend.cancelEventWait?.();
+  });
 });

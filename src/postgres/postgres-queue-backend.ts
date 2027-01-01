@@ -2092,7 +2092,7 @@ export class PostgresQueueBackend
 
     let events = await this.fetchEvents(cursor);
     if (events.length === 0) {
-      await this.waitForEvent(blockTimeout);
+      await this.waitForEvent(blockTimeout, cursor);
       if (this.closing || this.connection.isClosing) {
         return null as unknown as StreamReadRaw;
       }
@@ -2159,11 +2159,18 @@ export class PostgresQueueBackend
    * queue (via `LISTEN`/`NOTIFY` on the events channel), or the timeout
    * elapses. Used by {@link readEvents} between polls.
    */
-  private async waitForEvent(blockTimeout: number): Promise<void> {
+  private async waitForEvent(
+    blockTimeout: number,
+    cursor: string,
+  ): Promise<void> {
     if (this.closing || this.connection.isClosing) {
       return;
     }
     const client = await this.ensureListeningEvents();
+
+    if (this.closing || this.connection.isClosing) {
+      return;
+    }
 
     return new Promise(resolve => {
       let settled = false;
@@ -2188,6 +2195,21 @@ export class PostgresQueueBackend
       const timer = setTimeout(finish, Math.max(blockTimeout || 5000, 1));
       this.cancelEventWait = finish;
       client.on('notification', onNotify);
+
+      if (this.closing || this.connection.isClosing) {
+        finish();
+        return;
+      }
+
+      this.fetchEvents(cursor)
+        .then(events => {
+          if (events.length > 0) {
+            finish();
+          }
+        })
+        .catch(() => {
+          // Ignore: a failed probe falls back to the notify/timeout wait.
+        });
     });
   }
 
