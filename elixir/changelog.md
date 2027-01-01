@@ -1,3 +1,9 @@
+## [2.5.6](https://github.com/taskforcesh/bullmq/compare/vex2.5.5...vex2.5.6) (2027-01-01)
+
+### Bug Fixes
+
+* **deps:** update dependency redix to v1.11.0 [elixir] [security] ([#5541](https://github.com/taskforcesh/bullmq/issues/5541)) ([cdb59ac](https://github.com/taskforcesh/bullmq/commit/cdb59ac39708e93529c8a694a90aaab2f7303ac6))
+
 ## [2.5.5](https://github.com/taskforcesh/bullmq/compare/vex2.5.4...vex2.5.5) (2026-12-31)
 
 ### Bug Fixes
