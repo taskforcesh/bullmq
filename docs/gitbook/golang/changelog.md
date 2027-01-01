@@ -1,3 +1,9 @@
+## [0.2.3](https://github.com/taskforcesh/bullmq/compare/golang%2Fv0.2.2...golang%2Fv0.2.3) (2026-12-31)
+
+### Bug Fixes
+
+* **drain:** keep job scheduler jobs in wait and paused lists (python) (elixir) (rust) (dotnet) (golang) ([#5240](https://github.com/taskforcesh/bullmq/issues/5240)) ([cae5f0a](https://github.com/taskforcesh/bullmq/commit/cae5f0a989f357d0b8de95e0213f80dce7623aad))
+
 ## [0.2.2](https://github.com/taskforcesh/bullmq/compare/golang%2Fv0.2.1...golang%2Fv0.2.2) (2026-12-30)
 
 ### Bug Fixes
