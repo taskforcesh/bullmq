@@ -1,3 +1,9 @@
+## [6.9.11](https://github.com/taskforcesh/bullmq/compare/v6.9.10...v6.9.11) (2026-12-30)
+
+### Bug Fixes
+
+* **queue:** keep priority when promoting or retrying jobs in bulk (python) (php) (rust) (dotnet) (golang) ([#5057](https://github.com/taskforcesh/bullmq/issues/5057)) ([4586d4d](https://github.com/taskforcesh/bullmq/commit/4586d4d20ec57d4398c000e4d79c0275f7a80435)), closes [#5056](https://github.com/taskforcesh/bullmq/issues/5056)
+
 ## [6.9.9](https://github.com/taskforcesh/bullmq/compare/v6.9.8...v6.9.9) (2026-12-30)
 
 ### Bug Fixes
