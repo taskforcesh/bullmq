@@ -73,12 +73,14 @@ func (w *Worker) GetNextJob(ctx context.Context, token string, block bool) (*Job
 	}()
 	deadline := time.Now().Add(w.opts.DrainDelay)
 	for {
-		timeout := time.Until(deadline)
+		waitUntil := deadline
 		if next := w.blockUntil.Load(); next > 0 {
-			timeout = min(timeout, time.Until(time.UnixMilli(next)))
+			if due := time.UnixMilli(next); due.Before(waitUntil) {
+				waitUntil = due
+			}
 		}
-		if timeout > 0 {
-			woken, err := w.manualWait(wctx, timeout)
+		if time.Until(waitUntil) > 0 {
+			woken, err := w.manualWait(wctx, waitUntil)
 			if err != nil {
 				return nil, w.manualErr(ctx, err)
 			}
@@ -101,7 +103,7 @@ func (w *Worker) GetNextJob(ctx context.Context, token string, block bool) (*Job
 // manualWait waits for a job on the worker's dedicated connection, one
 // GetNextJob call at a time. Close waits for it to return before it closes
 // the backend, which would otherwise close the connection under it.
-func (w *Worker) manualWait(ctx context.Context, timeout time.Duration) (WaitResult, error) {
+func (w *Worker) manualWait(ctx context.Context, deadline time.Time) (WaitResult, error) {
 	w.manual.mu.Lock()
 	if w.stopping() {
 		w.manual.mu.Unlock()
@@ -112,13 +114,20 @@ func (w *Worker) manualWait(ctx context.Context, timeout time.Duration) (WaitRes
 	defer w.manual.wg.Done()
 
 	sem := w.manualWaiting()
+	timer := time.NewTimer(time.Until(deadline))
+	defer timer.Stop()
 	select {
 	case sem <- struct{}{}:
 	case <-ctx.Done():
 		return WaitResult{}, ctx.Err()
+	case <-timer.C:
+		return WaitResult{}, ctx.Err()
 	}
 	defer func() { <-sem }()
-	return w.backend.WaitForJob(ctx, timeout)
+	if timeout := time.Until(deadline); timeout > 0 {
+		return w.backend.WaitForJob(ctx, timeout)
+	}
+	return WaitResult{}, ctx.Err()
 }
 
 // manualWaiting returns the semaphore of blocking GetNextJob calls.
