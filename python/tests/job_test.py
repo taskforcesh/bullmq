@@ -24,6 +24,14 @@ class TestJob(unittest.IsolatedAsyncioTestCase):
         connection = redis.Redis(host='localhost')
         await connection.flushdb()
 
+    async def test_list_membership_with_version_check_skipped(self):
+        queue = Queue(uuid4().hex, {"prefix": prefix, "skipVersionCheck": True})
+        self.addAsyncCleanup(queue.close)
+        job = await queue.add("test-job", {})
+
+        self.assertTrue(await job.isInList("wait"))
+        self.assertFalse(await job.isInList("active"))
+
     async def test_set_and_get_progress_as_number(self):
         queue = Queue(queueName, {"prefix": prefix})
         job = await queue.add("test-job", {"foo": "bar"}, {})
