@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
 
-use bullmq::job_scheduler::RepeatOptions;
+use bullmq::job_scheduler::{next_cron_millis, RepeatOptions};
 
 /// Wait for the next worker event that matches the predicate, failing on timeout.
 async fn wait_for_worker_event<F>(worker: &Worker, timeout: Duration, matches: F) -> WorkerEvent
@@ -1427,6 +1427,91 @@ async fn test_scheduler_with_timezone() {
     assert!(scheduler.next.is_some());
 
     cleanup_queue(&queue).await;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// next_cron_millis — deterministic timezone / DST regression tests
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// Expected values are UTC epoch milliseconds. America/New_York in 2026:
+// DST starts 2026-03-08 02:00 EST -> 03:00 EDT, ends 2026-11-01 02:00 EDT -> 01:00 EST.
+
+const NY: Option<&str> = Some("America/New_York");
+
+fn next_ms(pattern: &str, now_ms: u64, tz: Option<&str>) -> u64 {
+    next_cron_millis(pattern, now_ms, tz, None)
+        .unwrap()
+        .expect("expected a next occurrence")
+}
+
+#[test]
+fn test_next_cron_millis_daily_in_new_york_winter() {
+    // 2026-01-15T12:00Z (07:00 EST) -> 09:00 EST = 2026-01-15T14:00Z
+    assert_eq!(next_ms("0 9 * * *", 1768478400000, NY), 1768485600000);
+    // Exactly on an occurrence is exclusive -> next day 2026-01-16T14:00Z
+    assert_eq!(next_ms("0 9 * * *", 1768485600000, NY), 1768572000000);
+}
+
+#[test]
+fn test_next_cron_millis_daily_in_new_york_summer() {
+    // 2026-07-15T12:00Z (08:00 EDT) -> 09:00 EDT = 2026-07-15T13:00Z
+    assert_eq!(next_ms("0 9 * * *", 1784116800000, NY), 1784120400000);
+}
+
+#[test]
+fn test_next_cron_millis_daily_across_dst_transitions() {
+    // 2026-03-07T15:00Z (10:00 EST) -> 2026-03-08 09:00 EDT = 2026-03-08T13:00Z
+    assert_eq!(next_ms("0 9 * * *", 1772895600000, NY), 1772974800000);
+    // 2026-10-31T14:00Z (10:00 EDT) -> 2026-11-01 09:00 EST = 2026-11-01T14:00Z
+    assert_eq!(next_ms("0 9 * * *", 1793455200000, NY), 1793541600000);
+}
+
+#[test]
+fn test_next_cron_millis_dst_gap_runs_at_end_of_gap() {
+    // 02:00–02:59 does not exist on 2026-03-08; times in the gap fire at 03:00 EDT
+    // From 2026-03-08T05:00Z (00:00 EST) -> 2026-03-08T07:00Z (03:00 EDT)
+    assert_eq!(next_ms("30 2 * * *", 1772946000000, NY), 1772953200000);
+    assert_eq!(next_ms("0 2 * * *", 1772946000000, NY), 1772953200000);
+}
+
+#[test]
+fn test_next_cron_millis_dst_overlap_fires_once() {
+    // 01:00–01:59 happens twice on 2026-11-01; the job fires only on the first (EDT) pass.
+    // From 2026-11-01T04:00Z (00:00 EDT) -> 01:30 EDT = 2026-11-01T05:30Z
+    assert_eq!(next_ms("30 1 * * *", 1793505600000, NY), 1793511000000);
+    // From the first 01:30 -> skips the repeated 01:30 EST, next is 2026-11-02 01:30 EST
+    assert_eq!(next_ms("30 1 * * *", 1793511000000, NY), 1793601000000);
+    // From 2026-11-01T06:00Z (01:00 EST, inside the repeated hour) -> next day
+    assert_eq!(next_ms("30 1 * * *", 1793512800000, NY), 1793601000000);
+}
+
+#[test]
+fn test_next_cron_millis_non_whole_hour_offset() {
+    // Asia/Kolkata is UTC+05:30: 2026-01-15T00:00Z -> 09:00 IST = 2026-01-15T03:30Z
+    assert_eq!(
+        next_ms("0 9 * * *", 1768435200000, Some("Asia/Kolkata")),
+        1768447800000
+    );
+}
+
+#[test]
+fn test_next_cron_millis_defaults_to_utc() {
+    // 2026-01-15T00:00Z -> 2026-01-15T09:00Z
+    assert_eq!(next_ms("0 9 * * *", 1768435200000, None), 1768467600000);
+}
+
+#[test]
+fn test_next_cron_millis_uses_later_start_date() {
+    // now = 2026-01-15T00:00Z, start_date = 2026-01-15T14:00Z (09:00 EST, exclusive)
+    // -> 2026-01-16T14:00Z
+    let next = next_cron_millis("0 9 * * *", 1768435200000, NY, Some(1768485600000)).unwrap();
+    assert_eq!(next, Some(1768572000000));
+}
+
+#[test]
+fn test_next_cron_millis_invalid_timezone_errors() {
+    let err = next_cron_millis("0 9 * * *", 1768435200000, Some("Not/AZone"), None).unwrap_err();
+    assert!(err.to_string().contains("invalid timezone"), "{err}");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

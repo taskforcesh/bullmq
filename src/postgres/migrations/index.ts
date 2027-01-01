@@ -121,6 +121,14 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0013_get_range_ascending.sql'),
   },
+  {
+    version: 14,
+    name: '0014_scheduler_lock',
+    // Function-body change only (CREATE OR REPLACE, identical signatures): the
+    // scheduler functions now serialize per scheduler with an advisory lock.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0014_scheduler_lock.sql'),
+  },
 ];
 
 /**

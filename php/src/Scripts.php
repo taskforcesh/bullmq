@@ -94,7 +94,7 @@ class Scripts
         $script = $this->getScript($scriptName);
         $numKeys = count($keys);
         
-        return $this->client->eval($script, $numKeys, ...$keys, ...$args);
+        return $this->client->eval($script, $numKeys, ...array_values($keys), ...array_values($args));
     }
 
     /**
@@ -111,7 +111,7 @@ class Scripts
         $script = $this->getScript($scriptName);
         $numKeys = count($keys);
         
-        $transaction->eval($script, $numKeys, ...$keys, ...$args);
+        $transaction->eval($script, $numKeys, ...array_values($keys), ...array_values($args));
     }
 
     /**
@@ -481,10 +481,10 @@ class Scripts
      */
     public function moveJobsToWait(string $state, int $count, int $timestamp): int
     {
-        $keys = $this->getKeys(['', 'events', $state, 'wait', 'paused', 'meta', 'active', 'marker']);
+        $keys = $this->getKeys(['', 'events', $state, 'wait', 'paused', 'meta', 'active', 'marker', 'prioritized', 'pc']);
         $args = [$count, $timestamp, $state];
 
-        $result = $this->execScript('moveJobsToWait-8.lua', $keys, $args);
+        $result = $this->execScript('moveJobsToWait-10.lua', $keys, $args);
         
         return (int) $result;
     }

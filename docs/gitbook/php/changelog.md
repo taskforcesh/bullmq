@@ -1,3 +1,15 @@
+## [2.1.5](https://github.com/taskforcesh/bullmq/compare/vphp2.1.4...vphp2.1.5) (2026-12-30)
+
+### Bug Fixes
+
+* **queue:** keep priority when promoting or retrying jobs in bulk (python) (php) (rust) (dotnet) (golang) ([#5057](https://github.com/taskforcesh/bullmq/issues/5057)) ([4586d4d](https://github.com/taskforcesh/bullmq/commit/4586d4d20ec57d4398c000e4d79c0275f7a80435)), closes [#5056](https://github.com/taskforcesh/bullmq/issues/5056)
+
+## [2.1.4](https://github.com/taskforcesh/bullmq/compare/vphp2.1.3...vphp2.1.4) (2026-12-29)
+
+### Bug Fixes
+
+* **scripts:** wrap unpacked array using array_values [php] ([#5467](https://github.com/taskforcesh/bullmq/issues/5467)) ([fab7077](https://github.com/taskforcesh/bullmq/commit/fab707718bc3cf2349add74deb843e641bdf7286))
+
 ## [2.1.3](https://github.com/taskforcesh/bullmq/compare/vphp2.1.2...vphp2.1.3) (2026-12-20)
 
 
