@@ -129,6 +129,12 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0014_scheduler_lock.sql'),
   },
+  {
+    version: 15,
+    name: '0015_scheduler_every_offset',
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0015_scheduler_every_offset.sql'),
+  },
 ];
 
 /**

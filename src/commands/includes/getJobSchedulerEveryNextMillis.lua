@@ -29,7 +29,9 @@ local function getJobSchedulerEveryNextMillis(prevMillis, every, now, offset, st
             -- aligned slot is itself still in the past, advance by one
             -- full interval; otherwise the aligned slot is the next
             -- iteration.
-            local aligned = math.floor(now / every) * every + (offset or 0)
+            -- A stored offset can be larger than the interval if it was set
+            -- for a previous, longer one.
+            local aligned = math.floor(now / every) * every + (offset or 0) % every
             if aligned <= now then
                 nextMillis = aligned + every
             else

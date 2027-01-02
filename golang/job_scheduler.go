@@ -447,7 +447,9 @@ func everyNextPastEnd(ctx context.Context, b Backend, id string, repeat RepeatOp
 	if err != nil || s == nil {
 		return false, err
 	}
-	next := now/every*every + s.Offset
+	// The stored offset can be larger than every if it was set for a previous,
+	// longer interval.
+	next := now/every*every + (s.Offset%every+every)%every
 	if next <= now {
 		next += every
 	}
