@@ -373,6 +373,23 @@ describe('Rate Limiter', () => {
     await worker.close();
   });
 
+  it('should quickly close a worker when its last job hits the rate limit', async () => {
+    const worker = new Worker(queueName, async () => {}, {
+      connection,
+      prefix,
+      limiter: { max: 1, duration: 60 * 1000 },
+    });
+
+    const completed = new Promise<void>(resolve => {
+      worker.once('completed', () => resolve());
+    });
+    await queue.add('test', 1);
+    await completed;
+
+    // The worker has not started to wait for the rate limit yet
+    await worker.close();
+  });
+
   describe('when a job never completed', () => {
     it('should not block the rate limit', async () => {
       const numJobs = 20;

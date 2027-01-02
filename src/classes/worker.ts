@@ -653,7 +653,8 @@ export class Worker<
 
   private async waitForRateLimit(): Promise<void> {
     const limitUntil = this.limitUntil;
-    if (limitUntil > Date.now()) {
+    // close() may have been called just before getting here
+    if (limitUntil > Date.now() && !this.closing) {
       this.abortDelayController?.abort();
       this.abortDelayController = new AbortController();
 
