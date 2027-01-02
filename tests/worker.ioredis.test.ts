@@ -36,6 +36,33 @@ describe('workers (ioredis-only)', () => {
     await connection.quit();
   });
 
+  it('does not get a job from an empty queue when stringNumbers is set (#3518)', async () => {
+    const queue = new Queue(queueName, { connection, prefix });
+    const worker = new Worker(queueName, null, {
+      connection: {
+        host: process.env.REDIS_HOST || 'localhost',
+        port: Number(process.env.REDIS_PORT) || 6379,
+        maxRetriesPerRequest: null,
+        stringNumbers: true,
+      },
+      prefix,
+    });
+
+    try {
+      const token = 'token';
+      expect(await worker.getNextJob(token, { block: false })).toBeUndefined();
+
+      const added = await queue.add('real', { count: 0 });
+      const job = await worker.getNextJob(token, { block: false });
+      expect(job.id).toEqual(added.id);
+      expect(job.data).toEqual({ count: 0 });
+      expect(await job.moveToCompleted('ok', token, true)).toEqual([]);
+    } finally {
+      await worker.close();
+      await queue.close();
+    }
+  });
+
   describe('when the blocking connection is parked in "reconnecting" (#4585)', () => {
     it('recovers and keeps processing jobs after a Redis outage longer than drainDelay', async () => {
       const queue = new Queue(queueName, { connection, prefix });

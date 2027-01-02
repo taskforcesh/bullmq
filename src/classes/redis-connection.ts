@@ -233,6 +233,8 @@ export class RedisConnection extends EventEmitter {
           return Math.max(Math.min(Math.exp(times), 20000), 1000);
         },
         ...opts,
+        // BullMQ compares replies with numbers.
+        stringNumbers: false,
       };
 
       if (this.extraOptions.blocking) {
@@ -256,6 +258,12 @@ export class RedisConnection extends EventEmitter {
         this.opts = this._client.options.redisOptions;
       } else {
         this.opts = this._client.options;
+      }
+
+      if (this.opts?.stringNumbers) {
+        throw new Error(
+          'BullMQ: the ioredis option stringNumbers is not supported, use a connection without it.',
+        );
       }
 
       this.checkBlockingOptions(deprecationMessage, this.opts, true);
