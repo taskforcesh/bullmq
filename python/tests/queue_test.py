@@ -823,5 +823,16 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
         
         await queue.close()
 
+    async def test_clean_waiting_jobs(self):
+        queue = Queue(f"__test_queue__{uuid4().hex}", {"prefix": prefix})
+        await queue.add("test-job", {})
+        await queue.add("test-job", {})
+
+        deleted = await queue.clean(0, 0, "waiting")
+
+        self.assertEqual(len(deleted), 2)
+        self.assertEqual(await queue.getWaitingCount(), 0)
+        await queue.close()
+
 if __name__ == '__main__':
     unittest.main()
