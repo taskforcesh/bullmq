@@ -312,3 +312,30 @@ func TestWorkerStartStalledCheckNeedsAManualWorker(t *testing.T) {
 		}
 	})
 }
+
+// Concurrent blocking calls share a connection, but each has its own wait budget.
+func TestWorkerManualConcurrentWaitBudget(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, be testBackend) {
+		q := newTestQueue(t, be, nil)
+		hooks := &backendHooks{deafWait: true}
+		w := newManualWorker(t, be, q.Name(), &bullmq.WorkerOptions{
+			Backend: hooks.wrap(be.Factory), DrainDelay: time.Second,
+		})
+		ctx := testContext(t)
+		first := make(chan error, 1)
+		go func() {
+			_, err := w.GetNextJob(ctx, "first", true)
+			first <- err
+		}()
+		waitFor(t, time.Second, "first blocking wait", func() bool { return hooks.waits.Load() > 0 })
+		start := time.Now()
+		job, err := w.GetNextJob(ctx, "second", true)
+		elapsed := time.Since(start)
+		if err != nil || job != nil || elapsed > 1500*time.Millisecond {
+			t.Fatalf("second GetNextJob = %v, %v after %v; want nil within DrainDelay", job, err, elapsed)
+		}
+		if err := <-first; err != nil {
+			t.Fatalf("first GetNextJob: %v", err)
+		}
+	})
+}
