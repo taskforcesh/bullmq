@@ -30,6 +30,11 @@ const deprecationMessage =
   'BullMQ: Your redis options maxRetriesPerRequest must be null.';
 
 const clusterReconnectPromise = Symbol('bullmqClusterReconnectPromise');
+
+// ioredis sets `manuallyClosing` on a client when `disconnect()`/`quit()` is
+// called on it and does not expose it in its public typings.
+const isManuallyClosed = (client: RedisClient): boolean =>
+  (client as { manuallyClosing?: boolean }).manuallyClosing === true;
 const clusterPatchedForBlocking = Symbol('bullmqClusterPatchedForBlocking');
 const clusterOriginalBzpopmin = Symbol('bullmqClusterOriginalBzpopmin');
 const clusterWrappedBzpopmin = Symbol('bullmqClusterWrappedBzpopmin');
@@ -757,6 +762,14 @@ export class RedisConnection extends EventEmitter {
       }
 
       if (client.status === 'wait' || client.status === 'end') {
+        return client.connect();
+      }
+
+      // An ioredis Cluster whose connect() was aborted by a concurrent
+      // disconnect() is left in 'close' with `manuallyClosing` set. It never
+      // reconnects on its own and never emits 'ready' or 'end', so waiting
+      // for either would hang the caller (e.g. a worker's fetch loop) forever.
+      if (client.status === 'close' && isManuallyClosed(client)) {
         return client.connect();
       }
 
