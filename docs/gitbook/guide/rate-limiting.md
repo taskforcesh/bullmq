@@ -6,7 +6,7 @@ BullMQ provides queue rate limiting. It is possible to configure workers so that
 {% tab title="TypeScript" %}
 
 ```typescript
-import { Worker, QueueScheduler } from 'bullmq';
+import { Worker } from 'bullmq';
 
 const worker = new Worker('painter', async job => paintCar(job), {
   limiter: {
@@ -14,8 +14,6 @@ const worker = new Worker('painter', async job => paintCar(job), {
     duration: 1000,
   },
 });
-
-const scheduler = new QueueScheduler('painter');
 ```
 
 {% endtab %}
@@ -74,6 +72,14 @@ Jobs that get rate limited will actually stay in the waiting state.
 
 {% hint style="danger" %}
 From BullMQ 2.0 and onwards, the `QueueScheduler` is not needed anymore.
+
+If you are using BullMQ 1.x, you also need a `QueueScheduler` for the queue:
+
+```typescript
+import { QueueScheduler } from 'bullmq';
+
+const scheduler = new QueueScheduler('painter');
+```
 {% endhint %}
 
 {% hint style="info" %}
