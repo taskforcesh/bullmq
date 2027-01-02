@@ -234,6 +234,37 @@ describe('Sandboxed process using worker threads', () => {
 
       await worker.close();
     });
+
+    it('should fail the job and process the next one when the worker thread runs out of memory', async () => {
+      const processFile =
+        __dirname + '/fixtures/fixture_processor_out_of_memory.js';
+
+      const worker = new Worker(queueName, processFile, {
+        connection,
+        prefix,
+        drainDelay: 1,
+        useWorkerThreads: true,
+        workerThreadsOptions: {
+          resourceLimits: {
+            maxOldGenerationSizeMb: 32,
+          },
+        },
+      });
+
+      try {
+        const job = await queue.add('test', { outOfMemory: true });
+
+        await expect(job.waitUntilFinished(queueEvents)).rejects.toThrow(
+          'Worker terminated due to reaching memory limit',
+        );
+
+        const nextJob = await queue.add('test', {});
+
+        await expect(nextJob.waitUntilFinished(queueEvents)).resolves.toBe(42);
+      } finally {
+        await worker.close();
+      }
+    });
   });
 });
 
@@ -273,6 +304,28 @@ describe('Sandbox error message handling', () => {
     const fakeJob: any = { asJSONSandbox: () => ({}) };
 
     await expect(processFn(fakeJob)).rejects.toThrow(reason);
+  });
+
+  it('does not reuse a child that emits an error while processing', async () => {
+    const fakeChild: any = new EventEmitter();
+    fakeChild.exitCode = null;
+    fakeChild.signalCode = null;
+    fakeChild.send = () => {
+      queueMicrotask(() => fakeChild.emit('error', new Error('child error')));
+    };
+
+    const calls: string[] = [];
+    const fakeChildPool: any = {
+      retain: async () => fakeChild,
+      release: () => calls.push('release'),
+      kill: async () => calls.push('kill'),
+    };
+
+    const processFn = sandbox('fake-process-file', fakeChildPool);
+    const fakeJob: any = { asJSONSandbox: () => ({}) };
+
+    await expect(processFn(fakeJob)).rejects.toThrow('child error');
+    expect(calls).toEqual(['kill']);
   });
 });
 

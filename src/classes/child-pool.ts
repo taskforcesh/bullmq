@@ -74,7 +74,8 @@ export class ChildPool {
       // The child also exits itself after a failed init (see ChildProcessor),
       // so this is normally a no-op; log any kill failure instead of silently
       // swallowing it so a lingering child would not go unnoticed.
-      if (child.childProcess || child.worker) {
+      // A child process without pid was never spawned, so it will never exit.
+      if (child.childProcess?.pid || child.worker) {
         try {
           this.kill(child, 'SIGKILL').catch(killErr => {
             console.error('Failed to kill child after init error:', killErr);

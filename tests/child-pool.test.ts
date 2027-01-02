@@ -5,12 +5,50 @@ import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 const NoopProc = () => {};
 describe('Child pool for Child Processes', () => {
   sandboxProcessTests();
+
+  it('should reject when the child process cannot be spawned', async () => {
+    const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+    const pool = new ChildPool({
+      useWorkerThreads: false,
+      workerForkOptions: { cwd: join(__dirname, 'non-existing-folder') },
+    });
+    const consoleErrorSpy = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    try {
+      await expect(pool.retain(processor)).rejects.toThrow('ENOENT');
+      expect(pool.getAllFree()).toHaveLength(0);
+    } finally {
+      consoleErrorSpy.mockRestore();
+      await pool.clean();
+    }
+  });
 });
 
 describe('Child pool for Worker Threads', () => {
   sandboxProcessTests({
     mainFile: join(process.cwd(), 'dist/cjs/classes/main-worker.js'),
     useWorkerThreads: true,
+  });
+
+  it('should not throw when a free child emits an error', async () => {
+    const processor = __dirname + '/fixtures/fixture_processor_bar.js';
+    const pool = new ChildPool({
+      mainFile: join(process.cwd(), 'dist/cjs/classes/main-worker.js'),
+      useWorkerThreads: true,
+    });
+
+    try {
+      const child = await pool.retain(processor);
+      pool.release(child);
+
+      expect(() =>
+        child.worker.emit('error', new Error('error while idle')),
+      ).not.toThrow();
+    } finally {
+      await pool.clean();
+    }
   });
 });
 
