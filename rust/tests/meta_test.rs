@@ -31,9 +31,9 @@ async fn test_get_version_records_library() {
 
     let version = queue.get_version().await.unwrap();
     let version = version.expect("library version should be recorded on create");
-    assert!(
-        version.starts_with("bullmq-official:"),
-        "unexpected version: {version}"
+    assert_eq!(
+        version,
+        concat!("bullmq-official:", env!("CARGO_PKG_VERSION"))
     );
 
     cleanup_queue(&queue).await;
