@@ -1,3 +1,4 @@
+import type { Job } from '../classes/job';
 import { JobJsonSandbox, JobProgress, JobsOptions } from '../types';
 import { MoveToWaitingChildrenOpts } from './minimal-job';
 
@@ -17,11 +18,12 @@ export interface SandboxedJob<T = any, R = any> extends Omit<
     token?: string,
     opts?: MoveToWaitingChildrenOpts,
   ) => Promise<boolean>;
-  log: (row: string) => void;
+  log: (row: string) => Promise<void>;
   updateData: (data: T) => Promise<void>;
   updateProgress: (value: JobProgress) => Promise<void>;
   getChildrenValues: <CT = any>() => Promise<{ [jobKey: string]: CT }>;
   getIgnoredChildrenFailures: () => Promise<{ [jobKey: string]: string }>;
+  getDependencies: Job['getDependencies'];
   getDependenciesCount: (opts?: {
     failed?: boolean;
     ignored?: boolean;

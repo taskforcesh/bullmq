@@ -333,7 +333,7 @@ export class ChildProcessor {
           this.receiver,
           RESPONSE_TIMEOUT,
           'getDependencies',
-        );
+        ) as ReturnType<SandboxedJob['getDependencies']>;
       },
     };
 
