@@ -124,6 +124,11 @@ export function increaseMaxListeners(
   count: number,
 ): void {
   const maxListeners = emitter.getMaxListeners();
+  // A maxListeners value of 0 means unlimited, so there is nothing to raise.
+  // Adding to it would silently turn an unlimited emitter into a finite one.
+  if (maxListeners === 0) {
+    return;
+  }
   emitter.setMaxListeners(maxListeners + count);
 }
 
@@ -175,7 +180,13 @@ export function decreaseMaxListeners(
   emitter: { getMaxListeners(): number; setMaxListeners(n: number): any },
   count: number,
 ): void {
-  increaseMaxListeners(emitter, -count);
+  const maxListeners = emitter.getMaxListeners();
+  // A maxListeners value of 0 means unlimited; keep it that way instead of
+  // setting a negative value, which Node rejects with ERR_OUT_OF_RANGE.
+  if (maxListeners === 0) {
+    return;
+  }
+  emitter.setMaxListeners(Math.max(0, maxListeners - count));
 }
 
 type RemoveAllQueueDataPipeline = {
