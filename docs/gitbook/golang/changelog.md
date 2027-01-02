@@ -4,6 +4,12 @@
 
 * **drain:** keep job scheduler jobs in wait and paused lists (python) (elixir) (rust) (dotnet) (golang) ([#5240](https://github.com/taskforcesh/bullmq/issues/5240)) ([cae5f0a](https://github.com/taskforcesh/bullmq/commit/cae5f0a989f357d0b8de95e0213f80dce7623aad))
 
+## [0.2.2](https://github.com/taskforcesh/bullmq/compare/golang%2Fv0.2.1...golang%2Fv0.2.2) (2026-12-30)
+
+### Bug Fixes
+
+* **queue:** keep priority when promoting or retrying jobs in bulk (python) (php) (rust) (dotnet) (golang) ([#5057](https://github.com/taskforcesh/bullmq/issues/5057)) ([4586d4d](https://github.com/taskforcesh/bullmq/commit/4586d4d20ec57d4398c000e4d79c0275f7a80435)), closes [#5056](https://github.com/taskforcesh/bullmq/issues/5056)
+
 ## [0.2.1](https://github.com/taskforcesh/bullmq/compare/golang%2Fv0.2.0...golang%2Fv0.2.1) (2026-12-26)
 
 ### Bug Fixes
