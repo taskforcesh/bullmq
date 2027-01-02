@@ -10,6 +10,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import {
@@ -22,7 +23,7 @@ import {
   Worker,
 } from '../src/classes';
 import sandbox from '../src/classes/sandbox';
-import { ParentCommand } from '../src/enums';
+import { ChildCommand, ParentCommand } from '../src/enums';
 
 import {
   delay,
@@ -2134,6 +2135,163 @@ function sandboxProcessTests(
       const jobResult = await job.waitUntilFinished(queueEvents);
       expect(jobResult).toBe(42);
     });
+
+    it('should kill initializing children and leave no orphans on worker force close', async () => {
+      const processFile =
+        __dirname + '/fixtures/fixture_processor_slow_init.js';
+      const worker = new Worker(queueName, processFile, {
+        autorun: false,
+        connection,
+        prefix,
+        concurrency: 2,
+        useWorkerThreads,
+      });
+      worker.on('error', () => {});
+
+      const origSend = Child.prototype.send;
+      const initializingChildren: Child[] = [];
+      let resolveBothStarted!: () => void;
+      const bothStarted = new Promise<void>(resolve => {
+        resolveBothStarted = resolve;
+      });
+
+      const sendSpy = vi
+        .spyOn(Child.prototype, 'send')
+        .mockImplementation(function (this: Child, msg: any) {
+          if (msg?.cmd === ChildCommand.Init) {
+            initializingChildren.push(this);
+            if (initializingChildren.length === 2) {
+              resolveBothStarted();
+            }
+          }
+          return origSend.call(this, msg);
+        });
+
+      try {
+        for (let i = 0; i < 4; i++) {
+          await queue.add('job', { i });
+        }
+
+        worker.run();
+
+        await bothStarted;
+        await delay(100);
+
+        expect(worker['childPool']['initializing'].size).toBe(2);
+        expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
+
+        const pids = initializingChildren
+          .map(c => c.childProcess?.pid)
+          .filter((pid): pid is number => typeof pid === 'number');
+
+        await worker.close(true);
+
+        // Wait past the 1000ms module-load window to verify no delayed completion
+        // registers an orphaned child back into the pool.
+        await delay(1050);
+
+        expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
+        expect(worker['childPool'].getAllFree()).toHaveLength(0);
+        expect(worker['childPool']['initializing'].size).toBe(0);
+
+        for (const child of initializingChildren) {
+          expect(child.killed).toBe(true);
+          expect(child.hasProcessExited()).toBe(true);
+        }
+
+        if (!useWorkerThreads) {
+          expect(pids).toHaveLength(2);
+          for (const pid of pids) {
+            expect(() => process.kill(pid, 0)).toThrow();
+          }
+        }
+      } finally {
+        sendSpy.mockRestore();
+        await worker.close(true);
+      }
+    });
+
+    it.each([
+      { force: true, boundary: 'job FIFO' },
+      { force: true, boundary: 'sandbox acquisition' },
+      { force: false, boundary: 'job FIFO' },
+    ])(
+      'should settle a job gated at $boundary on close(force=$force)',
+      async ({ force, boundary }) => {
+        const processFile = __dirname + '/fixtures/fixture_processor_bar.js';
+        const worker = new Worker(queueName, processFile, {
+          autorun: false,
+          connection,
+          prefix,
+          useWorkerThreads,
+        });
+        const pool = worker['childPool'];
+        const onError = vi.fn();
+        worker.on('error', onError);
+
+        let signalJobBlocked!: () => void;
+        const jobBlocked = new Promise<void>(resolve => {
+          signalJobBlocked = resolve;
+        });
+        let releaseJob!: () => void;
+        const resumeJob = new Promise<void>(resolve => {
+          releaseJob = resolve;
+        });
+
+        if (boundary === 'job FIFO') {
+          worker.once('active', () => {
+            const fifo = worker['mainLoopQueue'];
+            const fetch = fifo.fetch.bind(fifo);
+            vi.spyOn(fifo, 'fetch').mockImplementationOnce(async () => {
+              signalJobBlocked();
+              await resumeJob;
+              return fetch();
+            });
+          });
+        } else {
+          const retain = pool.retain.bind(pool);
+          vi.spyOn(pool, 'retain').mockImplementationOnce(async file => {
+            signalJobBlocked();
+            await resumeJob;
+            return retain(file);
+          });
+        }
+
+        const job = await queue.add('job', {});
+        const init = vi.spyOn(Child.prototype, 'init');
+        const run = worker.run();
+        try {
+          await jobBlocked;
+          if (boundary === 'job FIFO') {
+            expect(worker['mainLoopQueue'].numQueued()).toBe(1);
+          }
+
+          const closing = worker.close(force);
+          if (force) {
+            // Force close must settle while the main loop is still gated.
+            await closing;
+            expect(worker.isRunning()).toBe(true);
+          }
+          releaseJob();
+          await Promise.all([closing, run]);
+
+          expect(init).toHaveBeenCalledTimes(force ? 0 : 1);
+          expect(pool.retained).toEqual({});
+          expect(pool.getAllFree()).toHaveLength(0);
+          expect(pool['initializing'].size).toBe(0);
+          expect(onError).not.toHaveBeenCalled();
+          if (!force) {
+            expect(await job.getState()).toBe('completed');
+          }
+        } finally {
+          releaseJob();
+          await worker.close(true);
+          await run;
+          await pool.clean();
+          init.mockRestore();
+        }
+      },
+    );
 
     describe('when cancelling a sandboxed job', () => {
       it('should cancel a running job and fail it', async () => {

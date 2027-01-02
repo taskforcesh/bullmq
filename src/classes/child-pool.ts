@@ -19,6 +19,11 @@ const supportCJS = () => {
 export class ChildPool {
   retained: { [key: number]: Child } = {};
   free: { [key: string]: Child[] } = {};
+  private initializing = new Set<Child>();
+  private pendingCleanups = new Set<Promise<void>>();
+  private cleanGeneration = 0;
+  private closed = false;
+  private closing?: Promise<void>;
   private opts: ChildPoolOpts;
 
   constructor({
@@ -38,6 +43,10 @@ export class ChildPool {
   }
 
   async retain(processFile: string): Promise<Child> {
+    if (this.closed) {
+      throw new Error('Child pool is closed');
+    }
+
     let child = this.getFree(processFile).pop();
 
     if (child) {
@@ -51,10 +60,16 @@ export class ChildPool {
       workerThreadsOptions: this.opts.workerThreadsOptions,
     });
 
+    const generation = this.cleanGeneration;
+    this.initializing.add(child);
     child.on('exit', this.remove.bind(this, child));
 
     try {
       await child.init();
+
+      if (generation !== this.cleanGeneration) {
+        throw new Error('Child pool cleaned before child initialized');
+      }
 
       // Check status here as well, in case the child exited before we could
       // retain it.
@@ -62,11 +77,16 @@ export class ChildPool {
         throw new Error('Child exited before it could be retained');
       }
 
+      this.initializing.delete(child);
       this.retained[child.pid] = child;
 
       return child;
     } catch (err) {
-      console.error(err);
+      this.initializing.delete(child);
+      const wasCleaned = generation !== this.cleanGeneration;
+      if (!wasCleaned) {
+        console.error(err);
+      }
       // A child that failed to initialize (or exited during init) must never
       // be released back into the free pool, otherwise it becomes a "zombie"
       // that is reused for every subsequent job and fails them instantly.
@@ -74,7 +94,11 @@ export class ChildPool {
       // The child also exits itself after a failed init (see ChildProcessor),
       // so this is normally a no-op; log any kill failure instead of silently
       // swallowing it so a lingering child would not go unnoticed.
-      if (child.childProcess || child.worker) {
+      if (
+        (child.childProcess || child.worker) &&
+        !child.hasProcessExited() &&
+        !child.killed
+      ) {
         try {
           this.kill(child, 'SIGKILL').catch(killErr => {
             console.error('Failed to kill child after init error:', killErr);
@@ -88,18 +112,32 @@ export class ChildPool {
   }
 
   release(child: Child): void {
+    if (child.killed || child.hasProcessExited()) {
+      this.remove(child);
+      return;
+    }
+    if (this.retained[child.pid] !== child) {
+      return;
+    }
     delete this.retained[child.pid];
     this.getFree(child.processFile).push(child);
   }
 
   remove(child: Child): void {
-    delete this.retained[child.pid];
+    this.initializing.delete(child);
 
-    const free = this.getFree(child.processFile);
+    for (const [pid, retainedChild] of Object.entries(this.retained)) {
+      if (retainedChild === child) {
+        delete this.retained[Number(pid)];
+      }
+    }
 
-    const childIndex = free.indexOf(child);
-    if (childIndex > -1) {
-      free.splice(childIndex, 1);
+    const free = this.free[child.processFile];
+    if (free) {
+      const childIndex = free.indexOf(child);
+      if (childIndex > -1) {
+        free.splice(childIndex, 1);
+      }
     }
   }
 
@@ -111,12 +149,38 @@ export class ChildPool {
     return child.kill(signal, CHILD_KILL_TIMEOUT);
   }
 
+  /** Permanently stops acquisitions and waits for existing children to exit. */
+  close(): Promise<void> {
+    this.closed = true;
+    return (this.closing ??= this.clean());
+  }
+
   async clean(): Promise<void> {
-    const children = Object.values(this.retained).concat(this.getAllFree());
+    this.cleanGeneration++;
+    const activeChildren = Object.values(this.retained).concat(
+      this.getAllFree(),
+    );
+    const initializingChildren = Array.from(this.initializing);
     this.retained = {};
     this.free = {};
+    this.initializing.clear();
 
-    await Promise.all(children.map(c => this.kill(c, 'SIGTERM')));
+    const priorCleanups = Array.from(this.pendingCleanups);
+    const cleanup = Promise.allSettled([
+      ...priorCleanups,
+      ...activeChildren.map(c => this.kill(c, 'SIGTERM')),
+      ...initializingChildren.map(c => this.kill(c, 'SIGKILL')),
+    ]).then(results => {
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) {
+        throw failure.reason;
+      }
+    });
+    const tracked = cleanup.finally(() => {
+      this.pendingCleanups.delete(tracked);
+    });
+    this.pendingCleanups.add(tracked);
+    return tracked;
   }
 
   getFree(id: string): Child[] {
