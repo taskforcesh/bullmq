@@ -88,6 +88,12 @@ func (w *Worker) GetNextJob(ctx context.Context, token string, block bool) (*Job
 				continue
 			}
 		}
+		if w.stopping() {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			return nil, ErrWorkerClosed
+		}
 		if w.IsPaused() {
 			return nil, nil
 		}
