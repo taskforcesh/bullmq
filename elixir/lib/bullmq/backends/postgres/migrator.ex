@@ -40,10 +40,11 @@ defmodule BullMQ.Backends.Postgres.Migrator do
     {11, "0011_obliterate_producer_lock.sql", 6},
     {12, "0012_move_active_to_wait_lock_check.sql", 6},
     {13, "0013_get_range_ascending.sql", 6},
-    {14, "0014_scheduler_lock.sql", 6}
+    {14, "0014_scheduler_lock.sql", 6},
+    {15, "0015_retry_jobs_waiting_events.sql", 6}
   ]
 
-  @latest_schema_version 14
+  @latest_schema_version 15
 
   @doc "The default schema (namespace) the backend lives in."
   def default_schema, do: @default_schema

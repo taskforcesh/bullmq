@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
-import { createPostgresBackend, IQueueBackend, JobJson } from '../../src';
+import {
+  array2obj,
+  createPostgresBackend,
+  IQueueBackend,
+  JobJson,
+} from '../../src';
 import { getPostgresUrl } from './utils/postgres-url';
 
 /**
@@ -1088,6 +1093,39 @@ describe('PostgreSQL backend operations', () => {
       await backend.close();
     }
   });
+
+  it.each(['failed', 'completed'] as const)(
+    'emits a waiting event when retrying a %s job',
+    async state => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const token = randomUUID();
+        const id = await backend.addJob(makeJob(), '');
+        await backend.moveToActive(token);
+        const job = { id } as any;
+        if (state === 'failed') {
+          await backend.moveToFailed(job, 'boom', false, token, false);
+        } else {
+          await backend.moveToCompleted(job, 42, false, token, false);
+        }
+
+        // Skip the waiting event from addJob.
+        const [[, history]] = (await backend.readEvents('0', 1))!;
+        const [cursor] = history[history.length - 1];
+
+        await backend.retryFinishedJobs(state);
+        expect(await backend.getState(id)).toBe('waiting');
+
+        const after = await backend.readEvents(cursor, 1);
+        const events =
+          after?.[0][1].map(([, fields]) => array2obj(fields)) ?? [];
+        expect(events).toEqual([{ event: 'waiting', jobId: id, prev: state }]);
+      } finally {
+        await backend.close();
+      }
+    },
+  );
 
   it('rejects completing a job held by a different token', async () => {
     const backend = newBackend();
