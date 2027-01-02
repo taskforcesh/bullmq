@@ -530,7 +530,7 @@ The immediately setting is useful with `pattern` schedulers, whose first job oth
 await myQueue.upsertJobScheduler(
   'immediate-job',
   {
-    every: 86400000, // once a day
+    pattern: '0 0 0 * * *', // once a day at midnight
     immediately: true, // execute the first one immediately
   },
   {
@@ -548,7 +548,7 @@ await myQueue.upsertJobScheduler(
 await my_queue.upsertJobScheduler(
     "immediate-job",
     {
-        "every": 86400000,  # once a day
+        "pattern": "0 0 0 * * *",  # once a day at midnight
         "immediately": True,  # execute the first one immediately
     },
     job_name="instant-job",
@@ -567,8 +567,8 @@ await my_queue.upsertJobScheduler(
     "my-dated-jobs",
     "immediate-job",
     %{
-      # once a day
-      every: 86400000,
+      # once a day at midnight
+      pattern: "0 0 0 * * *",
       # execute the first one immediately
       immediately: true
     },
@@ -586,7 +586,7 @@ await myQueue.UpsertJobSchedulerAsync(
     "immediate-job",
     new RepeatOptions
     {
-        Every = 86400000, // once a day
+        Pattern = "0 0 0 * * *", // once a day at midnight
         Immediately = true, // execute the first one immediately
     },
     new JobSchedulerTemplate
@@ -605,8 +605,8 @@ my_queue
     .upsert_job_scheduler(
         "immediate-job",
         RepeatOptions {
-            every: Some(86400000),   // once a day
-            immediately: Some(true), // execute the first one immediately
+            pattern: Some("0 0 0 * * *".into()), // once a day at midnight
+            immediately: Some(true),              // execute the first one immediately
             ..Default::default()
         },
         Some("instant-job"),
@@ -623,8 +623,8 @@ my_queue
 ```go
 _, err = myQueue.UpsertJobScheduler(ctx, "immediate-job",
 	bullmq.RepeatOptions{
-		Every:       86400000, // once a day
-		Immediately: true,     // execute the first one immediately
+		Pattern:     "0 0 0 * * *", // once a day at midnight
+		Immediately: true,          // execute the first one immediately
 	},
 	&bullmq.JobTemplate{
 		Name: "instant-job",
@@ -639,5 +639,5 @@ if err != nil {
 {% endtabs %}
 
 {% hint style="danger" %}
-From version 5.19.0 and onwards the "immediately" option has been deprecated. The current behaviour is as if "immediately" was always true, in other words, the first repetition will always be immediately for a new inserted job scheduler, and then repeat according to the "every" setting. Subsequent calls to upsertJobScheduler for **existing** schedulers will not lead to immediate repetitions and will instead follow the "every" interval.
+For `every` schedulers, the `immediately` option has been deprecated since version 5.19.0. New schedulers behave as if it were always true: their first repetition is immediate (or at `startDate`), and later repetitions follow the `every` interval. Subsequent calls to `upsertJobScheduler` for **existing** schedulers do not create another immediate repetition; they continue to follow the `every` interval. For `pattern` schedulers, `immediately` still controls whether the first job runs immediately instead of waiting for the next matching time.
 {% endhint %}
