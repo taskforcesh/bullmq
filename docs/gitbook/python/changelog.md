@@ -1,3 +1,9 @@
+## [3.8.8](https://github.com/taskforcesh/bullmq/compare/vpy3.8.7...vpy3.8.8) (2027-01-02)
+
+### Bug Fixes
+
+* **job:** check lists with the right script when LPOS is not available [python] ([#5550](https://github.com/taskforcesh/bullmq/issues/5550)) ([416379d](https://github.com/taskforcesh/bullmq/commit/416379d2736bef8766a46254e851c1fdab335154))
+
 ## [3.8.6](https://github.com/taskforcesh/bullmq/compare/vpy3.8.5...vpy3.8.6) (2026-12-30)
 
 ### Bug Fixes

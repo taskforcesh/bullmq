@@ -575,7 +575,7 @@ class Scripts:
 
         result = None
         if isRedisVersionLowerThan(redis_version, '6.0.6'):
-            result = await self.commands["getState"](keys=[list_key], args=[job_id])
+            result = await self.commands["isJobInList"](keys=[list_key], args=[job_id])
         else:
             result = await self.redisClient.lpos(list_key, job_id)
         return isinstance(result, int)

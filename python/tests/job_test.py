@@ -110,6 +110,15 @@ class TestJob(unittest.IsolatedAsyncioTestCase):
 
         await queue.close()
 
+    async def test_is_waiting_and_is_active_when_version_check_is_skipped(self):
+        # without the check the minimum version is assumed, so LPOS is not used
+        queue = Queue(queueName, {"prefix": prefix, "skipVersionCheck": True})
+        job = await queue.add("test", {"foo": "bar"}, {})
+        self.assertEqual(await job.isWaiting(), True)
+        self.assertEqual(await job.isActive(), False)
+
+        await queue.close()
+
     async def test_when_parent_key_is_missing(self):
         queue = Queue(queueName, {"prefix": prefix})
         parent_id = uuid4().hex
