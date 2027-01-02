@@ -295,7 +295,9 @@ class FlowProducer(EventEmitter):
                 "maxChildren": max_children,
             })
 
-        return list(await asyncio.gather(*(get_child(key) for key in children_keys)))
+        children = await asyncio.gather(*(get_child(key) for key in children_keys))
+        # A removed child is still listed in the dependencies of its parent.
+        return [child for child in children if child]
 
     async def _queue_tree(
         self,

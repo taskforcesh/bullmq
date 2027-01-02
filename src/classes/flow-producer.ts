@@ -654,7 +654,7 @@ export class FlowProducer<
     );
   }
 
-  private getChildren(
+  private async getChildren(
     childrenKeys: string[],
     depth: number,
     maxChildren: number,
@@ -671,7 +671,10 @@ export class FlowProducer<
       });
     };
 
-    return Promise.all([...childrenKeys.map(getChild)]);
+    const children = await Promise.all(childrenKeys.map(getChild));
+
+    // A removed child is still listed in the dependencies of its parent.
+    return children.filter(child => !!child);
   }
 
   /**
