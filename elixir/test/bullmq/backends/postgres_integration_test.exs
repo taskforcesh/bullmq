@@ -237,6 +237,21 @@ defmodule BullMQ.Backends.PostgresIntegrationTest do
     Worker.close(worker)
   end
 
+  test "get_waiting_children returns the oldest parent first", %{conn: conn, queue: queue} do
+    for name <- ["first", "second"] do
+      flow = %{
+        name: name,
+        queue_name: queue,
+        data: %{},
+        children: [%{name: "child", queue_name: queue, data: %{}}]
+      }
+
+      assert {:ok, _} = FlowProducer.add(flow, connection: conn)
+    end
+
+    assert {:ok, [%{name: "first"}]} = Queue.get_waiting_children(queue, connection: conn, end: 0)
+  end
+
   test "FlowProducer parent completes after its children are processed", %{conn: conn, queue: queue} do
     test_pid = self()
 
