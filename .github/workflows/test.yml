@@ -117,7 +117,7 @@ jobs:
   # `yarn coverage` is exactly `yarn test` + `yarn test:ioredis`, so running
   # them under coverage avoids doing the same work twice in CI.
   # Acts as the gating job for the other adapters: if this passes,
-  # node-redis, node-valkey, node-dragonflydb, bun, and the additional
+  # node-redis, node-valkey, node-dragonflydb, node-kividb, bun, and the additional
   # ioredis Node/Redis version matrix run in parallel.
   ioredis-redis:
     runs-on: ubuntu-latest
@@ -353,6 +353,46 @@ jobs:
         run: yarn build
       - if: env.should_run == 'true'
         run: BULLMQ_TEST_PREFIX={b} yarn test
+
+  # Test files use random queue names, so they can share one server and run in
+  # parallel. Most of the time is spent waiting on timers, so more workers than
+  # CPUs is faster. This takes the suite from about 6 minutes to about 75 seconds.
+  node-kividb:
+    runs-on: ubuntu-latest
+    needs: [changes, ioredis-redis]
+
+    env:
+      node-version: lts/*
+      should_run: ${{ needs.changes.outputs.node == 'true' || needs.changes.outputs.lua == 'true' }}
+
+    name: testing node@lts/*, kividb@1.3.1
+
+    services:
+      kividb:
+        # The "full" build includes Lua, which BullMQ needs.
+        image: kividb/kividb:v1.3.1-full
+        ports:
+          - 6379:6380
+
+    steps:
+      - name: Skip when node/lua inputs are unchanged
+        if: env.should_run != 'true'
+        run: echo "No node/lua changes detected; skipping kividb test steps."
+      - name: Checkout repository
+        if: env.should_run == 'true'
+        uses: actions/checkout@v7.0.1
+      - name: Use Node.js ${{ env.node-version }}
+        if: env.should_run == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+          cache: 'yarn'
+      - if: env.should_run == 'true'
+        run: yarn install --ignore-engines --frozen-lockfile --non-interactive
+      - if: env.should_run == 'true'
+        run: yarn build
+      - if: env.should_run == 'true'
+        run: yarn vitest run --maxWorkers=8
 
   postgres:
     runs-on: ubuntu-latest
