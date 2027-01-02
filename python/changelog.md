@@ -4,6 +4,12 @@
 
 * **job:** check lists with the right script when LPOS is not available [python] ([#5550](https://github.com/taskforcesh/bullmq/issues/5550)) ([416379d](https://github.com/taskforcesh/bullmq/commit/416379d2736bef8766a46254e851c1fdab335154))
 
+## [3.8.6](https://github.com/taskforcesh/bullmq/compare/vpy3.8.5...vpy3.8.6) (2026-12-30)
+
+### Bug Fixes
+
+* **worker:** keep renewing locks during graceful shutdown [python] ([#5468](https://github.com/taskforcesh/bullmq/issues/5468)) ([93d3e24](https://github.com/taskforcesh/bullmq/commit/93d3e2407d757baed9ee781265e66a4eb1c2b5e9)), closes [#5456](https://github.com/taskforcesh/bullmq/issues/5456)
+
 ## [3.8.5](https://github.com/taskforcesh/bullmq/compare/vpy3.8.4...vpy3.8.5) (2026-12-30)
 
 ### Bug Fixes

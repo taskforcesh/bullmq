@@ -4,6 +4,12 @@
 
 * **queue:** keep priority when promoting or retrying jobs in bulk (python) (php) (rust) (dotnet) (golang) ([#5057](https://github.com/taskforcesh/bullmq/issues/5057)) ([4586d4d](https://github.com/taskforcesh/bullmq/commit/4586d4d20ec57d4398c000e4d79c0275f7a80435)), closes [#5056](https://github.com/taskforcesh/bullmq/issues/5056)
 
+## [6.9.10](https://github.com/taskforcesh/bullmq/compare/v6.9.9...v6.9.10) (2026-12-30)
+
+### Bug Fixes
+
+* **flow:** reject default deduplication options on nodes with children ([#5481](https://github.com/taskforcesh/bullmq/issues/5481)) ([bf80239](https://github.com/taskforcesh/bullmq/commit/bf8023908f0a1e94c0750c44713bf2d991890afa))
+
 ## [6.9.9](https://github.com/taskforcesh/bullmq/compare/v6.9.8...v6.9.9) (2026-12-30)
 
 ### Bug Fixes
