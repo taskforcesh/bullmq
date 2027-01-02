@@ -14,7 +14,7 @@ There is not a 'stalled' state, only a 'stalled' event emitted when a job is aut
 
 If a job stalls more than a predefined limit (see the [`maxStalledCount` option](https://docs.bullmq.io/api/interfaces/v6.WorkerOptions.html#maxstalledcount)), the job will be failed permanently with the error "_job stalled more than allowable limit_". The default is 1, as stalled jobs should be a rare occurrence, but you can increase this number if needed.
 
-In order to avoid stalled jobs, make sure that your worker does not keep the Node.js event loop too busy. The default max stalled check duration is 30 seconds, so as long as you do not perform CPU operations exceeding that value you should not get stalled jobs.
+Let the Node.js event loop run often enough for the worker to renew job locks. A CPU-intensive operation shorter than the default 30-second lock duration can still delay renewal if it starts late in the lock’s lifetime. See [Stalled Jobs](../workers/stalled-jobs.md) for the lock and stalled-check settings.
 
 Another way to reduce the chance of stalled jobs is using so-called "sandboxed" processors. In this case, the workers will spawn new separate Node.js processes, running separately from the main process.
 
