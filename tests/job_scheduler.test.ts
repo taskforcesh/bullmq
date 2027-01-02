@@ -595,6 +595,35 @@ describe('Job Scheduler', () => {
           );
         });
 
+        it('should bring the first run forward when startDate is moved earlier or removed', async () => {
+          const now = Date.now();
+          const every = 10 * ONE_SECOND;
+
+          await queue.upsertJobScheduler('test-scheduler', {
+            every,
+            startDate: now + ONE_DAY + ONE_SECOND,
+          });
+
+          await queue.upsertJobScheduler('test-scheduler', {
+            every,
+            startDate: now + ONE_HOUR,
+          });
+          // A later startDate does not move the run back.
+          await queue.upsertJobScheduler('test-scheduler', {
+            every,
+            startDate: now + ONE_DAY,
+          });
+          let scheduler = await queue.getJobScheduler('test-scheduler');
+          expect(scheduler!.next).toBe(now + ONE_HOUR);
+
+          await queue.upsertJobScheduler('test-scheduler', { every });
+          scheduler = await queue.getJobScheduler('test-scheduler');
+          expect(scheduler!.next).toBe(now);
+          expect(scheduler!.offset).toBe(now % every);
+          expect(await queue.getDelayedCount()).toBe(0);
+          expect(await queue.getWaitingCount()).toBe(1);
+        });
+
         describe('when job scheduler is removed and upserted', () => {
           it('throws error and does not add job scheduler', async () => {
             const date = new Date('2017-02-07T09:24:00.000+05:30');
