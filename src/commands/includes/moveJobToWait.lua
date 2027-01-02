@@ -5,11 +5,17 @@
 -- Includes
 --- @include "addJobInTargetList"
 --- @include "isQueuePausedOrMaxed"
+--- @include "pushBackJobWithPriority"
 
-local function moveJobToWait(metaKey, activeKey, waitKey, pausedKey, markerKey, eventStreamKey,
-  jobId, pushCmd)
+local function moveJobToWait(metaKey, activeKey, waitKey, prioritizedKey, markerKey, eventStreamKey,
+  jobId, priority, pushCmd)
   local isPausedOrMaxed = isQueuePausedOrMaxed(metaKey, activeKey)
-  addJobInTargetList(waitKey, markerKey, pushCmd, isPausedOrMaxed, jobId)
+  if priority > 0 then
+    pushBackJobWithPriority(prioritizedKey, priority, jobId)
+    addBaseMarkerIfNeeded(markerKey, isPausedOrMaxed)
+  else
+    addJobInTargetList(waitKey, markerKey, pushCmd, isPausedOrMaxed, jobId)
+  end
 
   rcall("XADD", eventStreamKey, "*", "event", "waiting", "jobId", jobId, 'prev', 'active')
 end

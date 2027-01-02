@@ -32,12 +32,12 @@ local waitKey = KEYS[2]
 local activeKey = KEYS[3]
 local stalledCheckKey = KEYS[4]
 local metaKey = KEYS[5]
-local pausedKey = KEYS[6]
 local markerKey = KEYS[7]
 local eventStreamKey = KEYS[8]
 local repeatKey = KEYS[9]
 local maxStalledJobCount = tonumber(ARGV[1])
 local queueKeyPrefix = ARGV[2]
+local prioritizedKey = queueKeyPrefix .. "prioritized"
 local timestamp = ARGV[3]
 local maxCheckTime = ARGV[4]
 
@@ -75,7 +75,9 @@ if (#stalling > 0) then
                     local stalledCount = rcall("HINCRBY", jobKey, "stc", 1)
                     
                     -- Check if this is a repeatable job by looking at job options
-                    local jobSchedulerId = rcall("HGET", jobKey, "rjk")
+                    local jobAttributes = rcall("HMGET", jobKey, "rjk", "priority")
+                    local jobSchedulerId = jobAttributes[1]
+                    local priority = tonumber(jobAttributes[2]) or 0
                     local isRepeatableJob = false
                     if jobSchedulerId then
                         local schedulerKey = repeatKey .. ":" .. jobSchedulerId
@@ -98,8 +100,8 @@ if (#stalling > 0) then
                         rcall("HSET", jobKey, "defa", failedReason)
                     end
                     
-                    moveJobToWait(metaKey, activeKey, waitKey, pausedKey, markerKey, eventStreamKey, jobId,
-                        "RPUSH")
+                    moveJobToWait(metaKey, activeKey, waitKey, prioritizedKey, markerKey, eventStreamKey,
+                        jobId, priority, "RPUSH")
 
                     -- Emit the stalled event
                     rcall("XADD", eventStreamKey, "*", "event", "stalled", "jobId", jobId)
