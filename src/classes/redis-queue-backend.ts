@@ -240,6 +240,14 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
   }
 
   /**
+   * Decodes the flat field/value pairs returned by Redis scripts.
+   * @internal
+   */
+  decodeJobFields(fields: string[]): JobJson {
+    return this.decodeJob(array2obj(fields));
+  }
+
+  /**
    * Decodes the reply of the scripts that fetch the next job
    * (`[rawJob, jobId, rateLimitDelay, delayUntil]`), decoding the job hash
    * with {@link decodeJob}.
@@ -249,7 +257,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
       return [];
     }
     return [
-      raw[0] ? this.decodeJob(array2obj(raw[0])) : null,
+      raw[0] ? this.decodeJobFields(raw[0]) : null,
       raw[1],
       raw[2],
       raw[3],
@@ -2356,7 +2364,7 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
 
       if (rawJobs && rawJobs.length) {
         jobs = jobs.concat(
-          rawJobs.map((rawJob: any) => this.decodeJob(array2obj(rawJob))),
+          rawJobs.map((rawJob: any) => this.decodeJobFields(rawJob)),
         );
       }
 

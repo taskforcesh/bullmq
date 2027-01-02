@@ -507,7 +507,6 @@ export class QueueGetters<
     asc = false,
   ): Promise<JobBase[]> {
     const currentTypes = this.sanitizeJobTypes(types);
-    let jobIds: string[];
     const backend = this.getBackend();
 
     if (backend instanceof RedisQueueBackend) {
@@ -518,21 +517,27 @@ export class QueueGetters<
         asc,
       );
       const seen = new Set<string>();
+      const jobs: JobBase[] = [];
 
-      jobIds = jobDataByType.reduce<string[]>((ids, jobData) => {
-        for (const [jobId] of jobData || []) {
+      for (const jobData of jobDataByType) {
+        for (const [jobId, fields] of jobData || []) {
           if (!seen.has(jobId)) {
             seen.add(jobId);
-            ids.push(jobId);
+            jobs.push(
+              this.Job.fromJSON(
+                this,
+                backend.decodeJobFields(fields),
+                jobId,
+              ) as JobBase,
+            );
           }
         }
+      }
 
-        return ids;
-      }, []);
-    } else {
-      jobIds = await this.getRanges(currentTypes, start, end, asc);
+      return jobs;
     }
 
+    const jobIds = await this.getRanges(currentTypes, start, end, asc);
     const jobs = await Promise.all(jobIds.map(jobId => this.getJob(jobId)));
 
     return jobs.filter(Boolean) as JobBase[];
