@@ -129,6 +129,15 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0014_scheduler_lock.sql'),
   },
+  {
+    version: 15,
+    name: '0015_finish_lock_expiry_check',
+    // Function-body fixes plus two new helper functions, identical signatures.
+    // Expired locks are now rejected with -2 and locks follow the database
+    // clock; clients from the same major keep working.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0015_finish_lock_expiry_check.sql'),
+  },
 ];
 
 /**
