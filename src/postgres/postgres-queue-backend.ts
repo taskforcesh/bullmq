@@ -76,6 +76,8 @@ function bigintOrUndefined(value: string | null): number | undefined {
 /** Max events fetched per readEvents round-trip. */
 const EVENT_READ_BATCH = 100;
 
+type EventEntry = { id: string; fields: string[] };
+
 /** Strips `undefined` properties so the JSON shape matches the Redis backend. */
 function removeUndefined<T extends Record<string, any>>(obj: T): T {
   for (const key of Object.keys(obj)) {
@@ -267,6 +269,8 @@ export class PostgresQueueBackend
 
   /** Whether the dedicated LISTEN client is subscribed to the events channel. */
   private listeningEvents = false;
+  // Distinguishes an invalidation during asynchronous LISTEN setup.
+  private eventsListenerGeneration = 0;
 
   /**
    * Memoizes {@link PostgresQueueBackend.waitUntilReady} so every caller awaits
@@ -323,6 +327,7 @@ export class PostgresQueueBackend
       this.connection.on('listenerinvalidated', () => {
         this.listening = false;
         this.listeningEvents = false;
+        this.eventsListenerGeneration++;
         this.cancelWait?.();
         this.cancelEventWait?.();
       });
@@ -366,6 +371,7 @@ export class PostgresQueueBackend
     }
     if (!this.closing) {
       this.closing = this.connection.close();
+      this.cancelEventWait?.();
     }
     return this.closing;
   }
@@ -2090,13 +2096,16 @@ export class PostgresQueueBackend
       cursor = id;
     }
 
-    let events = await this.fetchEvents(cursor);
+    // A new listener is unnecessary while there is a backlog. Once LISTEN
+    // has been established, register the handler before the first read instead
+    // of issuing an extra probe on every blocking read.
+    let events = this.listeningEvents ? [] : await this.fetchEvents(cursor);
     if (events.length === 0) {
-      await this.waitForEvent(blockTimeout, cursor);
+      const pendingEvents = await this.waitForEvent(cursor, blockTimeout);
       if (this.closing || this.connection.isClosing) {
         return null as unknown as StreamReadRaw;
       }
-      events = await this.fetchEvents(cursor);
+      events = pendingEvents ?? (await this.fetchEvents(cursor));
     }
     if (events.length === 0) {
       return null as unknown as StreamReadRaw;
@@ -2108,9 +2117,7 @@ export class PostgresQueueBackend
     ] as unknown as StreamReadRaw;
   }
 
-  private async fetchEvents(
-    cursor: string,
-  ): Promise<{ id: string; fields: string[] }[]> {
+  private async fetchEvents(cursor: string): Promise<EventEntry[]> {
     const { rows } = await this.run<{ id: string; event: string; data: any }>(
       'read_events',
       [this.queueName, cursor, EVENT_READ_BATCH],
@@ -2160,56 +2167,87 @@ export class PostgresQueueBackend
    * elapses. Used by {@link readEvents} between polls.
    */
   private async waitForEvent(
-    blockTimeout: number,
     cursor: string,
-  ): Promise<void> {
+    blockTimeout: number,
+  ): Promise<EventEntry[] | undefined> {
     if (this.closing || this.connection.isClosing) {
       return;
     }
+    const generation = this.eventsListenerGeneration;
     const client = await this.ensureListeningEvents();
-
+    if (generation !== this.eventsListenerGeneration) {
+      // An invalidation can race the LISTEN promise resolving.
+      this.listeningEvents = false;
+      return;
+    }
+    // Disconnect may have run while we were establishing LISTEN.
     if (this.closing || this.connection.isClosing) {
       return;
     }
 
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       let settled = false;
-      const finish = () => {
+      let probing = true;
+      let notified = false;
+      const cleanup = () => {
         if (settled) {
-          return;
+          return false;
         }
         settled = true;
         clearTimeout(timer);
         client.removeListener('notification', onNotify);
         this.cancelEventWait = undefined;
-        resolve();
+        return true;
+      };
+      const finish = (events?: EventEntry[]) => {
+        if (cleanup()) {
+          resolve(events);
+        }
       };
       const onNotify = (msg: PgNotification) => {
         if (
           msg.channel === PostgresQueueBackend.EVENTS_CHANNEL &&
           msg.payload === this.queueName
         ) {
-          finish();
+          // The current read may already contain this event. Let it finish
+          // rather than dispatching a concurrent query at the same cursor.
+          notified = true;
+          if (!probing) {
+            finish();
+          }
         }
       };
       const timer = setTimeout(finish, Math.max(blockTimeout || 5000, 1));
-      this.cancelEventWait = finish;
       client.on('notification', onNotify);
+      this.cancelEventWait = finish;
 
-      if (this.closing || this.connection.isClosing) {
+      if (
+        this.closing ||
+        this.connection.isClosing ||
+        generation !== this.eventsListenerGeneration
+      ) {
         finish();
         return;
       }
 
-      this.fetchEvents(cursor)
-        .then(events => {
+      // LISTEN/NOTIFY is only a wake-up hint. Once the handler is installed,
+      // re-read the durable stream at the same cursor to cover a notification
+      // delivered before registration. Return the batch directly if present.
+      this.fetchEvents(cursor).then(
+        events => {
+          probing = false;
           if (events.length > 0) {
+            finish(events);
+          } else if (notified) {
             finish();
           }
-        })
-        .catch(() => {
-          // Ignore: a failed probe falls back to the notify/timeout wait.
-        });
+        },
+        error => {
+          if (cleanup()) {
+            reject(error);
+          }
+        },
+      );
     });
   }
 
