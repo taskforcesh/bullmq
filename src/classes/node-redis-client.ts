@@ -33,8 +33,28 @@ interface LuaScript {
   numberOfKeys: number;
 }
 
+interface QueuedScriptCall {
+  script: LuaScript;
+  keys: string[];
+  argv: NodeRedisCommandArgument[];
+}
+
 function normalizeScriptArgs(args: any[]): any[] {
   return args.length === 1 && Array.isArray(args[0]) ? args[0] : args;
+}
+
+function isNoScriptError(err: unknown): boolean {
+  return err instanceof Error && err.message.includes('NOSCRIPT');
+}
+
+function isMultiErrorReply(
+  err: unknown,
+): err is Error & { replies: unknown[]; errorIndexes: number[] } {
+  return (
+    err instanceof Error &&
+    Array.isArray((err as any).replies) &&
+    Array.isArray((err as any).errorIndexes)
+  );
 }
 
 function isConnectionClosedError(err: any): boolean {
@@ -57,6 +77,10 @@ export interface NodeRedisRawTransaction {
   lRange(key: string, start: number, end: number): this;
   lLen(key: string): this;
   del(keys: string[]): this;
+  eval?(
+    lua: string,
+    options: { keys: string[]; arguments: NodeRedisCommandArgument[] },
+  ): this;
   evalSha(
     sha: string,
     options: { keys: string[]; arguments: NodeRedisCommandArgument[] },
@@ -194,6 +218,8 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
   implements IRedisClient
 {
   private scripts = new Map<string, LuaScript>();
+  private loadedScriptShas = new Set<string>();
+  private connectionGeneration = 0;
   private statusOverride: string | undefined;
   private hasConnected = false;
   private destroying = false;
@@ -247,12 +273,17 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
   constructor(private readonly raw: TClient) {
     super();
 
+    this.hasConnected = Boolean(raw.isReady);
+
     // Track first connection so status can distinguish 'wait' vs 'end'.
     // When a connectionName is set (via duplicate()), delay the 'ready'
     // event until CLIENT SETNAME completes so that callers waiting for
     // 'ready' (e.g. RedisConnection.waitUntilReady) see the name already
     // applied.
     raw.on('ready', () => {
+      if (this.hasConnected) {
+        this.resetLoadedScripts();
+      }
       this.hasConnected = true;
       if (this.connectionName) {
         this.raw.clientSetName(this.connectionName).then(
@@ -271,8 +302,14 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
       }
       this.emit('error', err);
     });
-    raw.on('end', () => this.emit('close'));
-    raw.on('reconnecting', () => this.emit('reconnecting'));
+    raw.on('end', () => {
+      this.resetLoadedScripts();
+      this.emit('close');
+    });
+    raw.on('reconnecting', () => {
+      this.resetLoadedScripts();
+      this.emit('reconnecting');
+    });
 
     // Auto-connect eagerly, like ioredis does in its constructor.
     // This ensures commands can be issued immediately without an
@@ -343,6 +380,11 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
         this.once('end', onEnd);
       });
     }
+  }
+
+  private resetLoadedScripts(): void {
+    this.connectionGeneration += 1;
+    this.loadedScriptShas.clear();
   }
 
   /**
@@ -429,6 +471,9 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
       (adapter as any)[name] = (...args: any[]) =>
         adapter.runCommand(name, args);
     }
+    for (const sha of this.loadedScriptShas) {
+      adapter.loadedScriptShas.add(sha);
+    }
     // Handle connectionName option (ioredis calls CLIENT SETNAME automatically).
     // Setting connectionName BEFORE auto-connect resolves ensures the
     // constructor's 'ready' handler applies CLIENT SETNAME before emitting
@@ -461,9 +506,17 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
 
     // Pre-load the script into Redis so that EVALSHA in transactions works
     // immediately. This mirrors what ioredis does under the hood.
-    this.raw.scriptLoad(definition.lua).catch(() => {
-      // Ignore errors here – runCommand has NOSCRIPT fallback for non-tx path
-    });
+    const gen = this.connectionGeneration;
+    this.raw.scriptLoad(definition.lua).then(
+      () => {
+        if (this.connectionGeneration === gen) {
+          this.loadedScriptShas.add(sha);
+        }
+      },
+      () => {
+        // Ignore errors here – runCommand and transactions have NOSCRIPT fallback
+      },
+    );
   }
 
   async runCommand(name: string, args: any[]): Promise<any> {
@@ -487,8 +540,13 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
       return String(a);
     });
 
+    const gen = this.connectionGeneration;
     try {
-      return await this.raw.evalSha(sha, { keys, arguments: argv });
+      const result = await this.raw.evalSha(sha, { keys, arguments: argv });
+      if (this.connectionGeneration === gen) {
+        this.loadedScriptShas.add(sha);
+      }
+      return result;
     } catch (err: any) {
       if (this.destroying && isConnectionClosedError(err)) {
         return null;
@@ -497,9 +555,14 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
         throw new ConnectionClosedError(err.message, err);
       }
       // NOSCRIPT – fall back to EVAL which also caches the script
-      if (err?.message?.includes?.('NOSCRIPT')) {
+      if (isNoScriptError(err)) {
+        this.loadedScriptShas.delete(sha);
         try {
-          return await this.raw.eval(lua, { keys, arguments: argv });
+          const result = await this.raw.eval(lua, { keys, arguments: argv });
+          if (this.connectionGeneration === gen) {
+            this.loadedScriptShas.add(sha);
+          }
+          return result;
         } catch (evalErr: any) {
           if (this.destroying && isConnectionClosedError(evalErr)) {
             return null;
@@ -519,7 +582,13 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
   // ---------------------------------------------------------------
 
   multi(): IRedisTransaction {
-    return new NodeRedisTransaction(this.raw.multi(), this.scripts);
+    return new NodeRedisTransaction(
+      this.raw.multi(),
+      this.raw,
+      this.scripts,
+      this.loadedScriptShas,
+      () => this.connectionGeneration,
+    );
   }
 
   pipeline(): IRedisTransaction {
@@ -945,10 +1014,15 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
 
 class NodeRedisTransaction implements IRedisTransaction {
   private transformers: ((val: any) => any)[] = [];
+  private scriptCalls = new Map<number, QueuedScriptCall>();
+  private txLoadedShas = new Set<string>();
 
   constructor(
-    private readonly raw: any,
+    private readonly raw: NodeRedisRawTransaction,
+    private readonly rawClient: NodeRedisRawClient,
     private readonly scripts: Map<string, LuaScript>,
+    private readonly loadedScriptShas: Set<string>,
+    private readonly getConnectionGeneration: () => number,
   ) {}
 
   private addIdentityTransformer(): void {
@@ -1063,23 +1137,46 @@ class NodeRedisTransaction implements IRedisTransaction {
       return String(a);
     });
 
-    // Use evalSha in pipeline; NOSCRIPT handling happens at exec()-time
-    // node-redis multi supports evalSha
-    this.raw.evalSha(sha, { keys: cmdKeys, arguments: argv });
+    const commandIndex = this.transformers.length;
+    this.scriptCalls.set(commandIndex, { script, keys: cmdKeys, argv });
+
+    // If the script isn't known to be cached on the server yet (e.g. first use
+    // or after a reconnect) and the raw transaction supports eval(), use EVAL
+    // for the first occurrence in this transaction so it loads and executes
+    // atomically without hitting NOSCRIPT. Otherwise use EVALSHA and recover
+    // from NOSCRIPT at exec()-time.
+    if (
+      !this.loadedScriptShas.has(sha) &&
+      !this.txLoadedShas.has(sha) &&
+      typeof this.raw.eval === 'function'
+    ) {
+      this.txLoadedShas.add(sha);
+      this.raw.eval(lua, { keys: cmdKeys, arguments: argv });
+    } else {
+      this.raw.evalSha(sha, { keys: cmdKeys, arguments: argv });
+    }
     this.addIdentityTransformer();
     return this;
   }
 
-  async exec(): Promise<[Error | null, any][] | null> {
-    const results = await this.raw.exec();
-    if (!results) {
-      return null;
+  private getNoScriptIndexes(
+    replies: unknown[],
+    errorIndexes?: number[],
+  ): number[] {
+    const indexes = errorIndexes ?? replies.map((_, index) => index);
+    const noscriptIndexes: number[] = [];
+    for (const index of indexes) {
+      if (this.scriptCalls.has(index) && isNoScriptError(replies[index])) {
+        noscriptIndexes.push(index);
+      }
     }
+    return noscriptIndexes;
+  }
 
-    // node-redis multi.exec() returns values directly (or throws on error).
+  private normalizeResults(results: unknown[]): [Error | null, any][] {
     // Normalize to ioredis format: [Error | null, value][]
     // Apply per-command transformers for format differences (hscan, sscan).
-    return results.map((result: any, i: number) => {
+    return results.map((result: any, i: number): [Error | null, any] => {
       if (result instanceof Error) {
         return [result, null];
       }
@@ -1087,5 +1184,123 @@ class NodeRedisTransaction implements IRedisTransaction {
       const value = transformer ? transformer(result) : result;
       return [null, value];
     });
+  }
+
+  private async retryNoScriptCommands(
+    originalReplies: unknown[],
+    noscriptIndexes: number[],
+    gen: number,
+  ): Promise<unknown[] | null> {
+    for (const index of noscriptIndexes) {
+      const call = this.scriptCalls.get(index);
+      if (call) {
+        this.loadedScriptShas.delete(call.script.sha);
+      }
+    }
+
+    const retryTx = this.rawClient.multi();
+    const useEval = typeof retryTx.eval === 'function';
+
+    if (!useEval) {
+      const uniqueScripts = new Map<string, LuaScript>();
+      for (const index of noscriptIndexes) {
+        const call = this.scriptCalls.get(index)!;
+        uniqueScripts.set(call.script.sha, call.script);
+      }
+      await Promise.all(
+        Array.from(uniqueScripts.values()).map(script =>
+          this.rawClient.scriptLoad(script.lua),
+        ),
+      );
+    }
+
+    const evaledShas = new Set<string>();
+    for (const index of noscriptIndexes) {
+      const call = this.scriptCalls.get(index)!;
+      const { sha, lua } = call.script;
+      if (useEval && !evaledShas.has(sha)) {
+        evaledShas.add(sha);
+        retryTx.eval!(lua, { keys: call.keys, arguments: call.argv });
+      } else {
+        retryTx.evalSha(sha, { keys: call.keys, arguments: call.argv });
+      }
+    }
+
+    let retryReplies: unknown[] | null;
+    try {
+      retryReplies = await retryTx.exec();
+    } catch (retryErr: unknown) {
+      if (!isMultiErrorReply(retryErr)) {
+        throw retryErr;
+      }
+      retryReplies = retryErr.replies;
+    }
+
+    if (!retryReplies) {
+      return null;
+    }
+
+    const mergedReplies = originalReplies.slice();
+    const sameGen = this.getConnectionGeneration() === gen;
+    for (let i = 0; i < noscriptIndexes.length; i++) {
+      const targetIndex = noscriptIndexes[i];
+      const reply = retryReplies[i];
+      mergedReplies[targetIndex] = reply;
+      if (sameGen && !isNoScriptError(reply)) {
+        const call = this.scriptCalls.get(targetIndex);
+        if (call) {
+          this.loadedScriptShas.add(call.script.sha);
+        }
+      }
+    }
+
+    return mergedReplies;
+  }
+
+  async exec(): Promise<[Error | null, any][] | null> {
+    const gen = this.getConnectionGeneration();
+    let results: unknown[] | null;
+
+    try {
+      results = await this.raw.exec();
+    } catch (err: unknown) {
+      if (!isMultiErrorReply(err)) {
+        throw err;
+      }
+      const noscriptIndexes = this.getNoScriptIndexes(
+        err.replies,
+        err.errorIndexes,
+      );
+      if (noscriptIndexes.length === 0) {
+        throw err;
+      }
+      results = await this.retryNoScriptCommands(
+        err.replies,
+        noscriptIndexes,
+        gen,
+      );
+      if (!results) {
+        return null;
+      }
+      return this.normalizeResults(results);
+    }
+
+    if (!results) {
+      return null;
+    }
+
+    const noscriptIndexes = this.getNoScriptIndexes(results);
+    if (noscriptIndexes.length > 0) {
+      results = await this.retryNoScriptCommands(results, noscriptIndexes, gen);
+      if (!results) {
+        return null;
+      }
+    } else if (this.getConnectionGeneration() === gen) {
+      for (const call of this.scriptCalls.values()) {
+        this.loadedScriptShas.add(call.script.sha);
+      }
+    }
+
+    return this.normalizeResults(results);
   }
 }
