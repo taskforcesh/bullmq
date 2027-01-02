@@ -1,0 +1,33 @@
+{
+  "_comment": "Job hash field names as written by the Lua scripts. Source: src/commands/includes/storeJob.lua, prepareJobForProcessing.lua, moveToFinished-14.lua",
+  "_sources": [
+    "src/commands/includes/storeJob.lua",
+    "src/commands/includes/prepareJobForProcessing.lua",
+    "src/commands/moveToFinished-14.lua"
+  ],
+  "required": ["name", "data", "opts", "timestamp", "delay", "priority"],
+  "optional": [
+    "parentKey",
+    "parent",
+    "rjk",
+    "deid",
+    "processedOn",
+    "ats",
+    "pb",
+    "returnvalue",
+    "failedReason",
+    "finishedOn",
+    "atm",
+    "defa"
+  ],
+  "_field_notes": {
+    "rjk": "repeat/scheduler job key (repeatJobKey in Java)",
+    "deid": "deduplication id (deduplicationId in Java)",
+    "ats": "attempts started counter (attemptsStarted in Java)",
+    "atm": "attempts made counter, incremented by HINCRBY on finish (attemptsMade in Java)",
+    "pb": "processed-by worker name",
+    "defa": "deferred failure reason (deferredFailure in Java)",
+    "returnvalue": "return value on completion (returnValue in Java — note lowercase 'v' in Lua)",
+    "failedReason": "failure reason (failedReason in Java)"
+  }
+}

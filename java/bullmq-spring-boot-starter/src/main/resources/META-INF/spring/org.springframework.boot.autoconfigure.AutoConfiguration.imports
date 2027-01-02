@@ -1,0 +1,5 @@
+io.github.taskforcesh.bullmq.spring.BullMQAutoConfiguration
+io.github.taskforcesh.bullmq.spring.lifecycle.BullMQLifecycleAutoConfiguration
+io.github.taskforcesh.bullmq.spring.metrics.BullMQMetricsAutoConfiguration
+io.github.taskforcesh.bullmq.spring.tracing.BullMQTracingAutoConfiguration
+io.github.taskforcesh.bullmq.spring.processor.BullMQAnnotationAutoConfiguration

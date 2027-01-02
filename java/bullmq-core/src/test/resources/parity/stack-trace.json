@@ -1,0 +1,1 @@
+["Error: boom","    at handler (/app/worker.js:10:5)","    at async Worker.processJob (/app/node_modules/bullmq/dist/cjs/classes/worker.js:1:1)"]
