@@ -136,6 +136,7 @@ class Worker(EventEmitter):
         self.forceClosing = False
         self.closed = False
         self.running = False
+        self._run_loop_stopped = asyncio.Event()
         self.paused = False
         self.resume_event = asyncio.Event()
         self.resume_event.set()
@@ -178,6 +179,7 @@ class Worker(EventEmitter):
         self.lockManager.start()
         self.stalledCheckTimer = Timer(self.opts.get(
             "stalledInterval") / 1000, self.runStalledJobsCheck, self.emit)
+        self._run_loop_stopped.clear()
         self.running = True
         jobs = []
 
@@ -213,6 +215,8 @@ class Worker(EventEmitter):
 
                 try:
                     jobs, pending = await getCompleted(self.processing, self.emit)
+                    if self.forceClosing:
+                        break
 
                     jobs_to_process = [self.processJob(job, job.token) for job in jobs]
                     processing_jobs = [asyncio.ensure_future(
@@ -220,8 +224,9 @@ class Worker(EventEmitter):
                     pending.update(processing_jobs)
                     self.processing = pending
 
-                    if (len(jobs) == 0 or len(self.processing) == 0) and self.closing:
-                        # We are done processing so we can close the queue
+                    # A finished processor returns no job, but other processors
+                    # may still need their locks renewed during shutdown.
+                    if self.closing and not self.processing:
                         break
 
                 except Exception as e:
@@ -234,7 +239,16 @@ class Worker(EventEmitter):
             # otherwise the lock renewal task and stalled-check timer would keep
             # hitting Redis after run() has given up.
             self.running = False
-            if not self.closing:
+            self._run_loop_stopped.set()
+            if self.forceClosing:
+                # Release fetched jobs immediately, but keep processors alive
+                # until they finish any asynchronous cancellation cleanup.
+                for task in self.processing.copy():
+                    if task.done():
+                        self.processing.discard(task)
+                    else:
+                        task.add_done_callback(self.processing.discard)
+            elif not self.closing:
                 for task in self.processing:
                     if not task.done():
                         task.cancel()
@@ -713,7 +727,8 @@ class Worker(EventEmitter):
         """
         Closes the worker and related redis connections.
 
-        This method waits for current jobs to finalize before returning.
+        Unless forced, wait for current jobs and any jobs claimed by
+        in-flight fetches to finish before closing the backend.
         """
         self.closing = True
         self.paused = False
@@ -724,6 +739,9 @@ class Worker(EventEmitter):
 
         if force:
             self.forceClosing = True
+            # Processors may catch cancellation and outlive the backend.
+            if self.running:
+                self.stalledCheckTimer.stop()
             # Abort cooperating processors first so they can observe a
             # meaningful `reason` via their AbortSignal before the
             # underlying tasks are cancelled below. Non-cooperating
@@ -732,8 +750,13 @@ class Worker(EventEmitter):
             self.cancelProcessing()
 
         async def teardown():
-            if not force and len(self.processing) > 0:
-                await asyncio.wait(self.processing, return_when=asyncio.ALL_COMPLETED)
+            if not force:
+                # An in-flight fetch can become a new processor after close()
+                # starts. Wait until run() can no longer add tasks.
+                if self.running:
+                    await self._run_loop_stopped.wait()
+                if self.processing:
+                    await asyncio.wait(self.processing, return_when=asyncio.ALL_COMPLETED)
             await self.lockManager.close()
             try:
                 await self.backend.close(force=force)

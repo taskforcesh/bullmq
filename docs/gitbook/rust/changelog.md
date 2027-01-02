@@ -1,3 +1,21 @@
+## [1.5.10](https://github.com/taskforcesh/bullmq/compare/vrs1.5.9...vrs1.5.10) (2027-01-01)
+
+### Bug Fixes
+
+* **deps:** update security patches [rust] [security] ([#5539](https://github.com/taskforcesh/bullmq/issues/5539)) ([a5d0b3e](https://github.com/taskforcesh/bullmq/commit/a5d0b3ef6f90d045722d4842425fa9643fe071b3))
+
+## [1.5.7](https://github.com/taskforcesh/bullmq/compare/vrs1.5.6...vrs1.5.7) (2026-12-30)
+
+### Bug Fixes
+
+* **queue:** keep priority when promoting or retrying jobs in bulk (python) (php) (rust) (dotnet) (golang) ([#5057](https://github.com/taskforcesh/bullmq/issues/5057)) ([4586d4d](https://github.com/taskforcesh/bullmq/commit/4586d4d20ec57d4398c000e4d79c0275f7a80435)), closes [#5056](https://github.com/taskforcesh/bullmq/issues/5056)
+
+## [1.5.6](https://github.com/taskforcesh/bullmq/compare/vrs1.5.5...vrs1.5.6) (2026-12-30)
+
+### Bug Fixes
+
+* **deps:** update security patches [rust] [security] ([#5446](https://github.com/taskforcesh/bullmq/issues/5446)) ([aa143dd](https://github.com/taskforcesh/bullmq/commit/aa143ddab9d4846359a1b159b143b43807b94eb3))
+
 ## [1.5.5](https://github.com/taskforcesh/bullmq/compare/vrs1.5.4...vrs1.5.5) (2026-12-28)
 
 ### Bug Fixes

@@ -120,6 +120,8 @@ export default defineConfig({
   },
 
   themeConfig: {
+    siteTitle: 'BullMQ™',
+
     // https://vitepress.dev/reference/default-theme-config
     nav,
     sidebar,
