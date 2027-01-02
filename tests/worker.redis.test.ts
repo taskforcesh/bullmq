@@ -31,6 +31,7 @@ import {
   WaitingChildrenError,
 } from '../src/classes';
 import { IRedisClient } from '../src/interfaces';
+import { KeepJobs } from '../src/types';
 import {
   delay,
   isRedisVersionLowerThan,
@@ -280,6 +281,165 @@ describe('workers (redis-only)', () => {
         bzpopmin.restore();
         await worker.close();
       }
+    });
+  });
+
+  it('should trim a backlog over the kept count in batches of the oldest jobs', async () => {
+    const backlog = 1500;
+    const count = 100;
+    const client = await getRedisClient(queue);
+    const completedKey = `${prefix}:${queueName}:completed`;
+    const jobKey = (i: number) => `${prefix}:${queueName}:old-${i}`;
+
+    // Jobs that finished before a count was set, oldest first.
+    for (let i = 0; i < backlog; i++) {
+      await client.hset(jobKey(i), { name: 'test', data: '{}' });
+      await client.zadd(completedKey, i + 1, `old-${i}`);
+    }
+
+    const worker = new Worker(queueName, async () => {}, {
+      connection,
+      prefix,
+      autorun: false,
+      removeOnComplete: { count },
+    });
+    await worker.waitUntilReady();
+
+    const finishOneJob = async () => {
+      const token = randomUUID();
+      await queue.add('test', {});
+      const job = (await worker.getNextJob(token)) as Job;
+      await job.moveToCompleted(null, token, false);
+    };
+
+    // A single finished job removes at most 1000 jobs, starting by the oldest.
+    await finishOneJob();
+    expect(await queue.getCompletedCount()).toBe(backlog + 1 - 1000);
+    expect(await client.exists(jobKey(0))).toBe(0);
+    expect(await client.exists(jobKey(999))).toBe(0);
+    expect(await client.exists(jobKey(1000))).toBe(1);
+
+    // The next one removes the rest, and then the count is kept.
+    await finishOneJob();
+    expect(await queue.getCompletedCount()).toBe(count);
+
+    await finishOneJob();
+    expect(await queue.getCompletedCount()).toBe(count);
+
+    await worker.close();
+  });
+
+  it('should apply a custom limit when trimming a backlog over the kept count', async () => {
+    const backlog = 20;
+    const count = 5;
+    const limit = 3;
+    const client = await getRedisClient(queue);
+    const completedKey = `${prefix}:${queueName}:completed`;
+    const jobKey = (i: number) => `${prefix}:${queueName}:old-${i}`;
+
+    // Jobs that finished just now, oldest first, so none is removed by age.
+    const firstFinishedOn = Date.now() - backlog;
+    for (let i = 0; i < backlog; i++) {
+      await client.hset(jobKey(i), { name: 'test', data: '{}' });
+      await client.zadd(completedKey, firstFinishedOn + i, `old-${i}`);
+    }
+
+    const worker = new Worker(queueName, async () => {}, {
+      connection,
+      prefix,
+      autorun: false,
+      removeOnComplete: { age: 24 * 3600, count, limit },
+    });
+    await worker.waitUntilReady();
+
+    const token = randomUUID();
+    await queue.add('test', {});
+    const job = (await worker.getNextJob(token)) as Job;
+    await job.moveToCompleted(null, token, false);
+
+    // Only the oldest `limit` jobs are removed, together with their data.
+    expect(await queue.getCompletedCount()).toBe(backlog + 1 - limit);
+    for (let i = 0; i < backlog; i++) {
+      expect(await client.exists(jobKey(i))).toBe(i < limit ? 0 : 1);
+    }
+
+    await worker.close();
+  });
+
+  describe('when a limit is set on the jobs removed per finished job', () => {
+    const backlog = 20;
+
+    // Finishes one job on top of a backlog of jobs that finished `finishedAgo`
+    // milliseconds ago, and returns which jobs of the backlog are left.
+    const finishOneJob = async (
+      removeOnComplete: KeepJobs,
+      finishedAgo: (i: number) => number,
+    ) => {
+      const client = await getRedisClient(queue);
+      const completedKey = `${prefix}:${queueName}:completed`;
+      const jobKey = (i: number) => `${prefix}:${queueName}:old-${i}`;
+      const now = Date.now();
+      for (let i = 0; i < backlog; i++) {
+        await client.hset(jobKey(i), { name: 'test', data: '{}' });
+        await client.zadd(completedKey, now - finishedAgo(i), `old-${i}`);
+      }
+
+      const worker = new Worker(queueName, async () => {}, {
+        connection,
+        prefix,
+        autorun: false,
+        removeOnComplete,
+      });
+      await worker.waitUntilReady();
+
+      const token = randomUUID();
+      await queue.add('test', {});
+      const job = (await worker.getNextJob(token)) as Job;
+      await job.moveToCompleted(null, token, false);
+      await worker.close();
+
+      const left: number[] = [];
+      for (let i = 0; i < backlog; i++) {
+        if (await client.exists(jobKey(i))) {
+          left.push(i);
+        }
+      }
+      // The finished job itself is always kept.
+      expect(await queue.getCompletedCount()).toBe(left.length + 1);
+      return left;
+    };
+
+    const hoursAgo = (hours: number) => (i: number) =>
+      hours * 3600 * 1000 + backlog - i;
+
+    it('should share the limit between age and count', async () => {
+      const left = await finishOneJob(
+        { age: 60, count: 2, limit: 3 },
+        hoursAgo(1),
+      );
+      expect(left).toHaveLength(backlog - 3);
+    });
+
+    it('should use what age leaves of the limit for count', async () => {
+      // Only the 2 oldest jobs are past the age.
+      const left = await finishOneJob({ age: 60, count: 5, limit: 6 }, i =>
+        i < 2 ? hoursAgo(1)(i) : backlog - i,
+      );
+      expect(left).toEqual(Array.from({ length: 14 }, (_, i) => i + 6));
+    });
+
+    it('should apply the limit when only count is set', async () => {
+      const left = await finishOneJob({ count: 5, limit: 3 }, hoursAgo(1));
+      expect(left).toEqual(Array.from({ length: 17 }, (_, i) => i + 3));
+    });
+
+    it.each<KeepJobs>([
+      { age: 60, limit: 0 },
+      { count: 2, limit: 0 },
+      { age: 60, count: 2, limit: 0 },
+    ])('should not remove any job with %o', async removeOnComplete => {
+      const left = await finishOneJob(removeOnComplete, hoursAgo(1));
+      expect(left).toHaveLength(backlog);
     });
   });
 

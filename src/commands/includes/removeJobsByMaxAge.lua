@@ -1,5 +1,6 @@
 --[[
   Functions to remove jobs by max age.
+  Removes at most maxLimit jobs per call and returns how many were removed.
 ]]
 
 -- Includes
@@ -21,4 +22,6 @@ local function removeJobsByMaxAge(timestamp, maxAge, targetSet, prefix, maxLimit
       end
     end
   end
+
+  return #jobIds
 end
