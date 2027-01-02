@@ -1,3 +1,9 @@
+## [1.5.11](https://github.com/taskforcesh/bullmq/compare/vrs1.5.10...vrs1.5.11) (2027-01-02)
+
+### Bug Fixes
+
+* **queue:** record the crate version in queue metadata [rust] ([#5556](https://github.com/taskforcesh/bullmq/issues/5556)) ([647fe9a](https://github.com/taskforcesh/bullmq/commit/647fe9a9b71b92191b92c3e802d257d685067b69))
+
 ## [1.5.10](https://github.com/taskforcesh/bullmq/compare/vrs1.5.9...vrs1.5.10) (2027-01-01)
 
 ### Bug Fixes
