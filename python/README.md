@@ -45,6 +45,31 @@ queue = Queue('my-queue')
 job = await queue.add('my-job', {'foo': 'bar'})
 ```
 
+### Redis Sentinel
+
+Use the same `RedisSentinelOptions` for producers and workers. The service name
+must match the name monitored by Sentinel, not a Redis host name.
+
+```python
+from bullmq import Queue, RedisSentinelOptions, Worker
+
+connection = RedisSentinelOptions(
+    sentinels=[("sentinel-1", 26379), ("sentinel-2", 26379)],
+    service_name="mymaster",
+    connection_kwargs={"db": 0},
+    sentinel_kwargs={"socket_timeout": 1},
+)
+
+queue = Queue("jobs", {"connection": connection})
+worker = Worker("jobs", process_job, {"connection": connection})
+```
+
+`connection_kwargs` configure the Redis primary; `sentinel_kwargs` configure
+the discovery endpoints. If these use different credentials, configure them
+separately. Workers create independent command and blocking client pools.
+redis-py discovers the replacement primary when reconnecting after failover;
+commands can still fail transiently during a promotion.
+
 ### Job Priority
 
 Prioritize jobs so higher priority jobs are processed first. Lower number = higher
