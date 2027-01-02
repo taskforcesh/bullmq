@@ -111,9 +111,10 @@ export class ChildProcessor {
           value: typeof result === 'undefined' ? null : result,
         });
       } catch (err) {
+        const error = (err as Error)?.message ? err : new Error(String(err));
         await this.send({
           cmd: ParentCommand.Failed,
-          value: errorToJSON(!(<Error>err).message ? new Error(<any>err) : err),
+          value: errorToJSON(error),
         });
       } finally {
         this.status = ChildStatus.Idle;

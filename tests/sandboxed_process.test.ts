@@ -1622,6 +1622,31 @@ function sandboxProcessTests(
       await worker.close();
     });
 
+    it.each([null, undefined])(
+      'preserves the failure reason when the processor rejects with %s',
+      async reason => {
+        const processFile = __dirname + '/fixtures/fixture_processor_reject.js';
+        const worker = new Worker(queueName, processFile, {
+          connection,
+          prefix,
+          useWorkerThreads,
+        });
+
+        try {
+          const job = await queue.add('test', { reason });
+          await expect(
+            job.waitUntilFinished(queueEvents),
+          ).rejects.toMatchObject({
+            message: String(reason),
+          });
+          const stored = await queue.getJob(job.id);
+          expect(stored.failedReason).toBe(String(reason));
+        } finally {
+          await worker.close();
+        }
+      },
+    );
+
     it('should process and fail when circular reference', async () => {
       const processFile =
         __dirname +
@@ -1977,8 +2002,12 @@ function sandboxProcessTests(
 
         await started;
 
-        // Need some time to create the child job and start processing
-        await delay(250);
+        // The worker emits 'active' before the sandbox finishes initializing.
+        await expect
+          .poll(() => Object.keys(worker['childPool'].retained), {
+            timeout: 5000,
+          })
+          .toHaveLength(1);
 
         const retainedChild = Object.values(worker['childPool'].retained)[0];
         await retainedChild.kill('SIGKILL');
