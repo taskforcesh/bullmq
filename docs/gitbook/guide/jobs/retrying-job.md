@@ -16,6 +16,8 @@ Only jobs in the `completed` or `failed` state can be retried. Active, waiting, 
 
 ## Basic Usage
 
+Choose one call based on the job's current state. A successful retry moves the job out of its finished state, so calling both variants in sequence can fail. A worker may change the state between the lookup and the retry, so handle retry errors too. If the job has already been removed, there is nothing to retry.
+
 {% tabs %}
 {% tab title="TypeScript" %}
 
@@ -24,14 +26,17 @@ import { Queue, Job } from 'bullmq';
 
 const queue = new Queue('my-queue');
 
-// Get a failed job by ID
-const job = await Job.fromId(queue, 'job-id');
-
-// Retry a failed job (default state is 'failed')
-await job.retry();
-
-// Retry a completed job
-await job.retry('completed');
+try {
+  const job = await Job.fromId(queue, 'job-id');
+  if (job) {
+    const state = await job.getState();
+    if (state === 'failed' || state === 'completed') {
+      await job.retry(state);
+    }
+  }
+} finally {
+  await queue.close();
+}
 ```
 
 {% endtab %}
@@ -43,16 +48,14 @@ from bullmq import Queue, Job
 
 queue = Queue('my-queue')
 
-# Get a failed job by ID
-job = await Job.fromId(queue, 'job-id')
-
-# Retry a failed job (default state is 'failed')
-await job.retry()
-
-# Retry a completed job
-await job.retry('completed')
-
-await queue.close()
+try:
+    job = await Job.fromId(queue, 'job-id')
+    if job is not None:
+        state = await job.getState()
+        if state in ('failed', 'completed'):
+            await job.retry(state)
+finally:
+    await queue.close()
 ```
 
 {% endtab %}
@@ -68,8 +71,8 @@ alias BullMQ.{Job, Queue}
 # Retry a failed job (default state is :failed)
 {:ok, updated_job} = Job.retry(job)
 
-# Retry a completed job
-{:ok, updated_job} = Job.retry(job, :completed)
+# For a completed job, use this instead:
+# {:ok, updated_job} = Job.retry(job, :completed)
 ```
 
 {% endtab %}
@@ -90,8 +93,8 @@ var job = await queue.GetJobAsync("job-id");
 // Retry a failed job (default state is "failed")
 await job!.RetryAsync();
 
-// Retry a completed job
-await job.RetryAsync("completed");
+// For a completed job, use this instead:
+// await job.RetryAsync("completed");
 ```
 
 {% endtab %}
@@ -109,8 +112,8 @@ let mut job = queue.get_job("job-id").await?.unwrap();
 // Retry a failed job (default state is "failed")
 job.retry("failed", None).await?;
 
-// Retry a completed job
-job.retry("completed", None).await?;
+// For a completed job, use this instead:
+// job.retry("completed", None).await?;
 ```
 
 {% endtab %}
@@ -147,13 +150,8 @@ func main() {
 		log.Fatal("job not found")
 	}
 
-	// Retry a failed job
+	// For a completed job, pass bullmq.StateCompleted instead.
 	if err := job.Retry(ctx, bullmq.StateFailed, nil); err != nil {
-		log.Fatal(err)
-	}
-
-	// Retry a completed job
-	if err := job.Retry(ctx, bullmq.StateCompleted, nil); err != nil {
 		log.Fatal(err)
 	}
 }
