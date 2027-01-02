@@ -34,6 +34,12 @@ Install using Bun:
 $ bun add bullmq
 ```
 
+Install using vlt:
+
+```
+$ vlt install bullmq
+```
+
 {% hint style="info" %}
 BullMQ is written in TypeScript, and although it can be used in vanilla JavaScript, all examples in this guide will be written in TypeScript.
 {% endhint %}
