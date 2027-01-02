@@ -22,4 +22,41 @@ or wrap the queue name itself:
 const queue = new Queue('{cluster}');
 ```
 
-Note that If you use several queues in the same cluster, you should use different prefixes so that the queues are evenly placed in the cluster nodes, potentially increasing performance and memory usage.
+Note that if you use several independent queues in the same cluster, you should use different hash tags so that the queues are evenly placed in the cluster nodes, potentially increasing performance and memory usage.
+
+## Flows
+
+[Flows](../guide/flows/) are an exception to the advice above. A flow is added atomically, so the queues of the parent and all its children must be in the same hash slot. If they use different hash tags, adding the flow fails with an error saying that all the keys should belong to the same slot.
+
+The simplest way is to set one prefix on the `FlowProducer`, and use the same prefix in the workers:
+
+```typescript
+const prefix = '{myflow}';
+
+const flowProducer = new FlowProducer({ connection, prefix });
+
+await flowProducer.add({
+  name: 'parent-job',
+  queueName: 'parent',
+  children: [{ name: 'child-job', queueName: 'child' }],
+});
+
+const childWorker = new Worker('child', async job => {}, {
+  connection,
+  prefix,
+});
+const parentWorker = new Worker('parent', async job => {}, {
+  connection,
+  prefix,
+});
+```
+
+If you wrap the queue names instead, use the same hash tag in all of them:
+
+```typescript
+await flowProducer.add({
+  name: 'parent-job',
+  queueName: '{myflow}-parent',
+  children: [{ name: 'child-job', queueName: '{myflow}-child' }],
+});
+```
