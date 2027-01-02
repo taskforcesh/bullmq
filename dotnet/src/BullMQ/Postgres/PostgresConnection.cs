@@ -82,6 +82,7 @@ public sealed class PostgresConnection : IAsyncDisposable
     private readonly string _connectionString;
     private readonly SharedDataSources _dataSources;
     private readonly bool _skipVersionCheck;
+    private readonly bool _skipMigrations;
     private readonly SemaphoreSlim _readyLock = new(1, 1);
     // Serializes opening, naming and resetting the dedicated connections, and
     // the start of a jobs LISTEN wait, so a command is never sent on a blocked
@@ -110,6 +111,7 @@ public sealed class PostgresConnection : IAsyncDisposable
     {
         Schema = options.Schema;
         _skipVersionCheck = options.SkipVersionCheck;
+        _skipMigrations = options.SkipMigrations;
         QuoteSchemaName(Schema); // validate early
 
         var builder = new NpgsqlConnectionStringBuilder(options.ConnectionString);
@@ -277,6 +279,7 @@ public sealed class PostgresConnection : IAsyncDisposable
     // turning startup into tens of seconds.
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> s_migrateLocks = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, byte> s_migrated = new(StringComparer.Ordinal);
+    private static readonly int LatestMigrationVersion = SqlLoader.NameToVersion(SqlLoader.MigrationFiles()[^1]);
 
     private async Task EnsureMigratedOnceAsync()
     {
@@ -284,20 +287,20 @@ public sealed class PostgresConnection : IAsyncDisposable
         await migrateLock.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (s_migrated.ContainsKey(_connectionString))
-            {
-                if (await IsMigratedSchemaUsableAsync().ConfigureAwait(false))
-                {
-                    return;
-                }
-
-                s_migrated.TryRemove(_connectionString, out _);
-            }
-
             try
             {
                 await using var conn = await OpenWithRetryAsync(_dataSources.Queries).ConfigureAwait(false);
-                await RunMigrationsAsync(conn).ConfigureAwait(false);
+                if (s_migrated.ContainsKey(_connectionString))
+                {
+                    if (await ReadCurrentVersionAsync(conn, null, QuoteSchemaName(Schema)).ConfigureAwait(false) is not null)
+                    {
+                        return;
+                    }
+
+                    s_migrated.TryRemove(_connectionString, out _);
+                }
+
+                await RunMigrationsAsync(conn, Schema, _skipVersionCheck, _skipMigrations).ConfigureAwait(false);
 
                 // The migrations create custom types (e.g. the job-state enum).
                 // Npgsql caches the database type catalog per data source on its
@@ -319,41 +322,50 @@ public sealed class PostgresConnection : IAsyncDisposable
         }
     }
 
-    private Task RunMigrationsAsync(NpgsqlConnection conn) =>
-        RunMigrationsAsync(conn, Schema, _skipVersionCheck);
-
-    // Runs for each new instance whose schema this process already migrated,
-    // since another runtime may have changed it since: throws when the ledger now
-    // requires a newer major, and returns false when the ledger is gone so the
-    // schema is migrated again.
-    private async Task<bool> IsMigratedSchemaUsableAsync()
-    {
-        try
-        {
-            await using var conn = await OpenWithRetryAsync(_dataSources.Queries).ConfigureAwait(false);
-            try
-            {
-                await AssertClientCompatibleAsync(conn, null, QuoteSchemaName(Schema)).ConfigureAwait(false);
-                return true;
-            }
-            catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UndefinedTable)
-            {
-                return false;
-            }
-        }
-        finally
-        {
-            ClearQueriesIfUnused();
-        }
-    }
-
-    private static async Task AssertClientCompatibleAsync(
+    // Null means a migration or ledger upgrade is pending. Inspect the layout
+    // before querying the ledger: missing tables/columns are expected on older
+    // installations and a failed SELECT would abort the lock-holding transaction.
+    private static async Task<int?> ReadCurrentVersionAsync(
         NpgsqlConnection conn, NpgsqlTransaction? tx, string quotedSchema)
     {
-        var minimumClientVersion = await ExecuteScalarIntAsync(
-            conn, tx,
-            $"SELECT COALESCE(MAX(min_client_version), $1)::int FROM {quotedSchema}.migration",
-            BullMQMajorVersion).ConfigureAwait(false);
+        var ledger = $"{quotedSchema}.migration";
+        var legacy = $"{quotedSchema}.{LegacyLedgerTable}";
+        bool minClientNotNull;
+        bool hasLegacy;
+        await using (var layout = new NpgsqlCommand(
+            "SELECT attnotnull, to_regclass($2) IS NOT NULL FROM pg_catalog.pg_attribute " +
+            "WHERE attrelid = to_regclass($1) AND attname = 'min_client_version' AND NOT attisdropped", conn, tx))
+        {
+            layout.Parameters.Add(new NpgsqlParameter { Value = ledger });
+            layout.Parameters.Add(new NpgsqlParameter { Value = legacy });
+            await using var reader = await layout.ExecuteReaderAsync().ConfigureAwait(false);
+            if (!await reader.ReadAsync().ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            minClientNotNull = reader.GetBoolean(0);
+            hasLegacy = reader.GetBoolean(1);
+        }
+
+        // Old .NET instances can still read and write the legacy ledger. Either
+        // table may lack a version recorded in the other, even if MAX agrees.
+        var reconciled = hasLegacy
+            ? $"NOT EXISTS (SELECT FROM {ledger} m FULL JOIN {legacy} l USING (version) " +
+              "WHERE m.version IS NULL OR l.version IS NULL)"
+            : "true";
+        await using var state = new NpgsqlCommand(
+            $"SELECT COALESCE(MAX(version), 0), COALESCE(MAX(min_client_version), 0), {reconciled} FROM {ledger}",
+            conn, tx);
+        await using var row = await state.ExecuteReaderAsync().ConfigureAwait(false);
+        await row.ReadAsync().ConfigureAwait(false);
+        AssertClientCompatible(row.GetInt32(1));
+        var current = row.GetInt32(0);
+        return current >= LatestMigrationVersion && minClientNotNull && row.GetBoolean(2) ? current : null;
+    }
+
+    private static void AssertClientCompatible(int minimumClientVersion)
+    {
         if (minimumClientVersion > BullMQMajorVersion)
         {
             throw new SchemaVersionMismatchException(minimumClientVersion, BullMQMajorVersion);
@@ -371,14 +383,14 @@ public sealed class PostgresConnection : IAsyncDisposable
     /// <exception cref="SchemaVersionMismatchException">
     /// The schema requires a newer BullMQ major than <see cref="BullMQMajorVersion"/>.
     /// </exception>
-    internal static async Task<int> RunMigrationsAsync(NpgsqlConnection conn, string schema, bool skipVersionCheck)
+    internal static async Task<int> RunMigrationsAsync(
+        NpgsqlConnection conn, string schema, bool skipVersionCheck, bool skipMigrations = false)
     {
         var quoted = QuoteSchemaName(schema);
-        await using var tx = await conn.BeginTransactionAsync().ConfigureAwait(false);
 
         if (!skipVersionCheck)
         {
-            await using var versionCmd = new NpgsqlCommand("SELECT current_setting('server_version_num')", conn, tx);
+            await using var versionCmd = new NpgsqlCommand("SELECT current_setting('server_version_num')", conn);
             var serverNum = int.Parse((string)(await versionCmd.ExecuteScalarAsync().ConfigureAwait(false))!);
             var major = serverNum / 10000;
             if (major < MinimumPostgresMajor)
@@ -389,11 +401,31 @@ public sealed class PostgresConnection : IAsyncDisposable
             }
         }
 
+        if (await ReadCurrentVersionAsync(conn, null, quoted).ConfigureAwait(false) is int readyVersion)
+        {
+            return readyVersion;
+        }
+
+        if (skipMigrations)
+        {
+            throw new BullMQException(
+                $"BullMQ: PostgreSQL schema '{schema}' needs migration to version {LatestMigrationVersion} " +
+                "or a ledger upgrade. Run migrations with the migration owner before using SkipMigrations.");
+        }
+
+        // Each statement must see commits made while waiting for the lock.
+        await using var tx = await conn.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted).ConfigureAwait(false);
         await using (var lockCmd = new NpgsqlCommand("SELECT pg_advisory_xact_lock($1, hashtext($2))", conn, tx))
         {
             lockCmd.Parameters.Add(new NpgsqlParameter { Value = MigrationAdvisoryLockKey });
             lockCmd.Parameters.Add(new NpgsqlParameter { Value = schema });
             await lockCmd.ExecuteNonQueryAsync().ConfigureAwait(false);
+        }
+
+        if (await ReadCurrentVersionAsync(conn, tx, quoted).ConfigureAwait(false) is int migratedVersion)
+        {
+            await tx.CommitAsync().ConfigureAwait(false);
+            return migratedVersion;
         }
 
         await ExecuteRawAsync(conn, tx, $"CREATE SCHEMA IF NOT EXISTS {quoted}").ConfigureAwait(false);
@@ -403,7 +435,9 @@ public sealed class PostgresConnection : IAsyncDisposable
 
         var current = await ExecuteScalarIntAsync(
             conn, tx, "SELECT COALESCE(MAX(version), 0)::int FROM migration").ConfigureAwait(false);
-        await AssertClientCompatibleAsync(conn, tx, quoted).ConfigureAwait(false);
+        AssertClientCompatible(await ExecuteScalarIntAsync(
+            conn, tx, "SELECT COALESCE(MAX(min_client_version), $1)::int FROM migration",
+            BullMQMajorVersion).ConfigureAwait(false));
 
         var version = current;
         foreach (var file in SqlLoader.MigrationFiles())

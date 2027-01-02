@@ -42,6 +42,91 @@ public sealed class PostgresMigrationTests
 
     private static string NewSchema() => $"bullmq_ledger_{Guid.NewGuid():N}";
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CurrentSchema_QueueStartsAsRestrictedRole(bool skipMigrations)
+    {
+        var schema = NewSchema();
+        var role = $"bullmq_app_{Guid.NewGuid():N}";
+        var password = Guid.NewGuid().ToString("N");
+        await ExecuteAsync($"CREATE ROLE {role} LOGIN PASSWORD '{password}'");
+        try
+        {
+            var ownerOptions = new PostgresOptions { ConnectionString = ConnectionString, Schema = schema };
+            await using (var owner = new PostgresConnection(ownerOptions))
+            {
+                await owner.WaitUntilReadyAsync();
+            }
+
+            await ExecuteAsync($"GRANT USAGE ON SCHEMA \"{schema}\" TO {role}");
+            await ExecuteAsync($"GRANT SELECT ON ALL TABLES IN SCHEMA \"{schema}\" TO {role}");
+            await ExecuteAsync($"GRANT INSERT, UPDATE ON \"{schema}\".meta TO {role}");
+            Assert.False((await QueryAsync("SELECT has_database_privilege($1, current_database(), 'CREATE')",
+                r => r.GetBoolean(0), role))[0]);
+            var app = new NpgsqlConnectionStringBuilder(ConnectionString) { Username = role, Password = password };
+            var options = new PostgresOptions
+            {
+                ConnectionString = app.ConnectionString, Schema = schema, SkipMigrations = skipMigrations,
+            };
+            await using var queue = new Queue("restricted", new QueueOptions { Postgres = options });
+            Assert.Equal(0, await queue.GetWaitingCountAsync());
+
+            await ExecuteAsync($"REVOKE SELECT ON \"{schema}\".migration FROM {role}");
+            await using var denied = new PostgresConnection(options);
+            var err = await Assert.ThrowsAsync<PostgresException>(() => denied.WaitUntilReadyAsync());
+            Assert.Equal(PostgresErrorCodes.InsufficientPrivilege, err.SqlState);
+        }
+        finally
+        {
+            await DropSchemaAsync(schema);
+            await ExecuteAsync($"DROP ROLE {role}");
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SkipMigrations_RejectsMissingOrOutdatedSchema(bool seedOlderSchema, bool warmCache)
+    {
+        var schema = NewSchema();
+        var options = new PostgresOptions { ConnectionString = ConnectionString, Schema = schema };
+        try
+        {
+            if (warmCache)
+            {
+                await using var warm = new PostgresConnection(options);
+                await warm.WaitUntilReadyAsync();
+                await DropSchemaAsync(schema);
+            }
+
+            if (seedOlderSchema)
+            {
+                await SeedAsync(schema, NodeLedgerDdl,
+                    "INSERT INTO migration (version, name, min_client_version) VALUES ($1, $2, 6)", LatestVersion - 1);
+            }
+
+            options.SkipMigrations = true;
+            await using var app = new PostgresConnection(options);
+            var err = await Assert.ThrowsAsync<BullMQException>(() => app.WaitUntilReadyAsync());
+            Assert.Contains(nameof(PostgresOptions.SkipMigrations), err.Message);
+            Assert.Contains(schema, err.Message);
+            if (seedOlderSchema)
+            {
+                Assert.Equal(LatestVersion - 1, (await ReadLedgerAsync(schema)).Max(r => r.Version));
+            }
+            else
+            {
+                Assert.False((await QueryAsync("SELECT to_regnamespace($1) IS NOT NULL", r => r.GetBoolean(0), schema))[0]);
+            }
+        }
+        finally
+        {
+            await DropSchemaAsync(schema);
+        }
+    }
+
     [Fact]
     public void BundledMigrations_MatchTheNodeManifest()
     {
@@ -146,6 +231,71 @@ public sealed class PostgresMigrationTests
         }
     }
 
+    [Fact]
+    public async Task CurrentVersionWithNullableMinClientVersion_RequiresLedgerUpgrade()
+    {
+        var schema = NewSchema();
+        try
+        {
+            await using var conn = await OpenAsync();
+            await PostgresConnection.RunMigrationsAsync(conn, schema, false);
+            await ExecuteAsync($"ALTER TABLE \"{schema}\".migration ALTER COLUMN min_client_version DROP NOT NULL");
+            await Assert.ThrowsAsync<BullMQException>(
+                () => PostgresConnection.RunMigrationsAsync(conn, schema, false, skipMigrations: true));
+
+            await ExecuteAsync($"UPDATE \"{schema}\".migration SET min_client_version = NULL WHERE version = 1");
+            await PostgresConnection.RunMigrationsAsync(conn, schema, false);
+            Assert.All(await ReadLedgerAsync(schema),
+                r => Assert.Equal(PostgresConnection.BullMQMajorVersion, r.MinClientVersion));
+            Assert.Equal(LatestVersion, await PostgresConnection.RunMigrationsAsync(conn, schema, false, skipMigrations: true));
+        }
+        finally
+        {
+            await DropSchemaAsync(schema);
+        }
+    }
+
+    [Fact]
+    public async Task ConcurrentStartup_RechecksAfterTheDeployTransactionCommits()
+    {
+        var schema = NewSchema();
+        try
+        {
+            await SeedAsync(schema, NodeLedgerDdl,
+                "INSERT INTO migration (version, name, min_client_version) VALUES ($1, $2, 6)", LatestVersion - 1);
+            await using var deploy = await OpenAsync();
+            await using var app = await OpenAsync();
+            await ExecuteAsync(app, null, "SET default_transaction_read_only = on");
+            await using var tx = await deploy.BeginTransactionAsync();
+            await ExecuteAsync(deploy, tx, "SELECT pg_advisory_xact_lock($1, hashtext($2))", 0x42554C4C, schema);
+            await ExecuteAsync(deploy, tx, $"SET LOCAL search_path TO \"{schema}\"");
+            var file = SqlLoader.MigrationFiles()[^1];
+            await ExecuteAsync(deploy, tx, SqlLoader.LoadMigration(file));
+            await ExecuteAsync(deploy, tx,
+                "INSERT INTO migration (version, name, min_client_version) VALUES ($1, $2, $3)",
+                LatestVersion, file, PostgresConnection.BullMQMajorVersion);
+
+            // The application sees the old ledger until deploy commits. Wait for
+            // its actual lock request so this exercises the second ledger read.
+            var startup = PostgresConnection.RunMigrationsAsync(app, schema, false);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            while (!(await QueryAsync(
+                "SELECT EXISTS (SELECT FROM pg_locks WHERE pid = $1 AND locktype = 'advisory' AND NOT granted)",
+                r => r.GetBoolean(0), app.ProcessID))[0])
+            {
+                await Task.Delay(20, timeout.Token);
+            }
+
+            await tx.CommitAsync();
+            Assert.Equal(LatestVersion, await startup);
+            Assert.Equal(LatestVersion, (await ReadLedgerAsync(schema)).Count);
+        }
+        finally
+        {
+            await DropSchemaAsync(schema);
+        }
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
@@ -179,6 +329,7 @@ public sealed class PostgresMigrationTests
             // Re-running after the adoption is a no-op.
             await using (var conn = await OpenAsync())
             {
+                await ExecuteAsync(conn, null, "SET default_transaction_read_only = on");
                 Assert.Equal(LatestVersion, await PostgresConnection.RunMigrationsAsync(conn, schema, false));
             }
 
@@ -226,10 +377,8 @@ public sealed class PostgresMigrationTests
     [Fact]
     public async Task LegacyDotnetLedger_IsReconciledWhenTheSharedLedgerIsAhead()
     {
-        // An upgraded .NET instance adopted a legacy schema at version 2, then
-        // another runtime advanced the shared ledger to the latest version. This
-        // run has nothing pending but must still bring the legacy ledger up to
-        // date, or older .NET instances would re-apply migrations 3..latest.
+        // Both ledgers record the latest version, but the legacy ledger lacks
+        // versions applied by another runtime. Older .NET instances still use it.
         var schema = NewSchema();
         try
         {
@@ -241,10 +390,11 @@ public sealed class PostgresMigrationTests
             await ExecuteAsync(
                 $"UPDATE \"{schema}\".migration " +
                 "SET applied_at = timestamptz '2026-01-01 00:00:00+00' + version * interval '1 hour'");
+            await ExecuteAsync($"CREATE TABLE \"{schema}\".{LegacyDotnetLedgerDdl["CREATE TABLE ".Length..]}");
             await ExecuteAsync(
-                $"CREATE TABLE \"{schema}\".{LegacyDotnetLedgerDdl["CREATE TABLE ".Length..]}; " +
                 $"INSERT INTO \"{schema}\".bullmq_migration (version, name, applied_at) " +
-                $"SELECT version, name, applied_at FROM \"{schema}\".migration WHERE version <= 2");
+                $"SELECT version, name, applied_at FROM \"{schema}\".migration WHERE version <= 2 OR version = $1",
+                LatestVersion);
             var shared = await ReadLedgerAsync(schema);
 
             for (var run = 0; run < 2; run++)
@@ -266,8 +416,10 @@ public sealed class PostgresMigrationTests
         }
     }
 
-    [Fact]
-    public async Task MinClientVersion_AcceptsNewerSameMajorAndRejectsNewerMajor()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MinClientVersion_AcceptsNewerSameMajorAndRejectsNewerMajor(bool skipMigrations)
     {
         var schema = NewSchema();
         var futureVersion = LatestVersion + 1;
@@ -285,7 +437,7 @@ public sealed class PostgresMigrationTests
             // A newer schema from the same major is accepted and left alone.
             await using (var conn = await OpenAsync())
             {
-                Assert.Equal(futureVersion, await PostgresConnection.RunMigrationsAsync(conn, schema, false));
+                Assert.Equal(futureVersion, await PostgresConnection.RunMigrationsAsync(conn, schema, false, skipMigrations));
             }
 
             Assert.Equal(futureVersion, (await ReadLedgerAsync(schema)).Count);
@@ -310,7 +462,7 @@ public sealed class PostgresMigrationTests
             // Backends refuse to start against the incompatible schema.
             var backend = PostgresBackend.Create(
                 $"dotnet-ledger-{Guid.NewGuid():N}",
-                new PostgresOptions { ConnectionString = ConnectionString, Schema = schema },
+                new PostgresOptions { ConnectionString = ConnectionString, Schema = schema, SkipMigrations = skipMigrations },
                 30000);
             try
             {
