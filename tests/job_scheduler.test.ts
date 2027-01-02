@@ -794,10 +794,47 @@ describe('Job Scheduler', () => {
         });
 
         const waitingCountAfter = await queue.getWaitingCount();
-        expect(waitingCountAfter).toEqual(1);
+        expect(waitingCountAfter).toEqual(0);
 
         const delayedCount = await queue.getDelayedCount();
         expect(delayedCount).toEqual(1);
+      });
+    });
+
+    describe('when a worker fetches a job created by a job scheduler', () => {
+      it('adds the next iteration through scheduleNextIteration', async () => {
+        const date = new Date('2017-02-07 9:24:00');
+        clock.setSystemTime(date);
+
+        const worker = new Worker(queueName, void 0, { connection, prefix });
+        await worker.waitUntilReady();
+        const scheduleNextIteration = vi.spyOn(
+          worker as unknown as {
+            scheduleNextIteration: (job: Job) => Promise<boolean>;
+          },
+          'scheduleNextIteration',
+        );
+
+        try {
+          // The first iteration of an `every` scheduler is added to wait.
+          await queue.upsertJobScheduler('test', { every: 1000 });
+          expect(await queue.getDelayedCount()).toBe(0);
+
+          const job = (await worker.getNextJob('token')) as Job;
+
+          expect(job.repeatJobKey).toEqual('test');
+          expect(scheduleNextIteration).toHaveBeenCalledTimes(1);
+          expect(scheduleNextIteration.mock.calls[0][0].id).toEqual(job.id);
+          await expect(
+            scheduleNextIteration.mock.results[0].value,
+          ).resolves.toBe(true);
+
+          const delayed = await queue.getDelayed();
+          expect(delayed).toHaveLength(1);
+          expect(delayed[0].id).not.toEqual(job.id);
+        } finally {
+          await worker.close();
+        }
       });
     });
 

@@ -20,13 +20,17 @@ export async function cleanupQueue(
   queueName: string,
   prefix: string = DEFAULT_PREFIX,
 ): Promise<void> {
-  const queue = new Queue(queueName, {
-    connection: createTestConnection(),
-    prefix,
-  });
+  // A connection passed in is owned by the caller: queue.close() leaves it
+  // open, so it is closed here.
+  const connection = createTestConnection();
+  const queue = new Queue(queueName, { connection, prefix });
   try {
     await queue.obliterate({ force: true });
   } finally {
-    await queue.close();
+    try {
+      await queue.close();
+    } finally {
+      await connection.quit().catch(() => connection.disconnect());
+    }
   }
 }

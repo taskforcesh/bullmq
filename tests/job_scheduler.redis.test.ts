@@ -96,6 +96,68 @@ describe('Job Scheduler (redis-only)', () => {
     expect(repeatableJobsAfterRemove).toHaveLength(0);
   });
 
+  describe('when upserting a scheduler whose previous iteration is not in wait', () => {
+    it('removes a previous iteration left in the legacy paused list', async () => {
+      const client = await getRedisClient(queue);
+      const base = `${prefix}:${queue.name}`;
+
+      const first = await queue.upsertJobScheduler('legacy', {
+        pattern: '*/2 * * * * *',
+      });
+      const oldJobId = first!.id!;
+
+      // Simulate data from before v6: the iteration sits in the paused list.
+      await client.zrem(`${base}:delayed`, oldJobId);
+      await client.lpush(`${base}:paused`, oldJobId);
+
+      await queue.upsertJobScheduler('legacy', { pattern: '*/5 * * * * *' });
+
+      expect(await client.llen(`${base}:paused`)).toBe(0);
+      expect(await client.exists(`${base}:${oldJobId}`)).toBe(0);
+      expect(await queue.getDelayedCount()).toBe(1);
+      expect(await queue.getWaitingCount()).toBe(0);
+    });
+
+    it('does not fail when a job with the custom id "paused" exists', async () => {
+      const client = await getRedisClient(queue);
+      const base = `${prefix}:${queue.name}`;
+
+      // The hash of this job lives at the same key as the legacy paused list.
+      await queue.add('custom', {}, { jobId: 'paused', delay: ONE_MINUTE });
+
+      const first = await queue.upsertJobScheduler('legacy', {
+        pattern: '*/2 * * * * *',
+      });
+      // The previous iteration is no longer in any list (e.g. it is active).
+      await client.zrem(`${base}:delayed`, first!.id!);
+
+      await queue.upsertJobScheduler('legacy', { pattern: '*/5 * * * * *' });
+
+      expect(await queue.getJob('paused')).toBeDefined();
+      expect(await queue.getDelayedCount()).toBe(2);
+    });
+
+    it('does not fail when a job with the custom id "wait" exists', async () => {
+      const client = await getRedisClient(queue);
+      const base = `${prefix}:${queue.name}`;
+
+      // The hash of this job lives at the same key as the wait list.
+      await queue.add('custom', {}, { jobId: 'wait', delay: ONE_MINUTE });
+      await queue.pause();
+
+      const first = await queue.upsertJobScheduler('legacy', {
+        pattern: '*/2 * * * * *',
+      });
+      // The previous iteration is no longer in any list (e.g. it is active).
+      await client.zrem(`${base}:delayed`, first!.id!);
+
+      await queue.upsertJobScheduler('legacy', { pattern: '*/5 * * * * *' });
+
+      expect(await queue.getJob('wait')).toBeDefined();
+      expect(await queue.getDelayedCount()).toBe(2);
+    });
+  });
+
   describe('when listing schedulers without hash data', () => {
     it('should raise a migration error for legacy repeatable keys', async () => {
       const client = await getRedisClient(queue);
