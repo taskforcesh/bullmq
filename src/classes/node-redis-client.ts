@@ -74,6 +74,7 @@ export interface NodeRedisRawClient {
   close?(): Promise<void>;
   destroy(): void | Promise<void>;
   quit(): Promise<unknown>;
+  unref?(): void;
   duplicate(): NodeRedisRawClient;
 
   scriptLoad(lua: string): Promise<unknown>;
@@ -197,6 +198,7 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
   private statusOverride: string | undefined;
   private hasConnected = false;
   private destroying = false;
+  private quitting = false;
   private connectPromise: Promise<void> | undefined;
   private connectionName: string | undefined;
 
@@ -366,6 +368,8 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
         // complete. The resulting "Disconnects client" rejections are handled
         // by BullMQ's isNotConnectionError() checks.
         this.raw.destroy();
+      } else if (this.quitting) {
+        this.destroyQuittingClient();
       }
     } catch {
       // Swallow errors from already-closed connections
@@ -390,6 +394,24 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
     }
   }
 
+  /**
+   * Drops the connection of a client that is still waiting for the reply to
+   * QUIT. node-redis already reports it as closed (`isOpen` is false), but its
+   * socket is open and keeps the process alive.
+   */
+  private destroyQuittingClient(): void {
+    try {
+      this.raw.destroy();
+    } catch {
+      // Before 6.3.0, destroy() throws here and leaves the socket open. It is
+      // not reachable from outside, so only stop it from blocking the exit.
+      this.raw.unref?.();
+      // It can still cause an 'error' event after close() (a reset, or a late
+      // reply to QUIT), which would be thrown because nobody listens anymore.
+      this.on('error', () => {});
+    }
+  }
+
   async quit(): Promise<string> {
     if (this.destroying || this.statusOverride === 'end') {
       setImmediate(() => {
@@ -402,10 +424,13 @@ class NodeRedisAdapter<TClient extends NodeRedisRawClient>
     this.destroying = true;
     try {
       if (this.raw.isOpen) {
+        this.quitting = true;
         try {
           await this.raw.quit();
         } catch {
           // Swallow errors from already-closing connections
+        } finally {
+          this.quitting = false;
         }
       }
     } catch {

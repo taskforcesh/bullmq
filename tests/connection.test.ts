@@ -5,6 +5,7 @@ import {
 } from './utils/get-redis-client';
 import { default as IORedis, RedisOptions } from 'ioredis';
 import { EventEmitter } from 'node:events';
+import { AddressInfo, connect, createServer, Socket } from 'node:net';
 import {
   describe,
   beforeEach,
@@ -23,7 +24,7 @@ import {
   FlowProducer,
   RedisConnection,
 } from '../src/classes';
-import { randomUUID, removeAllQueueData } from '../src/utils';
+import { delay, randomUUID, removeAllQueueData } from '../src/utils';
 import { MetricNames, TelemetryAttributes } from '../src/enums';
 
 import * as sinon from 'sinon';
@@ -70,6 +71,7 @@ describe('RedisConnection', () => {
         skipVersionCheck: false,
         skipWaitingForReady: false,
         clusterReconnectTimeoutMs: 30_000,
+        quitTimeoutMs: 5_000,
       });
     });
 
@@ -392,6 +394,46 @@ describe('RedisConnection', () => {
       expect(cluster.connect.callCount).toBe(2);
 
       await connection.close(true);
+    });
+  });
+
+  describe('close()', () => {
+    it('disconnects when quit() gets no reply within quitTimeoutMs', async () => {
+      const client = createMockClusterClient({
+        quit: sinon.stub().returns(new Promise(() => {})),
+      });
+      const connection = new RedisConnection(client as any, {
+        quitTimeoutMs: 50,
+      });
+      await connection.client;
+
+      await connection.close();
+
+      expect(client.disconnect.calledOnce).toBe(true);
+      expect(connection.status).toBe('closed');
+    });
+
+    it('does not disconnect when quit() is answered', async () => {
+      const client = createMockClusterClient();
+      const connection = new RedisConnection(client as any, {
+        quitTimeoutMs: 50,
+      });
+      await connection.client;
+
+      await connection.close();
+
+      expect(client.quit.calledOnce).toBe(true);
+      expect(client.disconnect.called).toBe(false);
+    });
+
+    it('still rejects when quit() fails with an unexpected error', async () => {
+      const client = createMockClusterClient({
+        quit: sinon.stub().rejects(new Error('unexpected')),
+      });
+      const connection = new RedisConnection(client as any);
+      await connection.client;
+
+      await expect(connection.close()).rejects.toThrow('unexpected');
     });
   });
 
@@ -1006,6 +1048,79 @@ describe('connection', () => {
 
     worker.on('error', err => {});
     await worker.close();
+  });
+
+  describe('when Redis stops answering but the connection stays open', () => {
+    // Forwards to Redis until freeze(), then keeps the sockets open in silence.
+    async function createFreezableProxy() {
+      const sockets: Socket[] = [];
+      const server = createServer({ allowHalfOpen: true }, downstream => {
+        const upstream = connect(6379, redisHost);
+        for (const socket of [downstream, upstream]) {
+          socket.on('error', () => {});
+          sockets.push(socket);
+        }
+        downstream.pipe(upstream);
+        upstream.pipe(downstream);
+      });
+      await new Promise<void>(resolve =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+
+      return {
+        port: (server.address() as AddressInfo).port,
+        freeze: () =>
+          sockets.forEach(socket => {
+            socket.unpipe();
+            socket.pause();
+          }),
+        close: () => {
+          sockets.forEach(socket => socket.destroy());
+          return new Promise(resolve => server.close(resolve));
+        },
+      };
+    }
+
+    let proxy: Awaited<ReturnType<typeof createFreezableProxy>>;
+
+    beforeEach(async () => {
+      proxy = await createFreezableProxy();
+    });
+
+    afterEach(async () => {
+      await proxy.close();
+    });
+
+    it('should close a queue', async () => {
+      const frozenQueue = new Queue(queueName, {
+        connection: { host: '127.0.0.1', port: proxy.port },
+        prefix,
+      });
+      frozenQueue.on('error', () => {});
+      await frozenQueue.waitUntilReady();
+
+      proxy.freeze();
+      await frozenQueue.close();
+    }, 15_000);
+
+    it('should close an idle worker', async () => {
+      const worker = new Worker(queueName, async () => {}, {
+        connection: {
+          host: '127.0.0.1',
+          port: proxy.port,
+          maxRetriesPerRequest: null,
+        },
+        prefix,
+      });
+      worker.on('error', () => {});
+      await worker.waitUntilReady();
+      // Let the worker reach its blocking call, so that no other command is
+      // in flight when the connection goes silent.
+      await delay(500);
+
+      proxy.freeze();
+      await worker.close();
+    }, 15_000);
   });
 
   it('should close underlying redis connection when closing fast', async () => {
