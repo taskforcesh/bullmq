@@ -20,7 +20,7 @@ use crate::types::{
 };
 
 /// The version string stored in queue metadata for compatibility tracking.
-const BULLMQ_VERSION: &str = "bullmq-official:0.1.0";
+const BULLMQ_VERSION: &str = concat!("bullmq-official:", env!("CARGO_PKG_VERSION"));
 
 /// Maximum forward backfill iterations performed by the `getJobs` Lua script
 /// to replace skipped ids whose job hashes are missing in bounded ranges.
