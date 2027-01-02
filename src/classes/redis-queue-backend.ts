@@ -16,6 +16,7 @@ const pack = packer.pack;
 import {
   BaseJobOptions,
   DependenciesOpts,
+  FinishedEventLookup,
   IQueueBackend,
   JobJson,
   KeyPrefixOptions,
@@ -46,6 +47,7 @@ import { ErrorCode } from '../enums';
 import {
   array2obj,
   clientCommandMessageReg,
+  compareEventIds,
   errorObject,
   getParentKey,
   isEmpty,
@@ -3035,6 +3037,80 @@ export class RedisQueueBackend extends EventEmitter implements IQueueBackend {
         }
       }
     }
+  }
+
+  async getLastEventId(): Promise<string> {
+    const client = await this.queue.client;
+    const entries = await client.xrevrange?.(
+      this.queue.keys.events,
+      '+',
+      '-',
+      'COUNT',
+      1,
+    );
+    return entries?.[0]?.[0] ?? '0-0';
+  }
+
+  async getLastFinishedEvent(
+    jobId: string,
+    afterId: string,
+  ): Promise<FinishedEventLookup> {
+    const client = await this.queue.client;
+    const batchSize = 256;
+    const maxPages = 10;
+    let endId = '+';
+
+    for (let page = 0; page < maxPages; page++) {
+      const entries: [string, string[]][] =
+        (await client.xrevrange?.(
+          this.queue.keys.events,
+          endId,
+          afterId,
+          'COUNT',
+          batchSize,
+        )) ?? [];
+
+      if (entries.length === 0) {
+        return { status: 'missing' };
+      }
+
+      let oldestId = entries[0][0];
+      let advanced = false;
+
+      for (let i = 0; i < entries.length; i++) {
+        const [entryId, rawFields] = entries[i];
+        // XREVRANGE bounds are inclusive on Redis < 6.2; skip the cursor
+        // carried over from the previous page.
+        if (entryId === endId) {
+          continue;
+        }
+        advanced = true;
+        oldestId = entryId;
+        if (compareEventIds(entryId, afterId) <= 0) {
+          return { status: 'missing' };
+        }
+        const args = array2obj(rawFields);
+        if (args.jobId === jobId) {
+          if (args.event === 'completed') {
+            return { status: 'completed', returnvalue: args.returnvalue };
+          }
+          if (args.event === 'failed') {
+            return { status: 'failed', failedReason: args.failedReason ?? '' };
+          }
+          if (args.event === 'removed' || args.event === 'added') {
+            return { status: 'missing' };
+          }
+        }
+      }
+
+      if (entries.length < batchSize || !advanced) {
+        return { status: 'missing' };
+      }
+
+      endId = oldestId;
+    }
+
+    return { status: 'unknown', oldestScannedId: endId };
   }
 }
 

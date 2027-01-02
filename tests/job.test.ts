@@ -15,7 +15,7 @@ import {
 
 import { Job, Queue, QueueEvents, Worker } from '../src/classes';
 import { JobsOptions } from '../src/types';
-import { delay, randomUUID } from '../src/utils';
+import { compareEventIds, delay, randomUUID } from '../src/utils';
 import { createTestConnection } from './utils/connection-factory';
 import { cleanupQueue } from './utils/cleanup-queue';
 import { IRedisClient } from '../src/interfaces';
@@ -1751,6 +1751,357 @@ describe('Job', () => {
       }
 
       await worker.close();
+    });
+
+    it('reconciles removeOnComplete and removeOnFail races across falsy values and custom jobId reuse', async () => {
+      const outcomes: Array<
+        | { kind: 'ok'; value: any }
+        | { kind: 'fail'; reason: string }
+        | { kind: 'reuse-removed' }
+      > = [
+        { kind: 'ok', value: 'ok' },
+        { kind: 'ok', value: 0 },
+        { kind: 'ok', value: false },
+        { kind: 'ok', value: '' },
+        { kind: 'ok', value: null },
+        { kind: 'ok', value: { nested: [1, 2] } },
+        { kind: 'fail', reason: 'real-boom' },
+        { kind: 'fail', reason: '' },
+        { kind: 'reuse-removed' },
+      ];
+
+      // Deterministic seeded PRNG to vary timing/order across scenarios.
+      let seed = 0x5526;
+      const nextRand = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 0x100000000;
+      };
+
+      const backend = queue.getBackend();
+      const origIsFinished = backend.isFinished.bind(backend);
+      let activeResolve: () => void = () => {};
+      let finishJob: (spec: {
+        kind: 'ok' | 'fail';
+        payload: any;
+      }) => void = () => {};
+
+      const worker = new Worker(
+        queueName,
+        () =>
+          new Promise((resolve, reject) => {
+            finishJob = spec =>
+              spec.kind === 'ok'
+                ? resolve(spec.payload)
+                : reject(new Error(spec.payload));
+            activeResolve();
+          }),
+        { connection, prefix },
+      );
+      await worker.waitUntilReady();
+
+      const cases = Array.from(
+        { length: 27 },
+        (_, i) => outcomes[i % outcomes.length],
+      );
+      // Fisher-Yates shuffle driven by fixed seed.
+      for (let i = cases.length - 1; i > 0; i--) {
+        const j = Math.floor(nextRand() * (i + 1));
+        [cases[i], cases[j]] = [cases[j], cases[i]];
+      }
+
+      for (let i = 0; i < cases.length; i++) {
+        const c = cases[i];
+        await queueEvents.waitForInitialCursor();
+
+        if (c.kind === 'reuse-removed') {
+          const customId = `reuse-${i}`;
+          const active = new Promise<void>(r => (activeResolve = r));
+          const job1 = await queue.add(
+            'first',
+            {},
+            { jobId: customId, removeOnComplete: true },
+          );
+          await active;
+          const cursorBeforeFirst = queueEvents.getLastProcessedEventId()!;
+          const firstDone = new Promise<void>(r =>
+            queueEvents.once(`completed:${job1.id}`, () => r()),
+          );
+          finishJob({ kind: 'ok', payload: 'stale' });
+          await firstDone;
+
+          await queue.pause();
+          const job2 = await queue.add('second', {}, { jobId: customId });
+          await job2.remove();
+          expect(
+            await backend.getLastFinishedEvent!(customId, cursorBeforeFirst),
+          ).toEqual({ status: 'missing' });
+          await queue.resume();
+          continue;
+        }
+
+        const active = new Promise<void>(r => (activeResolve = r));
+        const job = await queue.add(
+          'race',
+          {},
+          c.kind === 'ok' ? { removeOnComplete: true } : { removeOnFail: true },
+        );
+        await active;
+        const doneEvent = new Promise<void>(r =>
+          queueEvents.once(
+            `${c.kind === 'ok' ? 'completed' : 'failed'}:${job.id}` as any,
+            () => r(),
+          ),
+        );
+
+        // Force isFinished to see the deleted key while the terminal event is
+        // still strictly after QueueEvents' processed cursor.
+        const spy = vi
+          .spyOn(backend, 'isFinished')
+          .mockImplementationOnce(async id => {
+            finishJob(
+              c.kind === 'ok'
+                ? { kind: 'ok', payload: c.value }
+                : { kind: 'fail', payload: c.reason },
+            );
+            while ((await origIsFinished(id, false)) !== -1) {
+              await delay(1);
+            }
+            return [-1, `Missing key for job ${queue.toKey(id)}. isFinished`];
+          });
+
+        if (c.kind === 'ok') {
+          const result = await job.waitUntilFinished(queueEvents, 5000);
+          expect(result).toEqual(c.value);
+        } else {
+          await expect(
+            job.waitUntilFinished(queueEvents, 5000),
+          ).rejects.toThrow(c.reason === '' ? Error : c.reason);
+        }
+        spy.mockRestore();
+        await doneEvent;
+      }
+
+      // Nonexistent job rejects quickly without sleeping for a fixed timeout.
+      const missingJob = new Job(queue, 'missing', {}, {}, 'does-not-exist');
+      const start = Date.now();
+      await expect(
+        missingJob.waitUntilFinished(queueEvents, 5000),
+      ).rejects.toThrow(
+        `Missing key for job ${queue.toKey('does-not-exist')}. isFinished`,
+      );
+      expect(Date.now() - start).toBeLessThan(200);
+
+      await worker.close();
+    });
+
+    it('handles settled races, unknown lag fallback, and compareEventIds ordering', async () => {
+      // compareEventIds covers Redis <ms>-<seq>, Postgres <seq>, and > 2^53.
+      expect(compareEventIds('1000-2', '1000-10')).toBe(-1);
+      expect(compareEventIds('1000-10', '1000-2')).toBe(1);
+      expect(compareEventIds('999-99', '1000-0')).toBe(-1);
+      expect(compareEventIds('1000-0', '999-99')).toBe(1);
+      expect(compareEventIds('2', '10')).toBe(-1);
+      expect(compareEventIds('0', '0-0')).toBe(0);
+      expect(compareEventIds('9007199254740993-0', '9007199254740992-0')).toBe(
+        1,
+      );
+
+      const job = await queue.add('test', {});
+      const backend = queue.getBackend();
+
+      // Settled during waitUntilReady / waitForInitialCursor / isFinished /
+      // getLastFinishedEvent / waitForEventId.
+      vi.spyOn(queueEvents, 'waitUntilReady').mockImplementationOnce(
+        async () => {
+          queueEvents.emit(`completed:${job.id}` as any, { returnvalue: 'r1' });
+        },
+      );
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toBe('r1');
+
+      vi.spyOn(queueEvents, 'waitForInitialCursor').mockImplementationOnce(
+        async () => {
+          queueEvents.emit(`completed:${job.id}` as any, { returnvalue: 'r2' });
+        },
+      );
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toBe('r2');
+
+      vi.spyOn(backend, 'isFinished').mockImplementationOnce(async () => {
+        queueEvents.emit(`completed:${job.id}` as any, { returnvalue: 'r3' });
+        return [0, ''];
+      });
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toBe('r3');
+
+      // Direct status === 2 rejection.
+      vi.spyOn(backend, 'isFinished').mockResolvedValueOnce([2, 'direct-fail']);
+      await expect(job.waitUntilFinished(queueEvents)).rejects.toThrow(
+        'direct-fail',
+      );
+
+      // Missing key with getLastFinishedEvent settling mid-lookup.
+      const cursorSpy = vi
+        .spyOn(queueEvents, 'getLastProcessedEventId')
+        .mockReturnValue('1-0');
+      vi.spyOn(backend, 'isFinished').mockResolvedValueOnce([
+        -1,
+        'Missing key for job x. isFinished',
+      ]);
+      vi.spyOn(backend, 'getLastFinishedEvent').mockImplementationOnce(
+        async () => {
+          queueEvents.emit(`completed:${job.id}` as any, { returnvalue: 'r4' });
+          return { status: 'missing' };
+        },
+      );
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toBe('r4');
+
+      // status === 'unknown' waits for fence and rejects if event never arrives.
+      vi.spyOn(backend, 'isFinished').mockResolvedValueOnce([
+        -1,
+        'Missing key for job x. isFinished',
+      ]);
+      vi.spyOn(backend, 'getLastFinishedEvent').mockResolvedValueOnce({
+        status: 'unknown',
+        oldestScannedId: '500-0',
+      });
+      vi.spyOn(queueEvents, 'waitForEventId').mockResolvedValueOnce(undefined);
+      await expect(job.waitUntilFinished(queueEvents)).rejects.toThrow(
+        'Missing key for job x. isFinished',
+      );
+
+      // Direct lookup.status === 'completed' and 'failed' reconciliation.
+      vi.spyOn(backend, 'isFinished').mockResolvedValueOnce([
+        -1,
+        'Missing key for job x. isFinished',
+      ]);
+      vi.spyOn(backend, 'getLastFinishedEvent').mockResolvedValueOnce({
+        status: 'completed',
+        returnvalue: '{"reconciled":true}',
+      });
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toEqual({
+        reconciled: true,
+      });
+
+      vi.spyOn(backend, 'isFinished').mockResolvedValueOnce([
+        -1,
+        'Missing key for job x. isFinished',
+      ]);
+      vi.spyOn(backend, 'getLastFinishedEvent').mockResolvedValueOnce({
+        status: 'failed',
+        failedReason: 'reconciled-boom',
+      });
+      await expect(job.waitUntilFinished(queueEvents)).rejects.toThrow(
+        'reconciled-boom',
+      );
+
+      // status === 'unknown' resolves when event fires during fence wait.
+      vi.spyOn(backend, 'isFinished').mockResolvedValueOnce([
+        -1,
+        'Missing key for job x. isFinished',
+      ]);
+      vi.spyOn(backend, 'getLastFinishedEvent').mockResolvedValueOnce({
+        status: 'unknown',
+        oldestScannedId: '500-0',
+      });
+      vi.spyOn(queueEvents, 'waitForEventId').mockImplementationOnce(
+        async () => {
+          queueEvents.emit(`completed:${job.id}` as any, { returnvalue: 'r5' });
+        },
+      );
+      await expect(job.waitUntilFinished(queueEvents)).resolves.toBe('r5');
+      cursorSpy.mockRestore();
+    });
+
+    it('paginates RedisQueueBackend.getLastFinishedEvent and reports unknown beyond maxPages', async () => {
+      const backend = queue.getBackend() as any;
+      const client = await backend.queue.client;
+      const realXrevrange = client.xrevrange.bind(client);
+
+      // Empty stream returns missing immediately.
+      expect(await backend.getLastFinishedEvent('j1', '0-0')).toEqual({
+        status: 'missing',
+      });
+
+      // Undefined xrevrange reply and failed event without failedReason.
+      const xrevSpy = vi.spyOn(client, 'xrevrange');
+      xrevSpy.mockResolvedValueOnce(undefined);
+      expect(await backend.getLastFinishedEvent('target', '2000-0')).toEqual({
+        status: 'missing',
+      });
+      xrevSpy.mockResolvedValueOnce([
+        ['2000-10', ['event', 'failed', 'jobId', 'target']],
+      ]);
+      expect(await backend.getLastFinishedEvent('target', '2000-0')).toEqual({
+        status: 'failed',
+        failedReason: '',
+      });
+
+      // Multi-page reverse scan finds completed event on page 2 and ignores
+      // unrelated events.
+      const page1 = Array.from({ length: 256 }, (_, idx) => [
+        `2000-${300 - idx}`,
+        ['event', 'active', 'jobId', `other-${idx}`],
+      ]);
+      const page2 = [
+        ['2000-45', ['event', 'active', 'jobId', 'other-skip']],
+        ['2000-44', ['event', 'active', 'jobId', 'target']],
+        [
+          '2000-43',
+          ['event', 'completed', 'jobId', 'target', 'returnvalue', '"found"'],
+        ],
+      ];
+      xrevSpy.mockResolvedValueOnce(page1).mockResolvedValueOnce(page2);
+      expect(await backend.getLastFinishedEvent('target', '2000-0')).toEqual({
+        status: 'completed',
+        returnvalue: '"found"',
+      });
+
+      // Stops with missing when cursor is reached without matching event.
+      xrevSpy.mockResolvedValueOnce([
+        ['2000-10', ['event', 'added', 'jobId', 'other']],
+        [
+          '2000-5',
+          ['event', 'completed', 'jobId', 'target', 'returnvalue', '"old"'],
+        ],
+      ]);
+      expect(await backend.getLastFinishedEvent('target', '2000-5')).toEqual({
+        status: 'missing',
+      });
+
+      // Stops with missing when only endId duplicate is returned.
+      xrevSpy
+        .mockResolvedValueOnce(page1)
+        .mockResolvedValueOnce([
+          ['2000-45', ['event', 'active', 'jobId', 'other-dup']],
+        ]);
+      expect(await backend.getLastFinishedEvent('target', '2000-0')).toEqual({
+        status: 'missing',
+      });
+
+      // Stops with missing on newer 'added' event for the same jobId.
+      xrevSpy.mockResolvedValueOnce([
+        ['2000-10', ['event', 'added', 'jobId', 'target']],
+        [
+          '2000-9',
+          ['event', 'completed', 'jobId', 'target', 'returnvalue', '"stale"'],
+        ],
+      ]);
+      expect(await backend.getLastFinishedEvent('target', '2000-0')).toEqual({
+        status: 'missing',
+      });
+
+      // Exhausting maxPages returns unknown with oldestScannedId.
+      xrevSpy.mockImplementation(async (_k: string, end: string) => {
+        const startSeq = end === '+' ? 3000 : Number(end.split('-')[1]);
+        return Array.from({ length: 256 }, (_, idx) => [
+          `2000-${startSeq - idx}`,
+          ['event', 'active', 'jobId', `noise-${idx}`],
+        ]);
+      });
+      const unknown = await backend.getLastFinishedEvent('target', '1000-0');
+      expect(unknown.status).toBe('unknown');
+      expect(unknown.oldestScannedId).toBe('2000-450');
+
+      xrevSpy.mockImplementation(realXrevrange);
+      xrevSpy.mockRestore();
     });
   });
 });

@@ -7,7 +7,7 @@ import {
   StreamReadRaw,
 } from '../interfaces';
 import { ConnectionOptions } from '../interfaces/redis-options';
-import { array2obj, QUEUE_EVENT_SUFFIX } from '../utils';
+import { array2obj, compareEventIds, QUEUE_EVENT_SUFFIX } from '../utils';
 import { QueueBase } from './queue-base';
 import { RedisQueueBackend } from './redis-queue-backend';
 import type { DefaultQueueOptions } from '../types/default-queue-options';
@@ -267,6 +267,10 @@ export class QueueEvents<
 > extends QueueBase<B, ConnectionOptionsType> {
   private running = false;
   private blocking = false;
+  private lastProcessedEventId: string | null = null;
+  private cursorReadyPromise: Promise<void> | null = null;
+  private resolveCursorReadyFn: (() => void) | null = null;
+  private eventFenceWaiters: { targetId: string; resolve: () => void }[] = [];
 
   constructor(
     name: string,
@@ -347,11 +351,86 @@ export class QueueEvents<
   }
 
   /**
+   * Resolves once the initial event stream cursor has been established
+   * (immediately if `run()` has not been started or the cursor is already
+   * known).
+   */
+  waitForInitialCursor(): Promise<void> {
+    return this.cursorReadyPromise ?? Promise.resolve();
+  }
+
+  /**
+   * Returns the latest event stream id fully emitted by this consumer, or
+   * `null` if no concrete cursor has been established yet.
+   */
+  getLastProcessedEventId(): string | null {
+    return this.lastProcessedEventId;
+  }
+
+  /**
+   * Resolves once this consumer has emitted events through at least `targetId`,
+   * or when the consumer closes.
+   */
+  waitForEventId(targetId: string): Promise<void> {
+    if (
+      this.closing ||
+      (this.lastProcessedEventId &&
+        compareEventIds(this.lastProcessedEventId, targetId) >= 0)
+    ) {
+      return Promise.resolve();
+    }
+    return new Promise<void>(resolve => {
+      this.eventFenceWaiters.push({ targetId, resolve });
+    });
+  }
+
+  private resolveCursorReady(): void {
+    const resolve = this.resolveCursorReadyFn;
+    this.resolveCursorReadyFn = null;
+    if (resolve) {
+      resolve();
+    }
+  }
+
+  private advanceProcessedEventId(id: string): void {
+    if (
+      !this.lastProcessedEventId ||
+      compareEventIds(id, this.lastProcessedEventId) > 0
+    ) {
+      this.lastProcessedEventId = id;
+    }
+    if (this.eventFenceWaiters.length > 0) {
+      const remaining: { targetId: string; resolve: () => void }[] = [];
+      for (const waiter of this.eventFenceWaiters) {
+        if (compareEventIds(id, waiter.targetId) >= 0) {
+          waiter.resolve();
+        } else {
+          remaining.push(waiter);
+        }
+      }
+      this.eventFenceWaiters = remaining;
+    }
+  }
+
+  private flushEventFenceWaiters(): void {
+    if (this.eventFenceWaiters.length > 0) {
+      const waiters = this.eventFenceWaiters;
+      this.eventFenceWaiters = [];
+      for (const waiter of waiters) {
+        waiter.resolve();
+      }
+    }
+  }
+
+  /**
    * Manually starts running the event consumming loop. This shall be used if you do not
    * use the default "autorun" option on the constructor.
    */
   async run(): Promise<void> {
     if (!this.running) {
+      this.cursorReadyPromise = new Promise<void>(resolve => {
+        this.resolveCursorReadyFn = resolve;
+      });
       try {
         this.running = true;
 
@@ -361,6 +440,8 @@ export class QueueEvents<
         await this.consumeEvents();
       } catch (error) {
         this.running = false;
+        this.resolveCursorReady();
+        this.flushEventFenceWaiters();
         throw error;
       }
     } else {
@@ -372,6 +453,22 @@ export class QueueEvents<
     const opts: QueueEventsOptions<ConnectionOptionsType> = this.opts;
 
     let id = opts.lastEventId || '$';
+
+    if (id !== '$') {
+      this.advanceProcessedEventId(id);
+      this.resolveCursorReady();
+    } else if (this.backend.getLastEventId) {
+      // Resolve '$' once to a concrete cursor so events published before the
+      // first XREAD (or between blocking reads) are never lost and
+      // waitUntilFinished can reconcile missing keys deterministically.
+      id = await this.checkConnectionError(() =>
+        this.backend.getLastEventId!(),
+      );
+      this.advanceProcessedEventId(id);
+      this.resolveCursorReady();
+    } else {
+      this.resolveCursorReady();
+    }
 
     while (!this.closing) {
       this.blocking = true;
@@ -413,6 +510,9 @@ export class QueueEvents<
               this.emit(`${event}:${restArgs.jobId}` as any, restArgs, id);
             }
           }
+          // Advance only after listeners have run so waiters woken by a fence
+          // are guaranteed that matching listeners already fired.
+          this.advanceProcessedEventId(id);
         }
       }
     }
@@ -433,6 +533,8 @@ export class QueueEvents<
           await this.backend.close();
         } finally {
           this.closed = true;
+          this.resolveCursorReady();
+          this.flushEventFenceWaiters();
         }
       })();
     }

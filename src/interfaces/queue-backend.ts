@@ -25,6 +25,16 @@ import {
 type FinishedState = FinishedStatus;
 
 /**
+ * Result of looking up a job's most recent terminal event strictly after a
+ * stream cursor.
+ */
+export type FinishedEventLookup =
+  | { status: 'completed'; returnvalue: any }
+  | { status: 'failed'; failedReason: string }
+  | { status: 'missing' }
+  | { status: 'unknown'; oldestScannedId: string };
+
+/**
  * IQueueBackend
  *
  * Database-agnostic contract describing every *high-level* operation that the
@@ -760,6 +770,23 @@ export interface IQueueBackend {
    * on timeout). For the Redis adapter this is an `XREAD ... BLOCK`.
    */
   readEvents(id: string, blockTimeout: number): Promise<StreamReadRaw>;
+
+  /**
+   * Returns the id of the latest entry in the queue's event stream (e.g.
+   * `'0-0'` on Redis or `'0'` on PostgreSQL when empty).
+   */
+  getLastEventId?(): Promise<string>;
+
+  /**
+   * Looks up the most recent terminal (`completed` or `failed`) event for
+   * `jobId` strictly after `afterId`. Used by `Job#waitUntilFinished` when
+   * `isFinished` reports a missing job key to reconcile with in-flight events
+   * emitted atomically by `removeOnComplete` / `removeOnFail`.
+   */
+  getLastFinishedEvent?(
+    jobId: string,
+    afterId: string,
+  ): Promise<FinishedEventLookup>;
 
   // ============================================================
   // Worker blocking primitive
