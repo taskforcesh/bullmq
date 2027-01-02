@@ -6631,6 +6631,84 @@ describe('flows', () => {
       await flow.close();
     });
 
+    it.each([
+      { name: 'id only', deduplication: { id: 'dedup-defaults' } },
+      {
+        name: 'keepLastIfActive',
+        deduplication: { id: 'dedup-defaults', keepLastIfActive: true },
+      },
+    ])(
+      'should reject deduplication from queue default job options on nodes with children ($name)',
+      async ({ deduplication }) => {
+        const flow = new FlowProducer({ connection, prefix });
+        const rootQueueName = `test-${randomUUID()}`;
+        const rootQueue = new Queue(rootQueueName, { connection, prefix });
+
+        try {
+          for (const nested of [false, true]) {
+            const node = {
+              name: 'parent',
+              queueName,
+              children: [{ name: 'child', queueName: rootQueueName, data: {} }],
+            };
+
+            await expect(
+              flow.add(
+                nested
+                  ? { name: 'root', queueName: rootQueueName, children: [node] }
+                  : node,
+                {
+                  queuesOptions: {
+                    [queueName]: { defaultJobOptions: { deduplication } },
+                  },
+                },
+              ),
+            ).rejects.toThrow(
+              'Deduplication options cannot be used on flow nodes with children',
+            );
+          }
+
+          expect(await queue.count()).toBe(0);
+          expect(await queue.getWaitingChildrenCount()).toBe(0);
+          expect(await rootQueue.count()).toBe(0);
+          expect(await rootQueue.getWaitingChildrenCount()).toBe(0);
+        } finally {
+          await flow.close();
+          await rootQueue.close();
+          await cleanupQueue(rootQueueName);
+        }
+      },
+    );
+
+    it('should allow a node with children to unset the default deduplication of its queue', async () => {
+      const flow = new FlowProducer({ connection, prefix });
+      const childQueueName = `test-${randomUUID()}`;
+
+      try {
+        const { job } = await flow.add(
+          {
+            name: 'root',
+            queueName,
+            opts: { deduplication: undefined },
+            children: [{ name: 'child', queueName: childQueueName, data: {} }],
+          },
+          {
+            queuesOptions: {
+              [queueName]: {
+                defaultJobOptions: { deduplication: { id: 'dedup-defaults' } },
+              },
+            },
+          },
+        );
+
+        expect(job.deduplicationId).toBeUndefined();
+        expect(await job.getState()).toBe('waiting-children');
+      } finally {
+        await flow.close();
+        await cleanupQueue(childQueueName);
+      }
+    });
+
     it('should return deduplicated root job id when flow has no children', async () => {
       const flow = new FlowProducer({ connection, prefix });
       const dedupId = 'dedup-root-without-children';

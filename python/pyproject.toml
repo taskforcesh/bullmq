@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bullmq"
-version = "3.8.4"
+version = "3.8.5"
 description='BullMQ for Python'
 readme="README.md"
 authors = [
@@ -31,8 +31,8 @@ dev = [
     "pre-commit==4.7.0",
     "build==1.6.1",
     "types-redis==4.6.0.20241004",
-    "pipenv==2026.12.1",
-    "virtualenv==21.15.9",
+    "pipenv==2026.12.5",
+    "virtualenv==21.15.13",
     "virtualenv-clone==0.5.7"
 ]
 test = [
