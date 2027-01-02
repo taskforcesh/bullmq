@@ -666,7 +666,7 @@ describe('Job Scheduler', () => {
         });
 
         describe('when job scheduler is removed and updated', () => {
-          it('emits duplicated event and does not add job scheduler', async () => {
+          it('removes the waiting iteration and adds the updated job scheduler', async () => {
             const date = new Date('2017-02-07T09:24:00.000+05:30');
             clock.setSystemTime(date);
 
@@ -688,16 +688,6 @@ describe('Job Scheduler', () => {
               );
             });
 
-            const duplicated = new Promise<void>(async (resolve, reject) => {
-              queueEvents.on('duplicated', async ({ jobId }) => {
-                try {
-                  expect(jobId).toBe('repeat:test:1486439650000');
-                  resolve();
-                } catch (err) {
-                  reject(err);
-                }
-              });
-            });
             await worker!.waitUntilReady();
 
             const jobSchedulerId = 'test';
@@ -714,8 +704,12 @@ describe('Job Scheduler', () => {
             );
 
             await delayedJob!.promote();
+            expect(await queue.getWaitingCount()).toEqual(1);
+
             await queue.removeJobScheduler(jobSchedulerId);
-            await queue.upsertJobScheduler(
+            expect(await queue.getWaitingCount()).toEqual(0);
+
+            const updatedJob = await queue.upsertJobScheduler(
               jobSchedulerId,
               {
                 pattern: '*/5 * * * * *',
@@ -727,16 +721,13 @@ describe('Job Scheduler', () => {
               },
             );
 
-            worker!.run();
-
-            await processing;
-            await duplicated;
-
             const repeatableJobs = await queue.getJobSchedulers();
             expect(repeatableJobs.length).toEqual(1);
 
-            const count = await queue.getJobCountByTypes('delayed');
-            expect(count).toBe(0);
+            await updatedJob!.promote();
+            worker!.run();
+
+            await processing;
 
             await worker!.close();
           });
@@ -2261,6 +2252,68 @@ describe('Job Scheduler', () => {
       expect(removed).toBe(true);
       const removed2 = await queue.removeJobScheduler(repeatableJobs[0].key);
       expect(removed2).toBe(false);
+    });
+  });
+
+  describe('when removing a job scheduler with a waiting iteration', () => {
+    it('removes the waiting iteration so it never runs', async () => {
+      clock.restore();
+
+      await queue.upsertJobScheduler(
+        'remove-waiting',
+        { every: ONE_SECOND },
+        { name: 'tick' },
+      );
+
+      expect(await queue.getWaitingCount()).toEqual(1);
+
+      const removed = await queue.removeJobScheduler('remove-waiting');
+      expect(removed).toBe(true);
+      expect(await queue.getWaitingCount()).toEqual(0);
+      expect(await queue.getJobSchedulers()).toHaveLength(0);
+
+      let runs = 0;
+      const worker = new Worker(
+        queueName,
+        async () => {
+          runs++;
+        },
+        { connection, prefix },
+      );
+      await worker.waitUntilReady();
+      await delay(1500);
+      expect(runs).toEqual(0);
+      await worker.close();
+    });
+
+    it('removes the prioritized iteration so it never runs', async () => {
+      clock.restore();
+
+      await queue.upsertJobScheduler(
+        'remove-prioritized',
+        { every: ONE_SECOND },
+        { name: 'tick', opts: { priority: 5 } },
+      );
+
+      expect(await queue.getPrioritizedCount()).toEqual(1);
+
+      const removed = await queue.removeJobScheduler('remove-prioritized');
+      expect(removed).toBe(true);
+      expect(await queue.getPrioritizedCount()).toEqual(0);
+      expect(await queue.getJobSchedulers()).toHaveLength(0);
+
+      let runs = 0;
+      const worker = new Worker(
+        queueName,
+        async () => {
+          runs++;
+        },
+        { connection, prefix },
+      );
+      await worker.waitUntilReady();
+      await delay(1500);
+      expect(runs).toEqual(0);
+      await worker.close();
     });
   });
 
