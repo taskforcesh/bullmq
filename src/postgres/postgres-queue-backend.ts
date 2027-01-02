@@ -235,6 +235,12 @@ function mapSchedulerRow(row: SchedulerRow): {
 }
 
 /**
+ * How long a worker waits before it retries a due delayed job that
+ * `move_to_active` skipped because another transaction holds its row.
+ */
+const LOCKED_JOB_RETRY_MS = 100;
+
+/**
  * PostgreSQL implementation of {@link IQueueBackend}.
  *
  * Fulfils the same database-agnostic contract as {@link RedisQueueBackend}, but
@@ -288,6 +294,13 @@ export class PostgresQueueBackend
    * down the blocking socket interrupts even a freshly-issued `BZPOPMIN`.)
    */
   private blockingDisconnected = false;
+
+  /**
+   * Set when the last claim skipped a due delayed job because its row was
+   * locked, so {@link waitForJob} waits out the retry delay instead of waking
+   * at once for a job that is still due.
+   */
+  private skippedLockedJob = false;
 
   /** Cancels the in-flight {@link readEvents} wait, if any. */
   private cancelEventWait: (() => void) | undefined;
@@ -794,6 +807,7 @@ export class PostgresQueueBackend
     limiterMax: number | null,
     now: number,
   ): Promise<any[]> {
+    this.skippedLockedJob = false;
     if (rows.length > 0) {
       const row = rows[0];
       // [jobData, id, rateLimitDelay, delayUntil]
@@ -811,6 +825,12 @@ export class PostgresQueueBackend
       return [null, '', rateLimitTtl, 0];
     }
     const delayUntil = bigintOrUndefined(sigRows[0]?.next_delay ?? null) ?? 0;
+    // The claim promotes every job due at `now` except those whose row is
+    // locked. Retry these after a short delay instead of polling until then.
+    if (delayUntil > 0 && delayUntil <= now) {
+      this.skippedLockedJob = true;
+      return [null, '', 0, Date.now() + LOCKED_JOB_RETRY_MS];
+    }
     return [null, '', 0, delayUntil];
   }
 
@@ -2278,6 +2298,9 @@ export class PostgresQueueBackend
             return;
           }
           const dueIn = next - Date.now();
+          if (dueIn <= 0 && this.skippedLockedJob) {
+            return;
+          }
           if (dueIn <= 0) {
             // The delayed job is already due (its due time passed while this
             // probe was in flight — e.g. the clock advanced meanwhile). Wake

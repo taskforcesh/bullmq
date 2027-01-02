@@ -298,6 +298,65 @@ describe('PostgreSQL Worker (end-to-end)', () => {
     }
   });
 
+  it('does not spin while a due delayed job is locked', async () => {
+    const qname = `wq-${randomUUID()}`;
+    const queue = new Queue(qname, { connection: {} });
+    const holder = await pool.connect();
+    let moveToActiveCalls = 0;
+    const moveToActive = PostgresQueueBackend.prototype.moveToActive;
+    const spy = vi
+      .spyOn(PostgresQueueBackend.prototype, 'moveToActive')
+      .mockImplementation(async function (
+        this: PostgresQueueBackend,
+        ...args: Parameters<typeof moveToActive>
+      ) {
+        if (this.qualifiedName === qname) {
+          moveToActiveCalls++;
+        }
+        return moveToActive.apply(this, args);
+      });
+    const worker = new Worker(qname, async () => {}, {
+      connection: {},
+      drainDelay: 5,
+      autorun: false,
+    });
+
+    try {
+      const job = await queue.add('locked', {}, { delay: 1 });
+      await holder.query('BEGIN');
+      const { rowCount } = await holder.query(
+        `SELECT id FROM "${schema}".job
+          WHERE queue = $1 AND id = $2 AND state = 'delayed' FOR UPDATE`,
+        [qname, job.id],
+      );
+      expect(rowCount).toBe(1);
+      await worker.waitUntilReady();
+
+      const completed = new Promise<void>((resolve, reject) => {
+        worker.on('completed', () => resolve());
+        worker.on('error', reject);
+      });
+      worker.run();
+      await new Promise(r => setTimeout(r, 1000));
+      const callsWhileLocked = moveToActiveCalls;
+
+      await holder.query('COMMIT');
+      const released = Date.now();
+      await completed;
+
+      expect(callsWhileLocked).toBeGreaterThan(1);
+      expect(callsWhileLocked).toBeLessThan(20);
+      // The job is still picked up promptly once its row is unlocked.
+      expect(Date.now() - released).toBeLessThan(1000);
+    } finally {
+      spy.mockRestore();
+      await holder.query('ROLLBACK');
+      holder.release();
+      await worker.close();
+      await queue.close();
+    }
+  });
+
   it('delivers a completed event to QueueEvents listeners', async () => {
     const qname = `wq-${randomUUID()}`;
     const queue = new Queue(qname, { connection: {} });

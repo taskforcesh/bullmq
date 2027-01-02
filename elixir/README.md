@@ -81,6 +81,14 @@ In Hex packages and Mix releases, BullMQ reads these SQL files from
 falls back to `src/postgres`. Migrations are applied automatically by
 `BullMQ.Backends.Postgres.Connection.start_link/1`.
 
+### Upgrading a shared schema
+
+When several services share a schema, the first one to migrate it to a newer version
+stops older Elixir clients from starting: `start_link/1` runs the migrations by default
+and rejects a schema newer than the ones it knows. Upgrade the Elixir services first, or
+start them with `skip_migrations: true` before the schema is migrated. Clients that are
+already connected keep working until they restart.
+
 ### PostgreSQL setup
 
 ```elixir
