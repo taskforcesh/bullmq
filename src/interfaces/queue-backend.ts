@@ -755,6 +755,12 @@ export interface IQueueBackend {
   ): Promise<string>;
 
   /**
+   * Returns the id of the last event in the queue's event stream, or an id that
+   * precedes every event if the stream is empty.
+   */
+  getLastEventId(): Promise<string>;
+
+  /**
    * Blocks (up to `blockTimeout` ms) reading the queue's event stream for
    * entries newer than `id`, returning the raw stream entries (or a falsy value
    * on timeout). For the Redis adapter this is an `XREAD ... BLOCK`.

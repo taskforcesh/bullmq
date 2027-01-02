@@ -52,6 +52,83 @@ class TestQueueEvents(unittest.IsolatedAsyncioTestCase):
             await events.close()
             await queue.close()
 
+    async def test_delivers_events_published_between_two_reads(self):
+        """An event published after a read times out and before the next
+        one starts must still be delivered, even if no event has been
+        received yet."""
+        queue_name = f"__test_qe_between_reads__{uuid4().hex}"
+        queue = Queue(queue_name, {"prefix": prefix})
+        events = QueueEvents(
+            queue_name,
+            {"prefix": prefix, "autorun": False, "blockingTimeout": 100},
+        )
+        real_xread = events.client.xread
+        added = []
+
+        async def xread_then_add(*args, **kwargs):
+            data = await real_xread(*args, **kwargs)
+            if not data and not added:
+                added.append(await queue.add("hello", {}))
+            return data
+
+        events.client.xread = xread_then_add
+        try:
+            received: Future = asyncio.get_running_loop().create_future()
+
+            def on_added(args, event_id):
+                if not received.done():
+                    received.set_result(args)
+
+            events.on("added", on_added)
+            asyncio.create_task(events.run())
+
+            args = await asyncio.wait_for(received, timeout=5)
+
+            self.assertEqual(args.get("jobId"), added[0].id)
+        finally:
+            await events.close()
+            await queue.close()
+
+    async def test_skips_events_published_before_start(self):
+        """Without `lastEventId`, only events published after the
+        consumer started are emitted."""
+        queue_name = f"__test_qe_skip_old__{uuid4().hex}"
+        queue = Queue(queue_name, {"prefix": prefix})
+        await queue.add("before", {})
+        events = QueueEvents(
+            queue_name,
+            {"prefix": prefix, "autorun": False, "blockingTimeout": 100},
+        )
+        real_xread = events.client.xread
+        started = asyncio.Event()
+
+        async def xread_signalling_start(*args, **kwargs):
+            data = await real_xread(*args, **kwargs)
+            started.set()
+            return data
+
+        events.client.xread = xread_signalling_start
+        try:
+            names = []
+            received: Future = asyncio.get_running_loop().create_future()
+
+            def on_added(args, event_id):
+                names.append(args.get("name"))
+                if args.get("name") == "after" and not received.done():
+                    received.set_result(None)
+
+            events.on("added", on_added)
+            asyncio.create_task(events.run())
+            await asyncio.wait_for(started.wait(), timeout=5)
+
+            await queue.add("after", {})
+            await asyncio.wait_for(received, timeout=5)
+
+            self.assertEqual(names, ["after"])
+        finally:
+            await events.close()
+            await queue.close()
+
     async def test_emits_completed_event_with_parsed_returnvalue(self):
         """The `completed` event's `returnvalue` field is JSON-encoded
         on the stream; the consumer must decode it back to a native
