@@ -37,6 +37,7 @@ export class Child extends EventEmitter {
   private _exitCode: number = null;
   private _signalCode: number = null;
   private _killed = false;
+  private _threadId: number;
 
   constructor(
     private mainFile: string,
@@ -52,9 +53,9 @@ export class Child extends EventEmitter {
     if (this.childProcess) {
       return this.childProcess.pid;
     } else if (this.worker) {
-      // Worker threads pids can become negative when they are terminated
-      // so we need to use the absolute value to index the retained object
-      return Math.abs(this.worker.threadId);
+      // A worker thread changes its threadId to -1 when it exits, so use the
+      // one it started with to index the retained object
+      return this._threadId;
     } else {
       throw new Error('No child process or worker thread');
     }
@@ -90,6 +91,7 @@ export class Child extends EventEmitter {
           ? this.opts.workerThreadsOptions
           : {}),
       });
+      this._threadId = this.worker.threadId;
     } else {
       this.childProcess = parent = fork(this.mainFile, [], {
         execArgv,

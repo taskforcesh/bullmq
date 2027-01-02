@@ -4,6 +4,8 @@ import { Child } from './child';
 import { ChildPool } from './child-pool';
 import { Job } from './job';
 
+const BUSY_CHILD_TIMEOUT = 30_000;
+
 const sandbox = <T, R, N extends string>(
   processFile: any,
   childPool: ChildPool,
@@ -17,6 +19,7 @@ const sandbox = <T, R, N extends string>(
     let msgHandler: any;
     let exitHandler: any;
     let abortHandler: (() => void) | undefined;
+    let finished = false;
     try {
       const done: Promise<R> = new Promise((resolve, reject) => {
         const initChild = async () => {
@@ -33,6 +36,13 @@ const sandbox = <T, R, N extends string>(
             child.on('exit', exitHandler);
 
             msgHandler = async (msg: ChildMessage) => {
+              if (
+                msg.cmd === ParentCommand.Completed ||
+                msg.cmd === ParentCommand.Failed
+              ) {
+                finished = true;
+              }
+
               try {
                 switch (msg.cmd) {
                   case ParentCommand.Completed:
@@ -173,7 +183,18 @@ const sandbox = <T, R, N extends string>(
         child.off('message', msgHandler);
         child.off('exit', exitHandler);
         if (child.exitCode === null && child.signalCode === null) {
-          childPool.release(child);
+          if (finished) {
+            childPool.release(child);
+          } else {
+            // The child is still running this job. Wait for it to stop, so the
+            // job cannot run twice at once. It stays in the pool until it
+            // exits, so closing the worker waits for it too.
+            try {
+              await child.kill('SIGTERM', BUSY_CHILD_TIMEOUT);
+            } catch (err) {
+              console.error('Failed to kill busy child:', err);
+            }
+          }
         }
       }
     }

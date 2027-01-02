@@ -10,6 +10,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import {
@@ -266,13 +267,82 @@ describe('Sandbox error message handling', () => {
 
     const fakeChildPool: any = {
       retain: async () => fakeChild,
-      release: () => {},
+      release: vi.fn(),
     };
+    fakeChild.kill = vi.fn(async () => {});
 
     const processFn = sandbox('fake-process-file', fakeChildPool);
     const fakeJob: any = { asJSONSandbox: () => ({}) };
 
     await expect(processFn(fakeJob)).rejects.toThrow(reason);
+
+    // A busy child sends Error to refuse a job, so it is not finished.
+    expect(fakeChildPool.release).not.toHaveBeenCalled();
+    expect(fakeChild.kill).toHaveBeenCalledWith('SIGTERM', 30_000);
+  });
+});
+
+describe('Sandbox handling of a child that is still busy', () => {
+  let fakeChild: any;
+  let fakeChildPool: any;
+
+  beforeEach(() => {
+    fakeChild = new EventEmitter();
+    fakeChild.exitCode = null;
+    fakeChild.signalCode = null;
+    fakeChild.kill = vi.fn(async () => {});
+    fakeChild.send = () => {
+      // The child reports progress and keeps running.
+      queueMicrotask(() => {
+        fakeChild.emit('message', { cmd: ParentCommand.Progress, value: 10 });
+      });
+    };
+
+    fakeChildPool = {
+      retain: async () => fakeChild,
+      release: vi.fn(),
+    };
+  });
+
+  // The parent gives up on the job because it cannot save the progress.
+  function runJob() {
+    const processFn = sandbox('fake-process-file', fakeChildPool);
+    const fakeJob: any = {
+      asJSONSandbox: () => ({}),
+      updateProgress: async () => {
+        throw new Error('READONLY');
+      },
+    };
+
+    return processFn(fakeJob);
+  }
+
+  it('reports the failure only after the child has stopped', async () => {
+    let finishKill: () => void;
+    fakeChild.kill = vi.fn(
+      () => new Promise<void>(resolve => (finishKill = resolve)),
+    );
+
+    let settled = false;
+    const result = runJob().finally(() => (settled = true));
+    result.catch(() => {});
+
+    await vi.waitFor(() => expect(fakeChild.kill).toHaveBeenCalled());
+    await delay(20);
+    expect(fakeChild.kill).toHaveBeenCalledWith('SIGTERM', 30_000);
+    expect(settled).toBe(false);
+
+    finishKill!();
+    await expect(result).rejects.toThrow('READONLY');
+    expect(fakeChildPool.release).not.toHaveBeenCalled();
+  });
+
+  it('keeps the job error if stopping the child fails', async () => {
+    fakeChild.kill = vi.fn(async () => {
+      throw new Error('kill failed');
+    });
+
+    await expect(runJob()).rejects.toThrow('READONLY');
   });
 });
 
@@ -1510,6 +1580,84 @@ function sandboxProcessTests(
         process.env.variable = undefined;
         await worker.close();
       });
+    });
+
+    // Fails updateProgress once and remembers which child was running the job.
+    function failNextProgress(worker: Worker) {
+      const held: { child?: Child } = {};
+      const spy = vi
+        .spyOn(Job.prototype, 'updateProgress')
+        .mockImplementationOnce(async () => {
+          held.child = Object.values(worker['childPool'].retained)[0];
+          throw new Error('READONLY');
+        });
+      return { held, spy };
+    }
+
+    it('stops a busy child before reporting a failed command', async () => {
+      const processFile =
+        __dirname + '/fixtures/fixture_processor_slow_progress.js';
+
+      const worker = new Worker(queueName, processFile, {
+        connection,
+        prefix,
+        drainDelay: 1,
+        useWorkerThreads,
+      });
+      const { held, spy } = failNextProgress(worker);
+
+      try {
+        const slowFailed = new Promise<Error>(resolve => {
+          worker.once('failed', (job, err) => resolve(err));
+        });
+        await queue.add('slow', {});
+        expect((await slowFailed).message).toBe('READONLY');
+
+        // The old processor is gone, so a retry cannot overlap with it.
+        expect(held.child!.hasProcessExited()).toBe(true);
+        expect(Object.keys(worker['childPool'].retained)).toHaveLength(0);
+
+        const fastCompleted = new Promise((resolve, reject) => {
+          worker.once('completed', (job, value) => resolve(value));
+          worker.once('failed', (job, err) => reject(err));
+        });
+        await queue.add('fast', {});
+        expect(await fastCompleted).toBe('fast');
+        expect(worker['childPool'].getAllFree()).toHaveLength(1);
+      } finally {
+        spy.mockRestore();
+        await worker.close();
+      }
+    });
+
+    it('waits for a child that is being stopped when closing', async () => {
+      const processFile =
+        __dirname + '/fixtures/fixture_processor_slow_progress.js';
+
+      const worker = new Worker(queueName, processFile, {
+        connection,
+        prefix,
+        drainDelay: 1,
+        useWorkerThreads,
+      });
+      const { held, spy } = failNextProgress(worker);
+      const kill = vi.spyOn(Child.prototype, 'kill');
+
+      try {
+        await queue.add('slow', {});
+        await vi.waitFor(() => expect(kill).toHaveBeenCalled(), {
+          timeout: 5000,
+        });
+        expect(held.child!.hasProcessExited()).toBe(false);
+
+        // Forced close does not wait for the job, only for the child pool.
+        await worker.close(true);
+        expect(held.child!.hasProcessExited()).toBe(true);
+      } finally {
+        spy.mockRestore();
+        kill.mockRestore();
+        await worker.close();
+      }
     });
 
     it('includes queueName', async () => {
