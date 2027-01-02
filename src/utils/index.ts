@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { setTimeout as setTimeoutPromise } from 'node:timers/promises';
 import { AbortController } from '../classes/abort-controller';
 export { randomUUID } from 'node:crypto';
 
@@ -81,21 +82,21 @@ export function objectToFlatArray(obj: Record<string, any>): string[] {
   return arr;
 }
 
-export function delay(
+export async function delay(
   ms: number,
   abortController?: AbortController,
 ): Promise<void> {
-  return new Promise(resolve => {
-    // eslint-disable-next-line prefer-const
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    const callback = () => {
-      abortController?.signal.removeEventListener('abort', callback);
-      clearTimeout(timeout);
-      resolve();
-    };
-    timeout = setTimeout(callback, ms);
-    abortController?.signal.addEventListener('abort', callback);
-  });
+  try {
+    await setTimeoutPromise(ms, undefined, {
+      signal: abortController?.signal,
+    });
+  } catch (err) {
+    // Aborting the signal resolves the delay early instead of rejecting,
+    // matching the previous setTimeout/clearTimeout based behavior.
+    if ((err as Error)?.name !== 'AbortError') {
+      throw err;
+    }
+  }
 }
 
 /**
