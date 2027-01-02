@@ -32,6 +32,27 @@ describe('AsyncFIFOQueue', () => {
     expect(result).toEqual(42);
   });
 
+  it('returns when the last pending promise rejects', async () => {
+    const queue = new AsyncFifoQueue<number>();
+    queue.add(Promise.reject(new Error('test')));
+
+    expect(await queue.fetch()).toBeUndefined();
+    expect(queue.numTotal()).toBe(0);
+
+    queue.add(Promise.resolve(42));
+    expect(await queue.fetch()).toBe(42);
+  });
+
+  it('handles an ignored rejection before the first fetch', async () => {
+    const queue = new AsyncFifoQueue<number>(true);
+    queue.add(Promise.reject(new Error('test')));
+    await new Promise<void>(resolve => setImmediate(resolve));
+
+    expect(queue.numQueued()).toBe(1);
+    expect(await queue.fetch()).toBeUndefined();
+    expect(queue.numTotal()).toBe(0);
+  });
+
   it('add several promises and wait for them to complete', async () => {
     const asyncFifoQueue = new AsyncFifoQueue<number>();
     const promises = [1, 2, 3, 4, 5].map(

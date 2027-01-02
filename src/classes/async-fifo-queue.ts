@@ -67,14 +67,9 @@ export class AsyncFifoQueue<T> {
    */
   private pending = new Set<Promise<T>>();
 
-  /**
-   * The next promise to be resolved. As soon as a pending promise
-   * is resolved, this promise is resolved with the result of the
-   * pending promise.
-   */
-  private nextPromise: Promise<T | undefined> | undefined;
-  private resolve: ((value: T | undefined) => void) | undefined;
-  private reject: ((reason?: any) => void) | undefined;
+  // Wake waiting consumers when work settles. Only the queue carries values.
+  private nextPromise: Promise<void>;
+  private resolve: () => void;
 
   constructor(private ignoreErrors = false) {
     this.newPromise();
@@ -83,7 +78,7 @@ export class AsyncFifoQueue<T> {
   /**
    * Adds a promise to the queue. When it resolves, its value is enqueued
    * and, if a consumer is waiting via {@link fetch}, the next pending
-   * promise is resolved with the value.
+   * promise is resolved.
    *
    * @param promise - The asynchronous operation to add to the queue.
    */
@@ -95,17 +90,18 @@ export class AsyncFifoQueue<T> {
         this.pending.delete(promise);
 
         if (this.queue.length === 0) {
-          this.resolvePromise(data);
+          this.resolvePromise();
         }
         this.queue.push(data);
       })
       .catch(err => {
-        // Ignore errors
+        this.pending.delete(promise);
         if (this.ignoreErrors) {
           this.queue.push(undefined);
+        } else {
+          console.error('Unexpected Error in AsyncFifoQueue', err);
         }
-        this.pending.delete(promise);
-        this.rejectPromise(err);
+        this.resolvePromise();
       });
   }
 
@@ -148,25 +144,15 @@ export class AsyncFifoQueue<T> {
     return this.queue.length;
   }
 
-  private resolvePromise(data: T) {
-    this.resolve!(data);
-    this.newPromise();
-  }
-
-  private rejectPromise(err: any) {
-    this.reject!(err);
+  private resolvePromise() {
+    this.resolve();
     this.newPromise();
   }
 
   private newPromise() {
-    this.nextPromise = new Promise<T | undefined>((resolve, reject) => {
+    this.nextPromise = new Promise<void>(resolve => {
       this.resolve = resolve;
-      this.reject = reject;
     });
-  }
-
-  private async wait() {
-    return this.nextPromise;
   }
 
   /**
@@ -178,18 +164,8 @@ export class AsyncFifoQueue<T> {
    * pending or queued items.
    */
   public async fetch(): Promise<T | void> {
-    if (this.pending.size === 0 && this.queue.length === 0) {
-      return;
-    }
-    while (this.queue.length === 0) {
-      try {
-        await this.wait();
-      } catch (err) {
-        // Ignore errors
-        if (!this.ignoreErrors) {
-          console.error('Unexpected Error in AsyncFifoQueue', err);
-        }
-      }
+    while (this.queue.length === 0 && this.pending.size > 0) {
+      await this.nextPromise;
     }
     return this.queue.shift()?.value;
   }
