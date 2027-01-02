@@ -7,6 +7,7 @@ import {
   afterAll,
   it,
   expect,
+  vi,
 } from 'vitest';
 
 import { randomUUID } from '../src/utils';
@@ -6570,6 +6571,740 @@ describe('flows', () => {
 
         await flow.close();
         await cleanupQueue(parentQueueName);
+      });
+    });
+
+    describe('when retrying a failed child with failParentOnFailure', () => {
+      // Regression tests for the deferred-failure (`defa`) bug: when a child
+      // with `failParentOnFailure` fails, the parent gets a `defa` field and is
+      // moved to `wait`. Retrying the child must clear that stale deferred
+      // failure once no failed child remains, otherwise the parent is failed
+      // with `UnrecoverableError("child ... failed")` even though the retried
+      // child succeeded.
+
+      it('should clear the deferred failure so the parent is processed after the child succeeds', async () => {
+        const parentQueueName = `parent-queue-${randomUUID()}`;
+        const name = 'child-job';
+
+        const parentQueue = new Queue(parentQueueName, { connection, prefix });
+        const flow = new FlowProducer({ connection, prefix });
+        const tree = await flow.add({
+          name: 'parent-job',
+          queueName: parentQueueName,
+          data: {},
+          children: [
+            {
+              name,
+              data: { foo: 'bar' },
+              queueName,
+              opts: { failParentOnFailure: true, attempts: 1 },
+            },
+          ],
+        });
+
+        // Fail the child on its first attempt, succeed on the manual retry.
+        const attempts = new Map<string, number>();
+        const childrenWorker = new Worker(
+          queueName,
+          async job => {
+            const n = (attempts.get(job.id!) ?? 0) + 1;
+            attempts.set(job.id!, n);
+            if (n === 1) {
+              throw new Error('child failed');
+            }
+          },
+          { connection, prefix },
+        );
+
+        const failing = new Promise<void>(resolve => {
+          childrenWorker.once('failed', () => resolve());
+        });
+
+        await childrenWorker.waitUntilReady();
+        await failing;
+
+        // The deferred failure is recorded on the parent and the parent has
+        // been promoted out of waiting-children into wait.
+        const parentBeforeRetry = await parentQueue.getJob(tree.job.id!);
+        expect(await parentBeforeRetry!.getState()).toBe('waiting');
+        expect(parentBeforeRetry!.deferredFailure).toBe(
+          `child ${qualify(queue, queueName)}:${tree.children![0].job.id} failed`,
+        );
+
+        const childJob = await queue.getJob(tree.children![0].job.id!);
+        const childCompleted = new Promise<void>(resolve => {
+          childrenWorker.on('completed', job => {
+            if (job?.id === tree.children![0].job.id) {
+              resolve();
+            }
+          });
+        });
+
+        await childJob!.retry('failed');
+        await childCompleted;
+        await childrenWorker.close();
+
+        // The deferred failure must have been cleared by the retry.
+        const parentAfterRetry = await parentQueue.getJob(tree.job.id!);
+        expect(parentAfterRetry!.deferredFailure).toBeFalsy();
+
+        // Now the parent must run to completion. Register the outcome listeners
+        // before the worker starts so we do not miss the event for a parent
+        // that is already in the wait state.
+        let parentProcessed = false;
+        const parentWorker = new Worker(
+          parentQueueName,
+          async () => {
+            parentProcessed = true;
+          },
+          { connection, prefix },
+        );
+        const parentOutcome = new Promise<string>(resolve => {
+          parentWorker.once('completed', () => resolve('completed'));
+          parentWorker.once('failed', () => resolve('failed'));
+        });
+        await parentWorker.waitUntilReady();
+
+        expect(await parentOutcome).toBe('completed');
+        expect(parentProcessed).toBe(true);
+        const parentFinal = await parentQueue.getJob(tree.job.id!);
+        expect(await parentFinal!.getState()).toBe('completed');
+
+        const { processed, unprocessed } = await tree.job.getDependenciesCount({
+          processed: true,
+          unprocessed: true,
+        });
+        expect(processed).toBe(1);
+        expect(unprocessed).toBe(0);
+
+        await flow.close();
+        await parentWorker.close();
+        await parentQueue.close();
+        await cleanupQueue(parentQueueName);
+      });
+
+      it('should keep the parent failing when another failParentOnFailure child is still failed', async () => {
+        const parentQueueName = `parent-queue-${randomUUID()}`;
+        const name = 'child-job';
+
+        const parentQueue = new Queue(parentQueueName, { connection, prefix });
+        const flow = new FlowProducer({ connection, prefix });
+        const tree = await flow.add({
+          name: 'parent-job',
+          queueName: parentQueueName,
+          data: {},
+          children: [
+            {
+              name,
+              data: { idx: 0 },
+              queueName,
+              opts: { failParentOnFailure: true, attempts: 1 },
+            },
+            {
+              name,
+              data: { idx: 1 },
+              queueName,
+              opts: { failParentOnFailure: true, attempts: 1 },
+            },
+          ],
+        });
+
+        const attempts = new Map<string, number>();
+        const childrenWorker = new Worker(
+          queueName,
+          async job => {
+            const n = (attempts.get(job.id!) ?? 0) + 1;
+            attempts.set(job.id!, n);
+            if (n === 1) {
+              throw new Error('child failed');
+            }
+          },
+          { connection, prefix },
+        );
+
+        let failedCount = 0;
+        const bothFailed = new Promise<void>(resolve => {
+          childrenWorker.on('failed', () => {
+            failedCount++;
+            if (failedCount === 2) {
+              resolve();
+            }
+          });
+        });
+
+        await childrenWorker.waitUntilReady();
+        await bothFailed;
+
+        // Retry only the first child; the second remains failed.
+        const childA = await queue.getJob(tree.children![0].job.id!);
+        const childCompleted = new Promise<void>(resolve => {
+          childrenWorker.on('completed', job => {
+            if (job?.id === tree.children![0].job.id) {
+              resolve();
+            }
+          });
+        });
+
+        await childA!.retry('failed');
+        await childCompleted;
+        await childrenWorker.close();
+
+        // The deferred failure must NOT be cleared while a sibling is still
+        // failed, so the parent must still fail and never run.
+        const parentAfterRetry = await parentQueue.getJob(tree.job.id!);
+        expect(parentAfterRetry!.deferredFailure).toBeTruthy();
+
+        let parentProcessed = false;
+        const parentWorker = new Worker(
+          parentQueueName,
+          async () => {
+            parentProcessed = true;
+          },
+          { connection, prefix },
+        );
+        const parentOutcome = new Promise<string>(resolve => {
+          parentWorker.once('failed', () => resolve('failed'));
+          parentWorker.once('completed', () => resolve('completed'));
+        });
+        await parentWorker.waitUntilReady();
+
+        expect(await parentOutcome).toBe('failed');
+        expect(parentProcessed).toBe(false);
+        const parentFinal = await parentQueue.getJob(tree.job.id!);
+        expect(await parentFinal!.getState()).toBe('failed');
+
+        // The still-failed child is tracked as a failed dependency.
+        const { failed } = await tree.job.getDependenciesCount({
+          failed: true,
+        });
+        expect(failed).toBe(1);
+
+        await flow.close();
+        await parentWorker.close();
+        await parentQueue.close();
+        await cleanupQueue(parentQueueName);
+      });
+
+      it('should clear the deferred failure when all failed children are retried and succeed', async () => {
+        const parentQueueName = `parent-queue-${randomUUID()}`;
+        const name = 'child-job';
+
+        const parentQueue = new Queue(parentQueueName, { connection, prefix });
+        const flow = new FlowProducer({ connection, prefix });
+        const tree = await flow.add({
+          name: 'parent-job',
+          queueName: parentQueueName,
+          data: {},
+          children: [
+            {
+              name,
+              data: { idx: 0 },
+              queueName,
+              opts: { failParentOnFailure: true, attempts: 1 },
+            },
+            {
+              name,
+              data: { idx: 1 },
+              queueName,
+              opts: { failParentOnFailure: true, attempts: 1 },
+            },
+          ],
+        });
+
+        const attempts = new Map<string, number>();
+        const childrenWorker = new Worker(
+          queueName,
+          async job => {
+            const n = (attempts.get(job.id!) ?? 0) + 1;
+            attempts.set(job.id!, n);
+            if (n === 1) {
+              throw new Error('child failed');
+            }
+          },
+          { connection, prefix },
+        );
+
+        let failedCount = 0;
+        const bothFailed = new Promise<void>(resolve => {
+          childrenWorker.on('failed', () => {
+            failedCount++;
+            if (failedCount === 2) {
+              resolve();
+            }
+          });
+        });
+
+        await childrenWorker.waitUntilReady();
+        await bothFailed;
+
+        // Retry both children.
+        const childA = await queue.getJob(tree.children![0].job.id!);
+        const childB = await queue.getJob(tree.children![1].job.id!);
+        let completedCount = 0;
+        const bothCompleted = new Promise<void>(resolve => {
+          childrenWorker.on('completed', () => {
+            completedCount++;
+            if (completedCount === 2) {
+              resolve();
+            }
+          });
+        });
+
+        await childA!.retry('failed');
+        await childB!.retry('failed');
+        await bothCompleted;
+        await childrenWorker.close();
+
+        // Both children are healthy now, so the deferred failure must be gone.
+        const parentAfterRetry = await parentQueue.getJob(tree.job.id!);
+        expect(parentAfterRetry!.deferredFailure).toBeFalsy();
+
+        let parentProcessed = false;
+        const parentWorker = new Worker(
+          parentQueueName,
+          async () => {
+            parentProcessed = true;
+          },
+          { connection, prefix },
+        );
+        const parentOutcome = new Promise<string>(resolve => {
+          parentWorker.once('completed', () => resolve('completed'));
+          parentWorker.once('failed', () => resolve('failed'));
+        });
+        await parentWorker.waitUntilReady();
+
+        expect(await parentOutcome).toBe('completed');
+        expect(parentProcessed).toBe(true);
+
+        const { processed, unprocessed } = await tree.job.getDependenciesCount({
+          processed: true,
+          unprocessed: true,
+        });
+        expect(processed).toBe(2);
+        expect(unprocessed).toBe(0);
+
+        await flow.close();
+        await parentWorker.close();
+        await parentQueue.close();
+        await cleanupQueue(parentQueueName);
+      });
+
+      it('should clear the deferred failure when retrying via queue.retryJobs', async () => {
+        const parentQueueName = `parent-queue-${randomUUID()}`;
+        const name = 'child-job';
+
+        const parentQueue = new Queue(parentQueueName, { connection, prefix });
+        const flow = new FlowProducer({ connection, prefix });
+        const tree = await flow.add({
+          name: 'parent-job',
+          queueName: parentQueueName,
+          data: {},
+          children: [
+            {
+              name,
+              data: { foo: 'bar' },
+              queueName,
+              opts: { failParentOnFailure: true, attempts: 1 },
+            },
+          ],
+        });
+
+        const attempts = new Map<string, number>();
+        const childrenWorker = new Worker(
+          queueName,
+          async job => {
+            const n = (attempts.get(job.id!) ?? 0) + 1;
+            attempts.set(job.id!, n);
+            if (n === 1) {
+              throw new Error('child failed');
+            }
+          },
+          { connection, prefix },
+        );
+
+        const failing = new Promise<void>(resolve => {
+          childrenWorker.once('failed', () => resolve());
+        });
+
+        await childrenWorker.waitUntilReady();
+        await failing;
+
+        // Retry the failed child through the bulk moveJobsToWait path.
+        const childCompleted = new Promise<void>(resolve => {
+          childrenWorker.on('completed', job => {
+            if (job?.id === tree.children![0].job.id) {
+              resolve();
+            }
+          });
+        });
+
+        await queue.retryJobs({ state: 'failed' });
+        await childCompleted;
+        await childrenWorker.close();
+
+        const parentAfterRetry = await parentQueue.getJob(tree.job.id!);
+        expect(parentAfterRetry!.deferredFailure).toBeFalsy();
+
+        let parentProcessed = false;
+        const parentWorker = new Worker(
+          parentQueueName,
+          async () => {
+            parentProcessed = true;
+          },
+          { connection, prefix },
+        );
+        const parentOutcome = new Promise<string>(resolve => {
+          parentWorker.once('completed', () => resolve('completed'));
+          parentWorker.once('failed', () => resolve('failed'));
+        });
+        await parentWorker.waitUntilReady();
+
+        expect(await parentOutcome).toBe('completed');
+        expect(parentProcessed).toBe(true);
+
+        await flow.close();
+        await parentWorker.close();
+        await parentQueue.close();
+        await cleanupQueue(parentQueueName);
+      });
+
+      describe('when the retried child has not finished yet', () => {
+        // Children are moved by hand, so that every transition happens exactly
+        // when the test needs it.
+        const setup = async (
+          childrenOpts: Record<string, any>[],
+          parentOpts: Record<string, any> = {},
+        ) => {
+          const token = 'child-token';
+          const parentQueueName = `parent-queue-${randomUUID()}`;
+          const parentQueue = new Queue(parentQueueName, {
+            connection,
+            prefix,
+          });
+          const flow = new FlowProducer({ connection, prefix });
+          const childrenWorker = new Worker(queueName, null, {
+            connection,
+            prefix,
+          });
+          const { job: parent, children } = await flow.add({
+            name: 'parent-job',
+            queueName: parentQueueName,
+            data: {},
+            opts: parentOpts,
+            children: childrenOpts.map(opts => ({
+              name: 'child-job',
+              data: {},
+              queueName,
+              opts,
+            })),
+          });
+          const ids = children!.map(child => child.job.id!);
+          const active = new Map<string, Job>();
+          const start = async (index: number) => {
+            while (!active.has(ids[index])) {
+              const job = (await childrenWorker.getNextJob(token, {
+                block: false,
+              })) as Job;
+              expect(job).toBeTruthy();
+              active.set(job.id!, job);
+            }
+            return active.get(ids[index])!;
+          };
+          const take = async (index: number) => {
+            const job = await start(index);
+            active.delete(ids[index]);
+            return job;
+          };
+
+          const workers: Worker[] = [];
+          const errors: Error[] = [];
+          const processed: string[] = [];
+
+          return {
+            parent,
+            parentQueue,
+            parentQueueName,
+            errors,
+            start,
+            fail: async (index: number) =>
+              (await take(index)).moveToFailed(new Error('error'), token),
+            complete: async (index: number) =>
+              (await take(index)).moveToCompleted('ok', token, false),
+            retry: async (index: number) =>
+              (await queue.getJob(ids[index]))!.retry('failed'),
+            deferredFailure: async () =>
+              (await parentQueue.getJob(parent.id!))!.deferredFailure,
+            dependencies: () => parent.getDependenciesCount(),
+            timesProcessed: () =>
+              processed.filter(id => id === parent.id).length,
+            startParentWorkers: async (count: number) => {
+              for (let i = 0; i < count; i++) {
+                const worker = new Worker(
+                  parentQueueName,
+                  async job => {
+                    processed.push(job.id!);
+                  },
+                  { connection, prefix },
+                );
+                worker.on('error', error => errors.push(error));
+                workers.push(worker);
+                await worker.waitUntilReady();
+              }
+            },
+            // Once a job added later is completed, and nothing is active, the
+            // workers had their chance to pick up the parent.
+            drainParentQueue: async () => {
+              const job = await parentQueue.add('last', {}, { priority: 100 });
+              await vi.waitFor(
+                async () => {
+                  expect(await job.getState()).toBe('completed');
+                  expect(await parentQueue.getActiveCount()).toBe(0);
+                },
+                { timeout: 5000 },
+              );
+            },
+            close: async () => {
+              await Promise.all(workers.map(worker => worker.close()));
+              await childrenWorker.close();
+              await flow.close();
+              await parentQueue.close();
+              await cleanupQueue(parentQueueName);
+            },
+          };
+        };
+
+        it.each([
+          ['waiting', {}],
+          ['prioritized', { priority: 5 }],
+          ['delayed', { delay: 100 }],
+        ])(
+          'should not process a %s parent until the child completes',
+          async (state, parentOpts) => {
+            const flow = await setup(
+              [{ failParentOnFailure: true }],
+              parentOpts,
+            );
+
+            await flow.fail(0);
+            expect(await flow.parent.getState()).toBe(state);
+
+            await flow.retry(0);
+            await flow.start(0);
+            expect(await flow.parent.getState()).toBe('waiting-children');
+            expect(await flow.deferredFailure()).toBeFalsy();
+            expect(
+              await flow.parentQueue.getJobCountByTypes(
+                'wait',
+                'prioritized',
+                'delayed',
+              ),
+            ).toBe(0);
+
+            await flow.startParentWorkers(3);
+            await flow.drainParentQueue();
+            expect(flow.timesProcessed()).toBe(0);
+            expect(await flow.parent.getState()).toBe('waiting-children');
+
+            await flow.complete(0);
+            await vi.waitFor(
+              async () =>
+                expect(await flow.parent.getState()).toBe('completed'),
+              { timeout: 5000 },
+            );
+            await flow.drainParentQueue();
+            expect(flow.timesProcessed()).toBe(1);
+            expect(flow.errors).toEqual([]);
+
+            await flow.close();
+          },
+        );
+
+        it('should move the parent back to waiting-children using queue.retryJobs', async () => {
+          const flow = await setup([
+            { failParentOnFailure: true },
+            { failParentOnFailure: true },
+          ]);
+
+          await flow.fail(0);
+          await flow.fail(1);
+          await queue.retryJobs({ state: 'failed' });
+
+          expect(await flow.parent.getState()).toBe('waiting-children');
+          expect(await flow.deferredFailure()).toBeFalsy();
+          expect(await flow.dependencies()).toMatchObject({
+            failed: 0,
+            unprocessed: 2,
+          });
+
+          await flow.complete(0);
+          expect(await flow.parent.getState()).toBe('waiting-children');
+          await flow.complete(1);
+          expect(await flow.parent.getState()).toBe('waiting');
+
+          await flow.close();
+        });
+
+        it('should fail the parent again, and enqueue it once, when the child keeps failing', async () => {
+          const flow = await setup([{ failParentOnFailure: true }]);
+
+          for (let i = 0; i < 3; i++) {
+            await flow.fail(0);
+            expect(await flow.parent.getState()).toBe('waiting');
+            expect(await flow.deferredFailure()).toBeTruthy();
+            expect(await flow.parentQueue.getWaitingCount()).toBe(1);
+
+            await flow.retry(0);
+            expect(await flow.parent.getState()).toBe('waiting-children');
+            expect(await flow.parentQueue.getWaitingCount()).toBe(0);
+          }
+
+          await flow.complete(0);
+          expect(await flow.parentQueue.getWaitingCount()).toBe(1);
+
+          await flow.startParentWorkers(1);
+          await flow.drainParentQueue();
+          expect(flow.timesProcessed()).toBe(1);
+          expect(await flow.parent.getState()).toBe('completed');
+
+          await flow.close();
+        });
+
+        it.each([
+          ['first', [0, 1]],
+          ['last', [1, 0]],
+        ])(
+          'should wait for an ignored child too when the failing child is retried %s',
+          async (_, order) => {
+            const flow = await setup([
+              { failParentOnFailure: true },
+              { ignoreDependencyOnFailure: true },
+              { removeDependencyOnFailure: true },
+            ]);
+
+            await flow.fail(0);
+            await flow.fail(1);
+            await flow.fail(2);
+
+            for (const index of order) {
+              const isFailing = (await flow.dependencies()).failed === 1;
+              expect(!!(await flow.deferredFailure())).toBe(isFailing);
+              await flow.retry(index);
+            }
+
+            expect(await flow.parent.getState()).toBe('waiting-children');
+            expect(await flow.deferredFailure()).toBeFalsy();
+            expect(await flow.dependencies()).toMatchObject({
+              failed: 0,
+              ignored: 0,
+              unprocessed: 2,
+            });
+
+            await flow.complete(0);
+            expect(await flow.parent.getState()).toBe('waiting-children');
+            await flow.complete(1);
+            expect(await flow.parent.getState()).toBe('waiting');
+
+            await flow.close();
+          },
+        );
+
+        it('should keep the parent released by a failed child with continueParentOnFailure', async () => {
+          const flow = await setup([
+            { failParentOnFailure: true },
+            { continueParentOnFailure: true },
+            {},
+          ]);
+
+          await flow.fail(0);
+          await flow.fail(1);
+          await flow.retry(0);
+
+          expect(await flow.deferredFailure()).toBeFalsy();
+          expect(await flow.parent.getState()).toBe('waiting');
+          expect(await flow.parentQueue.getWaitingCount()).toBe(1);
+          expect(await flow.dependencies()).toMatchObject({
+            failed: 0,
+            ignored: 1,
+            unprocessed: 2,
+          });
+
+          await flow.close();
+        });
+
+        it('should not revive a parent that has already failed', async () => {
+          const flow = await setup([{ failParentOnFailure: true }]);
+
+          await flow.fail(0);
+          await flow.startParentWorkers(1);
+          await vi.waitFor(
+            async () => expect(await flow.parent.getState()).toBe('failed'),
+            { timeout: 5000 },
+          );
+
+          await flow.retry(0);
+          expect(await flow.parent.getState()).toBe('failed');
+          await flow.complete(0);
+          await flow.drainParentQueue();
+
+          expect(await flow.parent.getState()).toBe('failed');
+          expect(flow.timesProcessed()).toBe(0);
+
+          await flow.close();
+        });
+
+        it('should keep an active parent active and let it wait for the child', async () => {
+          // The first child makes the parent start while the second is pending.
+          const flow = await setup([
+            { continueParentOnFailure: true },
+            { failParentOnFailure: true },
+          ]);
+          const token = 'parent-token';
+          const parentWorker = new Worker(flow.parentQueueName, null, {
+            connection,
+            prefix,
+          });
+
+          await flow.fail(0);
+          const activeParent = (await parentWorker.getNextJob(token)) as Job;
+          expect(activeParent.id).toBe(flow.parent.id);
+
+          await flow.fail(1);
+          expect(await flow.deferredFailure()).toBeTruthy();
+
+          await flow.retry(1);
+          expect(await flow.parent.getState()).toBe('active');
+          expect(await flow.deferredFailure()).toBeFalsy();
+
+          // Still owns the lock
+          expect(await activeParent.moveToWaitingChildren(token)).toBe(true);
+          expect(await flow.parent.getState()).toBe('waiting-children');
+
+          await flow.complete(1);
+          const nextParent = (await parentWorker.getNextJob(token)) as Job;
+          expect(nextParent.deferredFailure).toBeFalsy();
+          await nextParent.moveToCompleted('ok', token, false);
+          expect(await flow.parent.getState()).toBe('completed');
+
+          await parentWorker.close();
+          await flow.close();
+        });
+
+        it('should keep a deferred failure that was not caused by a child', async () => {
+          const flow = await setup([{ failParentOnFailure: true }]);
+          const stalledReason = 'job stalled more than allowable limit';
+
+          await flow.fail(0);
+          const client = await getRedisClient(flow.parentQueue);
+          await client.hset(flow.parentQueue.toKey(flow.parent.id!), {
+            defa: stalledReason,
+          });
+          await flow.retry(0);
+
+          expect(await flow.deferredFailure()).toBe(stalledReason);
+          expect(await flow.parent.getState()).toBe('waiting');
+
+          await flow.close();
+        });
       });
     });
   });
