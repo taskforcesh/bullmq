@@ -1,4 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { createPostgresBackend, IQueueBackend, JobJson } from '../../src';
@@ -1456,6 +1465,90 @@ describe('PostgreSQL backend operations', () => {
     } finally {
       await backend.close();
     }
+  });
+
+  describe('keep count retention without table statistics', () => {
+    // The planner only picks the slow plans while the job table has never been
+    // analyzed, so these tests cannot share the job table of the other tests.
+    const retentionSchema = 'bullmq_retention_test';
+
+    const dropRetentionSchema = () =>
+      pool.query(`DROP SCHEMA IF EXISTS "${retentionSchema}" CASCADE`);
+
+    beforeEach(dropRetentionSchema);
+    afterEach(dropRetentionSchema);
+
+    it.each([
+      // PostgreSQL 19 planned the former NOT IN as a nested loop that sorted the
+      // finished jobs again for each finished job.
+      {
+        title: 'stays fast when one job is over the limit',
+        finishedJobs: 5000,
+        keepCount: 4999,
+        maxDurationMs: 1000,
+      },
+      // A list of ids to remove is searched once per finished job, which takes
+      // about 10 seconds for this backlog.
+      {
+        title: 'trims a large backlog',
+        finishedJobs: 40000,
+        keepCount: 1,
+        maxDurationMs: 4000,
+      },
+    ])('$title', async ({ finishedJobs, keepCount, maxDurationMs }) => {
+      const backend = createPostgresBackend(`ops-${randomUUID()}`, {
+        connection: {
+          connectionString: url,
+          schema: retentionSchema,
+          migrate: true,
+        },
+      });
+      try {
+        await backend.waitUntilReady();
+        await pool.query(
+          `ALTER TABLE "${retentionSchema}".job SET (autovacuum_enabled = false)`,
+        );
+        const token = randomUUID();
+        const id = await backend.addJob(makeJob(), randomUUID());
+        await backend.moveToActive(token);
+        await pool.query(
+          `INSERT INTO "${retentionSchema}".job
+             (queue, id, seq, name, state, added_at_ms, finished_at_ms)
+           SELECT queue, 'seed-' || n, -n, name, 'completed', 0, n
+             FROM "${retentionSchema}".job, generate_series(1, $2::int) n
+            WHERE id = $1`,
+          [id, finishedJobs],
+        );
+        const { rows: statistics } = await pool.query(
+          `SELECT 1 FROM pg_stats WHERE schemaname = $1 AND tablename = 'job'`,
+          [retentionSchema],
+        );
+        expect(statistics).toHaveLength(0);
+
+        const start = performance.now();
+        await backend.moveToCompleted(
+          { id } as any,
+          Date.now(),
+          keepCount,
+          token,
+          false,
+        );
+        const duration = performance.now() - start;
+
+        const { rows: kept } = await pool.query<{ id: string }>(
+          `SELECT id FROM "${retentionSchema}".job
+            ORDER BY finished_at_ms DESC, seq DESC`,
+        );
+        const keptSeeds = Array.from(
+          { length: keepCount - 1 },
+          (_, index) => `seed-${finishedJobs - index}`,
+        );
+        expect(kept.map(row => row.id)).toEqual([id, ...keptSeeds]);
+        expect(duration).toBeLessThan(maxDurationMs);
+      } finally {
+        await backend.close();
+      }
+    });
   });
 
   it('removeOnFail: true removes the job on failure', async () => {
