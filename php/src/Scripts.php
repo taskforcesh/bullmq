@@ -205,12 +205,39 @@ class Scripts
     }
 
     /**
+     * Parse the raw result of an add job script.
+     *
+     * On success the add scripts return `[jobId, status]`, where status is one
+     * of "added", "deduplicated" or "duplicated". On failure they return a
+     * negative integer error code, which is returned unchanged.
+     *
+     * @param mixed $result
+     * @return array{0: string, 1: string}|int
+     */
+    public static function parseAddJobResult(mixed $result): array|int
+    {
+        if (is_int($result)) {
+            return $result;
+        }
+
+        if (is_array($result) && count($result) >= 2) {
+            $values = array_values($result);
+            return [(string) $values[0], (string) $values[1]];
+        }
+
+        throw new \UnexpectedValueException(
+            'Unexpected add job script result: ' . var_export($result, true)
+        );
+    }
+
+    /**
      * Add a job to the queue.
      *
      * @param Job $job
-     * @return string The job ID
+     * @return array{0: string, 1: string} The job ID (the existing job's id
+     *   when deduplicated) and the add status ("added", "deduplicated" or "duplicated")
      */
-    public function addJob(Job $job): string
+    public function addJob(Job $job): array
     {
         $result = null;
 
@@ -222,15 +249,17 @@ class Scripts
             $result = $this->addStandardJob($job, $job->timestamp);
         }
 
-        if (is_int($result) && $result < 0) {
+        $parsed = self::parseAddJobResult($result);
+
+        if (is_int($parsed)) {
             throw $this->finishedErrors([
-                'code' => $result,
+                'code' => $parsed,
                 'parentKey' => $job->parentKey,
                 'command' => 'addJob',
             ]);
         }
 
-        return (string) $result;
+        return $parsed;
     }
 
     /**

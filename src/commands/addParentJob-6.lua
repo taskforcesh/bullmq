@@ -28,8 +28,9 @@
       ARGV[3] msgpacked options
 
       Output:
-        jobId  - OK
+        {jobId, status} - OK, status being "added", "deduplicated" or "duplicated"
         -5     - Missing parent key
+        -7     - Job already belongs to a different parent
 ]]
 local metaKey = KEYS[1]
 local idKey = KEYS[2]
@@ -91,7 +92,7 @@ if deduplicationId then
         jobId, deduplicationKey, eventsKey, maxEvents, args[1], args[3], ARGV[2], opts,
         parentKey, parentData, parentDependenciesKey, repeatJobKey)
     if deduplicationJobId then
-        return deduplicationJobId
+        return {deduplicationJobId, "deduplicated"}
     end
 end
 
@@ -109,4 +110,4 @@ if parentDependenciesKey ~= nil then
     rcall("SADD", parentDependenciesKey, jobIdKey)
 end
 
-return jobId
+return {jobId, "added"}

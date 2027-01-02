@@ -7,6 +7,7 @@ namespace BullMQ\Tests;
 use BullMQ\Job;
 use BullMQ\JobOptions;
 use BullMQ\Queue;
+use BullMQ\Scripts;
 use PHPUnit\Framework\TestCase;
 
 class JobTest extends TestCase
@@ -63,5 +64,32 @@ class JobTest extends TestCase
         $this->assertEquals('test-id', $json['id']);
         $this->assertEquals('test-job', $json['name']);
         $this->assertEquals(['foo' => 'bar'], $json['data']);
+    }
+
+    public function testNewJobHasNoAddStatus(): void
+    {
+        $queue = $this->createMock(Queue::class);
+        $job = new Job($queue, 'test-job', []);
+
+        $this->assertNull($job->addStatus);
+    }
+
+    public function testParseAddJobResultReturnsIdAndStatus(): void
+    {
+        $this->assertSame(['1', 'added'], Scripts::parseAddJobResult(['1', 'added']));
+        $this->assertSame(['abc', 'deduplicated'], Scripts::parseAddJobResult(['abc', 'deduplicated']));
+        $this->assertSame(['42', 'duplicated'], Scripts::parseAddJobResult([42, 'duplicated']));
+    }
+
+    public function testParseAddJobResultKeepsErrorCodes(): void
+    {
+        $this->assertSame(-5, Scripts::parseAddJobResult(-5));
+        $this->assertSame(-7, Scripts::parseAddJobResult(-7));
+    }
+
+    public function testParseAddJobResultRejectsBareId(): void
+    {
+        $this->expectException(\UnexpectedValueException::class);
+        Scripts::parseAddJobResult('1');
     }
 }

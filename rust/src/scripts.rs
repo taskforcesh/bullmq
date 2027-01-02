@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::error::Error;
+use crate::types::AddJobStatus;
 
 /// A single loaded Lua script with its metadata.
 #[derive(Debug, Clone)]
@@ -309,6 +310,37 @@ impl Default for ScriptRegistry {
     }
 }
 
+/// Parse the reply of the add-job scripts (`addStandardJob`, `addDelayedJob`,
+/// `addPrioritizedJob`, `addParentJob`).
+///
+/// On success the scripts reply with `[jobId, status]`; on failure they reply
+/// with a negative integer error code, which is mapped to [`Error::Script`].
+pub(crate) fn parse_add_job_result(value: &redis::Value) -> Result<(String, AddJobStatus), Error> {
+    fn as_string(value: &redis::Value) -> Option<String> {
+        match value {
+            redis::Value::BulkString(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
+            redis::Value::SimpleString(s) => Some(s.clone()),
+            redis::Value::Int(n) => Some(n.to_string()),
+            _ => None,
+        }
+    }
+
+    let unexpected =
+        || Error::InvalidConfig(format!("unexpected add job script result: {:?}", value));
+
+    match value {
+        redis::Value::Int(code) if *code < 0 => Err(Error::from_script_code(*code)),
+        redis::Value::Array(items) if items.len() == 2 => {
+            let job_id = as_string(&items[0]).ok_or_else(unexpected)?;
+            let status = as_string(&items[1])
+                .and_then(|s| s.parse::<AddJobStatus>().ok())
+                .ok_or_else(unexpected)?;
+            Ok((job_id, status))
+        }
+        _ => Err(unexpected()),
+    }
+}
+
 /// Compute SHA1 hash of a string (for EVALSHA).
 fn compute_sha1(content: &str) -> String {
     let mut hasher = Sha1::new();
@@ -323,6 +355,44 @@ fn compute_sha1(content: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn add_reply(id: &str, status: &str) -> redis::Value {
+        redis::Value::Array(vec![
+            redis::Value::BulkString(id.as_bytes().to_vec()),
+            redis::Value::BulkString(status.as_bytes().to_vec()),
+        ])
+    }
+
+    #[test]
+    fn parse_add_job_result_statuses() {
+        assert_eq!(
+            parse_add_job_result(&add_reply("1", "added")).unwrap(),
+            ("1".to_string(), AddJobStatus::Added)
+        );
+        assert_eq!(
+            parse_add_job_result(&add_reply("existing", "deduplicated")).unwrap(),
+            ("existing".to_string(), AddJobStatus::Deduplicated)
+        );
+        assert_eq!(
+            parse_add_job_result(&add_reply("custom", "duplicated")).unwrap(),
+            ("custom".to_string(), AddJobStatus::Duplicated)
+        );
+    }
+
+    #[test]
+    fn parse_add_job_result_error_codes_and_invalid_replies() {
+        match parse_add_job_result(&redis::Value::Int(-5)) {
+            Err(Error::Script { code, .. }) => assert_eq!(code, -5),
+            other => panic!("expected script error, got {:?}", other),
+        }
+        match parse_add_job_result(&redis::Value::Int(-7)) {
+            Err(Error::Script { code, .. }) => assert_eq!(code, -7),
+            other => panic!("expected script error, got {:?}", other),
+        }
+        // Bare ids (old contract) and unknown statuses are rejected.
+        assert!(parse_add_job_result(&redis::Value::BulkString(b"1".to_vec())).is_err());
+        assert!(parse_add_job_result(&add_reply("1", "weird")).is_err());
+    }
 
     #[test]
     fn test_sha1_computation() {

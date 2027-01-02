@@ -10,7 +10,7 @@ import (
 
 // redisAdd holds everything needed to run an add* command (or another
 // command of the same transaction), on a client or on a pipeline, and to turn
-// its reply into a job id.
+// its reply into a job id and add status.
 type redisAdd struct {
 	scriptName string
 	keys       []string
@@ -76,29 +76,43 @@ func (b *Backend) newAdd(job bullmq.NewJob, parent bool, args []any) (redisAdd, 
 	}, nil
 }
 
-// parseReply validates the reply of the add* command and extracts the job id.
-// Only integer replies are status codes; string replies are always job ids,
-// even when they look like a negative number (for example a custom id "-01").
-func (a redisAdd) parseReply(res any) (string, error) {
+// parseReply validates the reply of the add* command and extracts the job id
+// and the add status. On success the commands reply {jobId, status}; only a
+// bare integer reply is an error code. The job id is always a string, even
+// when it looks like a negative number (for example a custom id "-01").
+func (a redisAdd) parseReply(res any) (bullmq.AddJobResult, error) {
 	if code, ok := res.(int64); ok && code < 0 {
-		return "", scriptError(a.scriptName, code)
+		return bullmq.AddJobResult{}, scriptError(a.scriptName, code)
 	}
-	jobID, ok := asString(res)
+	arr, ok := res.([]any)
+	if !ok || len(arr) != 2 {
+		return bullmq.AddJobResult{}, configError("unexpected reply from %s", a.scriptName)
+	}
+	jobID, ok := asString(arr[0])
 	if !ok {
-		return "", configError("unexpected reply from %s", a.scriptName)
+		return bullmq.AddJobResult{}, configError("unexpected job id in the reply from %s", a.scriptName)
 	}
-	return jobID, nil
+	status, ok := asString(arr[1])
+	if !ok {
+		return bullmq.AddJobResult{}, configError("unexpected status in the reply from %s", a.scriptName)
+	}
+	switch s := bullmq.AddJobStatus(status); s {
+	case bullmq.AddJobStatusAdded, bullmq.AddJobStatusDeduplicated, bullmq.AddJobStatusDuplicated:
+		return bullmq.AddJobResult{ID: jobID, Status: s}, nil
+	default:
+		return bullmq.AddJobResult{}, configError("unexpected status %q in the reply from %s", status, a.scriptName)
+	}
 }
 
 // AddJob adds a single job.
-func (b *Backend) AddJob(ctx context.Context, job bullmq.NewJob) (string, error) {
+func (b *Backend) AddJob(ctx context.Context, job bullmq.NewJob) (bullmq.AddJobResult, error) {
 	a, err := b.prepareAdd(job)
 	if err != nil {
-		return "", err
+		return bullmq.AddJobResult{}, err
 	}
 	res, err := b.runScript(ctx, a.scriptName, a.keys, a.args...)
 	if err != nil {
-		return "", err
+		return bullmq.AddJobResult{}, err
 	}
 	return a.parseReply(res)
 }
@@ -107,7 +121,7 @@ func (b *Backend) AddJob(ctx context.Context, job bullmq.NewJob) (string, error)
 // their results in one round trip. Redis does not roll back earlier scripts
 // when a later script returns an application-level error, so a failed batch
 // may contain jobs that were inserted before the failing command.
-func (b *Backend) AddJobs(ctx context.Context, jobs []bullmq.NewJob) ([]string, error) {
+func (b *Backend) AddJobs(ctx context.Context, jobs []bullmq.NewJob) ([]bullmq.AddJobResult, error) {
 	if len(jobs) == 0 {
 		return nil, nil
 	}
@@ -126,19 +140,19 @@ func (b *Backend) AddJobs(ctx context.Context, jobs []bullmq.NewJob) ([]string, 
 		return nil, err
 	}
 
-	ids := make([]string, len(prepared))
+	results := make([]bullmq.AddJobResult, len(prepared))
 	for i, a := range prepared {
 		res, err := cmds[i].Result()
 		if err != nil && err != redis.Nil {
 			return nil, err
 		}
-		id, err := a.parseReply(res)
+		r, err := a.parseReply(res)
 		if err != nil {
 			return nil, err
 		}
-		ids[i] = id
+		results[i] = r
 	}
-	return ids, nil
+	return results, nil
 }
 
 // commandScripts returns the scripts used by the prepared commands, by name

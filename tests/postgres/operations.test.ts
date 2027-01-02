@@ -65,11 +65,46 @@ describe('PostgreSQL backend operations', () => {
         onJobAdded,
       );
 
-      expect(ids).toEqual(['-5', 'stored']);
+      expect(ids).toEqual([-5, { id: 'stored', status: 'added' }]);
       expect(onJobAdded).toHaveBeenCalledTimes(1);
       expect(onJobAdded).toHaveBeenCalledWith(1, 'stored');
       expect(await backend.getJobData('stored')).toBeDefined();
       expect(await backend.getJobData('orphan')).toBeUndefined();
+    } finally {
+      await backend.close();
+    }
+  });
+
+  it('reports duplicated jobs of an independent bulk without counting them', async () => {
+    const backend = newBackend();
+    const onJobAdded = vi.fn();
+    try {
+      await backend.waitUntilReady();
+      expect(await backend.addJob(makeJob(), 'existing')).toEqual({
+        id: 'existing',
+        status: 'added',
+      });
+      expect(await backend.addJob(makeJob(), 'existing')).toEqual({
+        id: 'existing',
+        status: 'duplicated',
+      });
+
+      const results = await backend.addJobs(
+        [
+          { job: makeJob(), jobId: 'existing' },
+          { job: makeJob(), jobId: 'fresh' },
+          { job: makeJob(), jobId: 'fresh' },
+        ],
+        onJobAdded,
+      );
+
+      expect(results).toEqual([
+        { id: 'existing', status: 'duplicated' },
+        { id: 'fresh', status: 'added' },
+        { id: 'fresh', status: 'duplicated' },
+      ]);
+      expect(onJobAdded).toHaveBeenCalledTimes(1);
+      expect(onJobAdded).toHaveBeenCalledWith(1, 'fresh');
     } finally {
       await backend.close();
     }
@@ -167,9 +202,9 @@ describe('PostgreSQL backend operations', () => {
           expect(rows[0].blockers).toContain(blockerPid[0].pid);
         });
         obliteration = obliterator
-          .query<{ code: number }>('SELECT obliterate($1, 10, true) AS code', [
-            queue,
-          ])
+          .query<{
+            code: number;
+          }>('SELECT obliterate($1, 10, true) AS code', [queue])
           .then(
             result => ({ code: result.rows[0].code }),
             (error: Error) => ({ error }),
@@ -283,9 +318,9 @@ describe('PostgreSQL backend operations', () => {
           [queue],
         );
         deleting = obliterator
-          .query<{ code: number }>('SELECT obliterate($1, 1, true) AS code', [
-            queue,
-          ])
+          .query<{
+            code: number;
+          }>('SELECT obliterate($1, 1, true) AS code', [queue])
           .then(
             result => ({ code: result.rows[0].code }),
             (error: Error) => ({ error }),
@@ -391,9 +426,9 @@ describe('PostgreSQL backend operations', () => {
         [queue],
       );
       deleting = obliterator
-        .query<{ code: number }>('SELECT obliterate($1, 10, true) AS code', [
-          queue,
-        ])
+        .query<{
+          code: number;
+        }>('SELECT obliterate($1, 10, true) AS code', [queue])
         .then(
           result => ({ code: result.rows[0].code }),
           (error: Error) => ({ error }),
@@ -764,9 +799,9 @@ describe('PostgreSQL backend operations', () => {
           pid: number;
         }>('SELECT pg_backend_pid() AS pid');
         pending = obliterator
-          .query<{ code: number }>('SELECT obliterate($1, 2, true) AS code', [
-            queue,
-          ])
+          .query<{
+            code: number;
+          }>('SELECT obliterate($1, 2, true) AS code', [queue])
           .then(
             result => ({ code: result.rows[0].code }),
             (error: Error) => ({ error }),
@@ -898,9 +933,9 @@ describe('PostgreSQL backend operations', () => {
           entries.reverse();
         }
         pending = batch
-          .query<{ id: string }>('SELECT add_flow($1::jsonb) AS id', [
-            JSON.stringify(entries),
-          ])
+          .query<{
+            id: string;
+          }>('SELECT add_flow($1::jsonb) AS id', [JSON.stringify(entries)])
           .then(
             result => ({ ids: result.rows.map(row => row.id) }),
             (error: Error) => ({ error }),
@@ -978,7 +1013,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
 
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       expect(id).toBe('1'); // per-queue numeric id starts at 1
 
       const data = await backend.getJobData(id);
@@ -1001,7 +1036,7 @@ describe('PostgreSQL backend operations', () => {
       await backend.waitUntilReady();
       const token = randomUUID();
 
-      const id = await backend.addJob(makeJob({ name: 'a' }), '');
+      const { id } = await backend.addJob(makeJob({ name: 'a' }), '');
 
       const [jobData, claimedId, rateLimit, delayUntil] =
         await backend.moveToActive(token);
@@ -1052,8 +1087,8 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id1 = await backend.addJob(makeJob({ name: 'first' }), '');
-      const id2 = await backend.addJob(makeJob({ name: 'second' }), '');
+      const { id: id1 } = await backend.addJob(makeJob({ name: 'first' }), '');
+      const { id: id2 } = await backend.addJob(makeJob({ name: 'second' }), '');
 
       const [j1] = await backend.moveToActive(token);
       const [j2] = await backend.moveToActive(token);
@@ -1069,7 +1104,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       const { finishedOn } = await backend.moveToFailed(
@@ -1093,7 +1128,7 @@ describe('PostgreSQL backend operations', () => {
     const backend = newBackend();
     try {
       await backend.waitUntilReady();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive('right-token');
 
       await expect(
@@ -1109,7 +1144,7 @@ describe('PostgreSQL backend operations', () => {
       const backend = newBackend();
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
 
         await expect(
@@ -1125,7 +1160,7 @@ describe('PostgreSQL backend operations', () => {
       const backend = newBackend();
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
 
         await expect(
@@ -1144,7 +1179,7 @@ describe('PostgreSQL backend operations', () => {
       });
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
         // Expire the lock without clearing lock_token, as happens before
         // stalled recovery runs.
@@ -1170,7 +1205,7 @@ describe('PostgreSQL backend operations', () => {
       const backend = newBackend();
       try {
         await backend.waitUntilReady();
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive('right-token');
         // Token '0' bypasses the lock check and releases the lock.
         await backend.moveJobFromActiveToWait(id, '0');
@@ -1189,7 +1224,7 @@ describe('PostgreSQL backend operations', () => {
     const backend = newBackend();
     try {
       await backend.waitUntilReady();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
 
       expect(await backend.addLog(id, 'line 1')).toBe(1);
       expect(await backend.addLog(id, 'line 2')).toBe(2);
@@ -1227,7 +1262,10 @@ describe('PostgreSQL backend operations', () => {
       await backend.waitUntilReady();
       await backend.setQueueMeta({ concurrency: 1 });
       const token = randomUUID();
-      const first = await backend.addJob(makeJob({ name: 'first' }), '');
+      const { id: first } = await backend.addJob(
+        makeJob({ name: 'first' }),
+        '',
+      );
       await backend.addJob(makeJob({ name: 'second' }), '');
 
       const [claimed] = await backend.moveToActive(token);
@@ -1261,7 +1299,7 @@ describe('PostgreSQL backend operations', () => {
       await backend.waitUntilReady();
       const token = randomUUID();
       // Long enough for the checks below to run before the job is due.
-      const id = await backend.addJob(makeJob({ delay: 1000 }), '');
+      const { id } = await backend.addJob(makeJob({ delay: 1000 }), '');
       expect(await backend.getState(id)).toBe('delayed');
 
       // Not due yet.
@@ -1314,7 +1352,7 @@ describe('PostgreSQL backend operations', () => {
             });
             expect(
               await backend.addJobs([{ job: incoming, jobId: randomUUID() }]),
-            ).toEqual([id]);
+            ).toEqual([{ id, status: 'deduplicated' }]);
             const stored = await backend.getJobData(id);
             expect(stored?.name).toBe('test-job');
             expect(JSON.parse(stored!.data)).toEqual({ foo: 'bar' });
@@ -1349,7 +1387,7 @@ describe('PostgreSQL backend operations', () => {
       try {
         await backend.waitUntilReady();
         const deduplication = { id: 'reschedule-add-job' };
-        const id = await backend.addJob(
+        const { id } = await backend.addJob(
           makeJob({
             delay: 10000,
             opts: { delay: 10000, deduplication },
@@ -1370,7 +1408,7 @@ describe('PostgreSQL backend operations', () => {
             }),
             'incoming',
           ),
-        ).toBe(id);
+        ).toEqual({ id, status: 'deduplicated' });
         expect((await backend.getJobData(id))?.delay).toBe(20000);
       } finally {
         await backend.close();
@@ -1382,7 +1420,7 @@ describe('PostgreSQL backend operations', () => {
       try {
         await backend.waitUntilReady();
         const deduplication = { id: 'due', reschedule: true };
-        const id = await backend.addJob(
+        const { id } = await backend.addJob(
           makeJob({
             delay: 60000,
             opts: { delay: 60000, deduplication },
@@ -1398,7 +1436,7 @@ describe('PostgreSQL backend operations', () => {
             }),
             'incoming',
           ),
-        ).toBe(id);
+        ).toEqual({ id, status: 'deduplicated' });
         const [, claimedId] = await backend.moveToActive(randomUUID());
         expect(claimedId).toBe(id);
         await backend.addJob(
@@ -1422,7 +1460,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       await backend.moveToCompleted({ id } as any, 1, true, token, false);
@@ -1441,7 +1479,7 @@ describe('PostgreSQL backend operations', () => {
       const token = randomUUID();
       const ids: string[] = [];
       for (let i = 0; i < 3; i++) {
-        const id = await backend.addJob(makeJob(), '');
+        const { id } = await backend.addJob(makeJob(), '');
         await backend.moveToActive(token);
         // keep at most 2 completed jobs
         await backend.moveToCompleted({ id } as any, i, 2, token, false);
@@ -1463,7 +1501,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       await backend.moveToFailed({ id } as any, 'boom', true, token, false);
@@ -1479,7 +1517,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       // A negative keep-count is the "keep everything" sentinel (-1). It must
@@ -1498,7 +1536,7 @@ describe('PostgreSQL backend operations', () => {
     try {
       await backend.waitUntilReady();
       const token = randomUUID();
-      const id = await backend.addJob(makeJob(), '');
+      const { id } = await backend.addJob(makeJob(), '');
       await backend.moveToActive(token);
 
       await backend.moveToCompleted(
@@ -1516,6 +1554,380 @@ describe('PostgreSQL backend operations', () => {
     }
   });
 
+  describe('when a custom id already exists and deduplication is used', () => {
+    const dedupJob = (dedupId: string, over: Partial<JobJson> = {}) =>
+      makeJob({
+        opts: { deduplication: { id: dedupId } },
+        deduplicationId: dedupId,
+        ...over,
+      } as Partial<JobJson>);
+
+    const getEvents = async (jobId: string, event: string) => {
+      const { rows } = await pool.query(
+        `SELECT 1 FROM "${schema}".event
+          WHERE data ->> 'jobId' = $1 AND event = $2`,
+        [jobId, event],
+      );
+      return rows.length;
+    };
+
+    it('reports duplicated on single and bulk adds', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const id = randomUUID();
+        const duplicated = { id, status: 'duplicated' };
+
+        expect(await backend.addJob(dedupJob('d'), id)).toEqual({
+          id,
+          status: 'added',
+        });
+        expect(await backend.addJob(dedupJob('d'), id)).toEqual(duplicated);
+        expect(
+          await backend.addJobs([{ job: dedupJob('d'), jobId: id }]),
+        ).toEqual([duplicated]);
+
+        expect(await getEvents(id, 'duplicated')).toBe(2);
+        expect(await getEvents(id, 'deduplicated')).toBe(0);
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('reports duplicated for a repeated id within one batch', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        expect(
+          await backend.addJobs([
+            { job: dedupJob('d'), jobId: 'a1' },
+            { job: dedupJob('d'), jobId: 'a1' },
+            { job: dedupJob('d'), jobId: 'a2' },
+          ]),
+        ).toEqual([
+          { id: 'a1', status: 'added' },
+          { id: 'a1', status: 'duplicated' },
+          { id: 'a1', status: 'deduplicated' },
+        ]);
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('does not create or replace deduplication state', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const replacing = (dedupId: string) =>
+          dedupJob(dedupId, {
+            delay: 60000,
+            opts: {
+              delay: 60000,
+              deduplication: { id: dedupId, replace: true },
+            },
+          });
+        await backend.addJob(replacing('d'), 'winner');
+        await backend.addJob(makeJob(), 'existing');
+
+        const duplicated = { id: 'existing', status: 'duplicated' };
+        for (const dedupId of ['d', 'unused']) {
+          const job = replacing(dedupId);
+          expect(await backend.addJob(job, 'existing')).toEqual(duplicated);
+          expect(await backend.addJobs([{ job, jobId: 'existing' }])).toEqual([
+            duplicated,
+          ]);
+        }
+
+        expect(await backend.getState('winner')).toBe('delayed');
+        expect(await backend.getDeduplicationJobId('d')).toBe('winner');
+        expect(await backend.getDeduplicationJobId('unused')).toBeFalsy();
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it('serializes concurrent adds of the same id', async () => {
+      const backend = newBackend();
+      try {
+        await backend.waitUntilReady();
+        const results = await Promise.all(
+          Array.from({ length: 10 }, (_, i) =>
+            i % 2
+              ? backend.addJob(dedupJob('d'), 'a1')
+              : backend
+                  .addJobs([{ job: dedupJob('d'), jobId: 'a1' }])
+                  .then(([result]) => result),
+          ),
+        );
+        const statuses = results.map(result => (result as any).status).sort();
+        expect(statuses).toEqual(['added', ...Array(9).fill('duplicated')]);
+      } finally {
+        await backend.close();
+      }
+    });
+
+    it.each(['single', 'flow', 'bulk'] as const)(
+      'waits for an uncommitted %s add of the id before deduplicating',
+      async kind => {
+        const queue = `id-lock-${randomUUID()}`;
+        const backend = createPostgresBackend(queue, {
+          connection: { connectionString: url, schema, migrate: true },
+        });
+        const holder = await pool.connect();
+        try {
+          await backend.waitUntilReady();
+          const replacing = () =>
+            dedupJob('d', {
+              delay: 60000,
+              opts: {
+                delay: 60000,
+                deduplication: { id: 'd', replace: true },
+              },
+            });
+          await backend.addJob(replacing(), 'winner');
+
+          const entries = JSON.stringify([{ queue, id: 'taken', name: 'job' }]);
+          await holder.query(`SET search_path TO "${schema}"`);
+          await holder.query('BEGIN');
+          if (kind === 'single') {
+            await holder.query(
+              `SELECT add_job($1, 'taken', 'job', '{}'::jsonb, '{}'::jsonb,
+                 0, 0, 0, 1, NULL, NULL, NULL, NULL, NULL, false)`,
+              [queue],
+            );
+          } else if (kind === 'flow') {
+            await holder.query('SELECT add_flow($1::jsonb)', [entries]);
+          } else {
+            await holder.query('SELECT add_jobs_bulk($1, $2::jsonb)', [
+              queue,
+              entries,
+            ]);
+          }
+
+          const adds = Promise.all([
+            backend.addJob(replacing(), 'taken'),
+            backend.addJobs([{ job: replacing(), jobId: 'taken' }]),
+          ]);
+          await vi.waitFor(async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock'
+                  AND query LIKE '%add\\_%status%'`,
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          });
+          await holder.query('COMMIT');
+
+          const duplicated = { id: 'taken', status: 'duplicated' };
+          expect(await adds).toEqual([duplicated, [duplicated]]);
+          expect(await backend.getState('winner')).toBe('delayed');
+          expect(await backend.getDeduplicationJobId('d')).toBe('winner');
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+          await backend.close();
+        }
+      },
+    );
+
+    it('still attaches the job to a parent and rejects another one', async () => {
+      const queueName = `ops-${randomUUID()}`;
+      const backend = createPostgresBackend(queueName, {
+        connection: { connectionString: url, schema, migrate: true },
+      });
+      const childOf = (parentId: string) =>
+        dedupJob('d', {
+          parent: { id: parentId, queueKey: queueName },
+          parentKey: `${queueName}:${parentId}`,
+        });
+      const pendingDeps = async (id: string) => {
+        const { rows } = await pool.query<{ pending_deps: number }>(
+          `SELECT pending_deps FROM "${schema}".job
+            WHERE queue = $1 AND id = $2`,
+          [queueName, id],
+        );
+        return rows[0].pending_deps;
+      };
+      try {
+        await backend.waitUntilReady();
+        const duplicated = { id: 'child', status: 'duplicated' };
+        await backend.addJob(dedupJob('d'), 'child');
+
+        // The flow attaches the existing job to its new parent.
+        expect(
+          await backend.addJobs([
+            {
+              job: makeJob(),
+              jobId: 'p1',
+              parentKeyOpts: { addToWaitingChildren: true },
+            },
+            { job: childOf('p1'), jobId: 'child' },
+          ]),
+        ).toEqual([{ id: 'p1', status: 'added' }, duplicated]);
+        expect(await backend.getState('p1')).toBe('waiting-children');
+        expect(await pendingDeps('p1')).toBe(1);
+
+        // Same parent again: still a duplicate, not counted twice.
+        expect(await backend.addJob(childOf('p1'), 'child')).toEqual(
+          duplicated,
+        );
+        expect(await pendingDeps('p1')).toBe(1);
+
+        // A different live parent, or a missing one, is still rejected.
+        await backend.addJob(makeJob(), 'p2');
+        for (const parentId of ['p2', 'missing']) {
+          await expect(
+            backend.addJob(childOf(parentId), 'child'),
+          ).rejects.toThrow();
+        }
+        expect(
+          await backend.addJobs([
+            { job: childOf('p2'), jobId: 'child' },
+            { job: childOf('missing'), jobId: 'child' },
+          ]),
+        ).toEqual([-7, -5]);
+      } finally {
+        await backend.close();
+      }
+    });
+  });
+
+  describe('when an existing child changes while it is added to a parent', () => {
+    it.each([
+      ['single', 'removed'],
+      ['single', 'completed'],
+      ['flow', 'removed'],
+      ['flow', 'completed'],
+    ] as const)(
+      'waits on a %s add for the child being %s',
+      async (kind, change) => {
+        const queue = `child-lock-${randomUUID()}`;
+        const backend = createPostgresBackend(queue, {
+          connection: { connectionString: url, schema, migrate: true },
+        });
+        const holder = await pool.connect();
+        try {
+          await backend.waitUntilReady();
+          await backend.addJob(makeJob(), 'child');
+          await backend.addJobs([
+            {
+              job: makeJob(),
+              jobId: 'parent',
+              parentKeyOpts: { addToWaitingChildren: true },
+            },
+          ]);
+          const child = makeJob({
+            parent: { id: 'parent', queueKey: queue },
+            parentKey: `${queue}:parent`,
+          } as Partial<JobJson>);
+
+          await holder.query('BEGIN');
+          await holder.query(
+            change === 'removed'
+              ? `DELETE FROM "${schema}".job WHERE queue = $1 AND id = 'child'`
+              : `UPDATE "${schema}".job SET state = 'completed'
+                  WHERE queue = $1 AND id = 'child'`,
+            [queue],
+          );
+
+          const add =
+            kind === 'single'
+              ? backend.addJob(child, 'child')
+              : backend
+                  .addJobs([{ job: child, jobId: 'child' }])
+                  .then(([result]) => result);
+          await vi.waitFor(async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock'
+                  AND query LIKE '%add\\_%status%'`,
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          });
+          await holder.query('COMMIT');
+
+          // A removed child is added again; a completed one releases the parent.
+          expect(await add).toEqual({
+            id: 'child',
+            status: change === 'removed' ? 'added' : 'duplicated',
+          });
+          expect(await backend.getState('parent')).toBe(
+            change === 'removed' ? 'waiting-children' : 'waiting',
+          );
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+          await backend.close();
+        }
+      },
+    );
+  });
+
+  describe('when a job is removed while it is added to a parent', () => {
+    it.each(['remove', 'drain', 'clean'] as const)(
+      'releases the parent attached before %s deletes the job',
+      async removal => {
+        const queue = `attach-lock-${randomUUID()}`;
+        const backend = createPostgresBackend(queue, {
+          connection: { connectionString: url, schema, migrate: true },
+        });
+        const holder = await pool.connect();
+        try {
+          await backend.waitUntilReady();
+          await backend.addJob(makeJob(), 'child');
+          await backend.addJobs([
+            {
+              job: makeJob(),
+              jobId: 'parent',
+              parentKeyOpts: { addToWaitingChildren: true },
+            },
+          ]);
+
+          await holder.query(`SET search_path TO "${schema}"`);
+          await holder.query('BEGIN');
+          await holder.query(
+            `SELECT add_job($1, 'child', 'job', '{}'::jsonb, '{}'::jsonb,
+               0, 0, 0, 1, $1, 'parent', $1 || ':parent', NULL, NULL, false)`,
+            [queue],
+          );
+
+          const removing =
+            removal === 'remove'
+              ? backend.remove('child', false)
+              : removal === 'drain'
+                ? backend.drain(false)
+                : backend.cleanJobsByState('wait', Date.now());
+          await vi.waitFor(async () => {
+            const { rows } = await pool.query(
+              `SELECT 1 FROM pg_stat_activity
+                WHERE wait_event_type = 'Lock' AND query LIKE $1`,
+              [`%${removal}(%`],
+            );
+            expect(rows.length).toBeGreaterThan(0);
+          });
+          await holder.query('COMMIT');
+          await removing;
+
+          const { rows } = await pool.query(
+            `SELECT 1 FROM "${schema}".job_dependency
+              WHERE child_queue = $1 AND status = 'pending'`,
+            [queue],
+          );
+          expect(rows).toHaveLength(0);
+          // A drained or cleaned parent of the same queue is removed with its
+          // last child, a removed child releases it.
+          expect(await backend.getState('parent')).toBe(
+            removal === 'remove' ? 'waiting' : 'unknown',
+          );
+        } finally {
+          await holder.query('ROLLBACK');
+          holder.release();
+          await backend.close();
+        }
+      },
+    );
+  });
+
   describe('deduplication when the winner job no longer exists', () => {
     const dedupJob = (dedupId: string) =>
       makeJob({
@@ -1529,7 +1941,10 @@ describe('PostgreSQL backend operations', () => {
         await backend.waitUntilReady();
         const dedupId = 'stale-single';
 
-        expect(await backend.addJob(dedupJob(dedupId), 'a1')).toBe('a1');
+        expect(await backend.addJob(dedupJob(dedupId), 'a1')).toEqual({
+          id: 'a1',
+          status: 'added',
+        });
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('a1');
 
         // `drain` deletes the job row but leaves the deduplication row behind,
@@ -1538,7 +1953,10 @@ describe('PostgreSQL backend operations', () => {
         expect(await backend.getJobData('a1')).toBeUndefined();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('a1');
 
-        expect(await backend.addJob(dedupJob(dedupId), 'a2')).toBe('a2');
+        expect(await backend.addJob(dedupJob(dedupId), 'a2')).toEqual({
+          id: 'a2',
+          status: 'added',
+        });
         expect(await backend.getJobData('a2')).toBeTruthy();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('a2');
       } finally {
@@ -1554,7 +1972,7 @@ describe('PostgreSQL backend operations', () => {
 
         expect(
           await backend.addJobs([{ job: dedupJob(dedupId), jobId: 'b1' }]),
-        ).toEqual(['b1']);
+        ).toEqual([{ id: 'b1', status: 'added' }]);
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('b1');
 
         // `clean` also deletes the job row without clearing the dedup row.
@@ -1566,7 +1984,7 @@ describe('PostgreSQL backend operations', () => {
 
         expect(
           await backend.addJobs([{ job: dedupJob(dedupId), jobId: 'b2' }]),
-        ).toEqual(['b2']);
+        ).toEqual([{ id: 'b2', status: 'added' }]);
         expect(await backend.getJobData('b2')).toBeTruthy();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('b2');
       } finally {
@@ -1580,14 +1998,20 @@ describe('PostgreSQL backend operations', () => {
         await backend.waitUntilReady();
         const dedupId = 'live-winner';
 
-        expect(await backend.addJob(dedupJob(dedupId), 'c1')).toBe('c1');
+        expect(await backend.addJob(dedupJob(dedupId), 'c1')).toEqual({
+          id: 'c1',
+          status: 'added',
+        });
         // The winner is still there, so the second add is deduplicated.
-        expect(await backend.addJob(dedupJob(dedupId), 'c2')).toBe('c1');
+        expect(await backend.addJob(dedupJob(dedupId), 'c2')).toEqual({
+          id: 'c1',
+          status: 'deduplicated',
+        });
         expect(await backend.getJobData('c2')).toBeUndefined();
 
         expect(
           await backend.addJobs([{ job: dedupJob(dedupId), jobId: 'c3' }]),
-        ).toEqual(['c1']);
+        ).toEqual([{ id: 'c1', status: 'deduplicated' }]);
         expect(await backend.getJobData('c3')).toBeUndefined();
         expect(await backend.getDeduplicationJobId(dedupId)).toBe('c1');
       } finally {

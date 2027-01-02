@@ -10,7 +10,8 @@ use crate::keys::QueueKeys;
 use crate::options::JobOptions;
 use crate::redis_connection::RedisConnection;
 use crate::types::{
-    DependenciesCount, DependenciesResult, JobProgress, JobState, ParentKeys, RetryOptions,
+    AddJobStatus, DependenciesCount, DependenciesResult, JobProgress, JobState, ParentKeys,
+    RetryOptions,
 };
 
 /// Internal event sent from Job to Worker when progress is updated.
@@ -102,6 +103,9 @@ pub struct Job {
     /// Queue name (not stored in Redis, set from context).
     #[serde(skip)]
     queue_name: Option<String>,
+    /// Outcome of the add-job script, set only on jobs returned by add calls.
+    #[serde(skip)]
+    add_status: Option<AddJobStatus>,
     /// Marks the job to not be retried if it fails, even if `attempts` is set.
     /// Shared so a `discard()` call inside a processor is observed by the worker.
     #[serde(skip)]
@@ -144,6 +148,7 @@ impl Job {
             repeat_job_key: None,
             deferred_failure: None,
             queue_name: None,
+            add_status: None,
             discarded: Arc::new(AtomicBool::new(false)),
             ctx: None,
         }
@@ -154,6 +159,13 @@ impl Job {
     /// The job's unique ID.
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// Outcome of the add call that returned this job (`Added`,
+    /// `Deduplicated` or `Duplicated`). `None` for jobs not returned by an
+    /// add operation (e.g. fetched from Redis or processed by a worker).
+    pub fn add_status(&self) -> Option<AddJobStatus> {
+        self.add_status
     }
 
     /// The job's name.
@@ -289,6 +301,10 @@ impl Job {
 
     pub(crate) fn set_id(&mut self, id: String) {
         self.id = id;
+    }
+
+    pub(crate) fn set_add_status(&mut self, status: AddJobStatus) {
+        self.add_status = Some(status);
     }
 
     /// Set the queue name (for jobs loaded outside the worker context).
@@ -1496,6 +1512,7 @@ impl Job {
             repeat_job_key,
             deferred_failure,
             queue_name: None,
+            add_status: None,
             discarded: Arc::new(AtomicBool::new(false)),
             ctx: None,
         })

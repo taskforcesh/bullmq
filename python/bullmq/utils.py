@@ -92,3 +92,35 @@ def get_node_client(node: Any) -> Any:
         if hasattr(node, attr):
             return getattr(node, attr)
     return node
+
+
+def _to_str(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode("utf-8")
+    return value
+
+
+def parse_add_job_result(result: Any) -> Any:
+    """Normalize the result of an add-job command.
+
+    The add scripts return ``[jobId, status]`` on success (status being
+    ``"added"``, ``"deduplicated"`` or ``"duplicated"``) and a bare negative
+    integer on error. Returns a ``(job_id, status)`` tuple on success, or the
+    integer error code unchanged. A pair whose status is missing carries an
+    error code in its id slot (Postgres bulk/flow rows).
+    """
+    if isinstance(result, bool):
+        return result
+    if isinstance(result, int):
+        return result
+    if isinstance(result, (list, tuple)):
+        job_id = _to_str(result[0]) if len(result) > 0 else None
+        status = _to_str(result[1]) if len(result) > 1 else None
+        if status is None:
+            try:
+                return int(job_id)
+            except (TypeError, ValueError):
+                return (None if job_id is None else str(job_id), None)
+        return (str(job_id), str(status))
+    result = _to_str(result)
+    return (None if result is None else str(result), None)

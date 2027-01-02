@@ -45,7 +45,7 @@ defmodule BullMQ.Backends.PostgresTest do
 
   test "add_job -> get_state -> get_job_data -> remove", %{backend: b, queue: q} do
     job = Job.new(q, "greet", %{"hello" => "world"}, [])
-    assert {:ok, id} = Backend.add_job(b, job)
+    assert {:ok, {id, :added}} = Backend.add_job(b, job)
     assert is_binary(id)
 
     assert {:ok, "waiting"} = Backend.get_state(b, id)
@@ -58,20 +58,32 @@ defmodule BullMQ.Backends.PostgresTest do
     assert {:ok, nil} = Backend.get_job_data(b, id)
   end
 
+  test "add_job reports :added, :deduplicated and :duplicated", %{backend: b, queue: q} do
+    assert {:ok, {"pg-custom", :added}} =
+             Backend.add_job(b, Job.new(q, "a", %{}, job_id: "pg-custom"))
+
+    assert {:ok, {"pg-custom", :duplicated}} =
+             Backend.add_job(b, Job.new(q, "a", %{}, job_id: "pg-custom"))
+
+    dedup = [deduplication: %{id: "pg-dedup"}]
+    assert {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "d", %{}, dedup))
+    assert {:ok, {^id, :deduplicated}} = Backend.add_job(b, Job.new(q, "d", %{}, dedup))
+  end
+
   test "reschedule keeps the existing payload and updates its delay", %{backend: b, queue: q} do
     deduplication = %{id: "reschedule", reschedule: true}
 
     original =
       Job.new(q, "original", %{"color" => "white"}, delay: 60_000, deduplication: deduplication)
 
-    assert {:ok, id} = Backend.add_job(b, original)
+    assert {:ok, {id, :added}} = Backend.add_job(b, original)
     assert Backends.Postgres.Migrator.latest_schema_version() >= 6
 
     for delay <- [120_000, 30_000] do
       incoming =
         Job.new(q, "incoming", %{"color" => "blue"}, delay: delay, deduplication: deduplication)
 
-      assert {:ok, ^id} = Backend.add_job(b, incoming)
+      assert {:ok, {^id, :deduplicated}} = Backend.add_job(b, incoming)
       assert {:ok, stored} = Backend.get_job_data(b, id)
       assert stored["name"] == "original"
       assert Jason.decode!(stored["data"]) == %{"color" => "white"}
@@ -81,7 +93,7 @@ defmodule BullMQ.Backends.PostgresTest do
 
   test "remove_deduplication_key only deletes the matching job owner", %{backend: b, queue: q} do
     job = Job.new(q, "dedup", %{}, deduplication: %{id: "dk1"})
-    assert {:ok, id} = Backend.add_job(b, job)
+    assert {:ok, {id, :added}} = Backend.add_job(b, job)
 
     assert {:ok, 0} = Backend.remove_deduplication_key(b, "dk1", "other-job")
     assert {:ok, ^id} = Backend.get_deduplication_job_id(b, "dk1")
@@ -117,14 +129,14 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "move_to_active fetches job data as a flat kv list", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "flat", %{"n" => 1}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "flat", %{"n" => 1}, []))
     assert {:ok, [kv, ^id, 0, 0]} = Backend.move_to_active(b, "tok", [])
     map = kv |> Enum.chunk_every(2) |> Map.new(fn [k, v] -> {k, v} end)
     assert map["name"] == "flat"
   end
 
   test "move_to_failed marks a job failed", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "boom", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "boom", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
     assert {:ok, _} = Backend.move_to_failed(b, id, "t", "kaboom", [])
     assert {:ok, "failed"} = Backend.get_state(b, id)
@@ -142,7 +154,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "job logs", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "log", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "log", %{}, []))
     assert {:ok, _} = Backend.add_log(b, id, "line 1", nil)
     assert {:ok, _} = Backend.add_log(b, id, "line 2", nil)
     assert {:ok, %{logs: logs, count: 2}} = Backend.get_job_logs(b, id, 0, -1, true)
@@ -150,7 +162,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "get_ranges returns waiting ids", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "r", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "r", %{}, []))
     assert {:ok, ids} = Backend.get_ranges(b, [:waiting], 0, -1)
     assert id in ids
   end
@@ -244,7 +256,7 @@ defmodule BullMQ.Backends.PostgresTest do
 
   test "add_jobs does not double-emit events for existing or duplicate ids", %{backend: b, queue: q} do
     # A job that already exists, added on its own first.
-    {:ok, "x1"} = Backend.add_job(b, Job.new(q, "a", %{}, job_id: "x1"))
+    {:ok, {"x1", :added}} = Backend.add_job(b, Job.new(q, "a", %{}, job_id: "x1"))
     assert {:ok, [1, 0, 0]} = Backend.get_counts_by_types(b, [:waiting, :active, :completed])
 
     # Bulk add: reuse x1 (conflict), a brand-new x2, and x2 again (in-batch dup).
@@ -254,7 +266,8 @@ defmodule BullMQ.Backends.PostgresTest do
       {Job.new(q, "b", %{}, job_id: "x2"), %{}}
     ]
 
-    assert {:ok, [{:ok, "x1"}, {:ok, "x2"}, {:ok, "x2"}]} = Backend.add_jobs(b, jobs, [])
+    assert {:ok, [{:ok, {"x1", :duplicated}}, {:ok, {"x2", :added}}, {:ok, {"x2", :duplicated}}]} =
+             Backend.add_jobs(b, jobs, [])
 
     # Only x2 is genuinely new: waiting count is 2, not 4.
     assert {:ok, [2, 0, 0]} = Backend.get_counts_by_types(b, [:waiting, :active, :completed])
@@ -305,7 +318,7 @@ defmodule BullMQ.Backends.PostgresTest do
     {:ok, c2_cmd} = Backend.build_add_standard_command(b, child.("c2"), %{})
 
     assert {:ok, results} = Backend.add_flow(b, [parent_cmd, c1_cmd, c2_cmd], [])
-    assert [{:ok, "p1"}, {:ok, "c1"}, {:ok, "c2"}] = results
+    assert [{:ok, {"p1", :added}}, {:ok, {"c1", :added}}, {:ok, {"c2", :added}}] = results
 
     assert {:ok, "waiting-children"} = Backend.get_state(b, "p1")
     assert {:ok, "waiting"} = Backend.get_state(b, "c1")
@@ -314,7 +327,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "has_job_lock? reflects an active lock", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "lk", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "lk", %{}, []))
     assert {:ok, false} = Backend.has_job_lock?(b, id)
 
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "tok", [])
@@ -356,7 +369,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "update_data and update_progress persist", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "u", %{"x" => 1}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "u", %{"x" => 1}, []))
 
     assert {:ok, _} = Backend.update_data(b, id, %{"x" => 9})
     assert {:ok, data} = Backend.get_job_data(b, id)
@@ -368,7 +381,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "move_to_delayed then promote returns the job to waiting", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "d", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "d", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
 
     assert {:ok, _} = Backend.move_to_delayed(b, id, "t", 60_000, [])
@@ -382,7 +395,7 @@ defmodule BullMQ.Backends.PostgresTest do
     backend: b,
     queue: q
   } do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "m", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "m", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
     assert {:ok, _} = Backend.move_job_from_active_to_wait(b, id, "t")
     assert {:ok, "waiting"} = Backend.get_state(b, id)
@@ -396,7 +409,7 @@ defmodule BullMQ.Backends.PostgresTest do
     backend: b,
     queue: q
   } do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "m", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "m", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
 
     # Lock held by another token: the job stays active.
@@ -412,8 +425,8 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "extend_lock and extend_locks", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "l", %{}, []))
-    {:ok, id2} = Backend.add_job(b, Job.new(q, "l2", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "l", %{}, []))
+    {:ok, {id2, :added}} = Backend.add_job(b, Job.new(q, "l2", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
     {:ok, [_, ^id2, 0, 0]} = Backend.move_to_active(b, "t2", [])
 
@@ -428,7 +441,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "reprocess_job moves a failed job back to waiting", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "r", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "r", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
     {:ok, _} = Backend.move_to_failed(b, id, "t", "err", [])
     assert {:ok, "failed"} = Backend.get_state(b, id)
@@ -438,7 +451,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "retry_job moves an active job back to waiting", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "rt", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "rt", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
 
     assert {:ok, _} = Backend.retry_job(b, id, false, "t", [])
@@ -446,7 +459,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "clean_jobs_by_state removes completed jobs", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "c", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "c", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
     {:ok, _} = Backend.move_to_completed(b, id, "t", %{"ok" => true}, [])
     Process.sleep(5)
@@ -469,7 +482,7 @@ defmodule BullMQ.Backends.PostgresTest do
 
   test "deduplication key round-trips", %{backend: b, queue: q} do
     job = Job.new(q, "dd", %{}, deduplication: %{id: "dk1"})
-    {:ok, id} = Backend.add_job(b, job)
+    {:ok, {id, :added}} = Backend.add_job(b, job)
 
     assert {:ok, ^id} = Backend.get_deduplication_job_id(b, "dk1")
     assert {:ok, _} = Backend.delete_deduplication_key(b, "dk1")
@@ -478,7 +491,7 @@ defmodule BullMQ.Backends.PostgresTest do
 
   test "remove_deduplication_key only removes the active owner", %{backend: b, queue: q} do
     job = Job.new(q, "dd", %{}, deduplication: %{id: "dk1"})
-    {:ok, id} = Backend.add_job(b, job)
+    {:ok, {id, :added}} = Backend.add_job(b, job)
 
     assert {:ok, ^id} = Backend.get_deduplication_job_id(b, "dk1")
     assert {:ok, 0} = Backend.remove_deduplication_key(b, "dk1", "other-job")
@@ -559,7 +572,7 @@ defmodule BullMQ.Backends.PostgresTest do
   end
 
   test "move_to_waiting_children returns a boolean", %{backend: b, queue: q} do
-    {:ok, id} = Backend.add_job(b, Job.new(q, "wc", %{}, []))
+    {:ok, {id, :added}} = Backend.add_job(b, Job.new(q, "wc", %{}, []))
     {:ok, [_, ^id, 0, 0]} = Backend.move_to_active(b, "t", [])
 
     assert {:ok, moved} = Backend.move_to_waiting_children(b, id, "t", [])

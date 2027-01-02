@@ -305,11 +305,13 @@ describe('queues', () => {
           await primeCounter(client, queue.name);
 
           const job = new Job(queue, 'parent-job', { foo: 'bar' });
-          job.id = await job.addJob(client, {
+          const { id, status } = await job.addJob(client, {
             addToWaitingChildren: true,
           });
+          job.id = id;
 
           expect(job.id).toEqual('300000000');
+          expect(status).toEqual('added');
 
           const waitingChildrenIds = await client.zrange(
             `${prefix}:${queue.name}:waiting-children`,

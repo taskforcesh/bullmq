@@ -169,18 +169,25 @@ defmodule BullMQ.Backends.Redis do
       end
 
     case result do
-      {:ok, job_id} when is_binary(job_id) or is_integer(job_id) ->
-        {:ok, to_string(job_id)}
+      {:ok, raw} when is_list(raw) or is_binary(raw) or is_integer(raw) ->
+        {:ok, Scripts.parse_add_job_result(raw)}
 
       {:error, _} = error ->
         error
     end
   end
 
+  # Turns a raw add-script command result into `{:ok, {job_id, add_status}}`;
+  # other results (errors, non-add commands) are passed through untouched.
+  defp normalize_add_result({:ok, raw}) when is_list(raw) or is_binary(raw) or is_integer(raw),
+    do: {:ok, Scripts.parse_add_job_result(raw)}
+
+  defp normalize_add_result(other), do: other
+
   @impl true
   def add_jobs(%__MODULE__{connection: conn, context: ctx}, jobs_with_opts, opts) do
     # jobs_with_opts: list of {job, encoded_opts}. Returns per-job command
-    # results (`{:ok, id} | {:error, reason}`) in order, so callers can match
+    # results (`{:ok, {id, add_status}} | {:error, reason}`) in order, so callers can match
     # them back to their jobs. How the insert is batched (pipeline vs MULTI,
     # single connection vs a pool) is entirely a backend concern.
     Scripts.ensure_scripts_loaded(conn, [:add_standard_job])
@@ -193,7 +200,8 @@ defmodule BullMQ.Backends.Redis do
         connection_pool = Keyword.get(opts, :connection_pool)
         atomic = Keyword.get(opts, :atomic, true)
 
-        {:ok, execute_bulk_commands(conn, commands, max_pipeline, connection_pool, atomic)}
+        results = execute_bulk_commands(conn, commands, max_pipeline, connection_pool, atomic)
+        {:ok, Enum.map(results, &normalize_add_result/1)}
 
       {:error, _} = error ->
         error
@@ -255,7 +263,20 @@ defmodule BullMQ.Backends.Redis do
       :release_parent_if_no_pending_dependencies
     ])
 
-    Scripts.execute_transaction(conn, commands)
+    # Add-script results (`[job_id, status]` pairs) are normalized to
+    # `{:ok, {job_id, add_status}}`; trailing release-check results are kept
+    # as returned.
+    case Scripts.execute_transaction(conn, commands) do
+      {:ok, results} ->
+        {:ok,
+         Enum.map(results, fn
+           {:ok, [_id, status] = raw} when is_binary(status) -> normalize_add_result({:ok, raw})
+           other -> other
+         end)}
+
+      {:error, _} = error ->
+        error
+    end
   end
 
   @impl true

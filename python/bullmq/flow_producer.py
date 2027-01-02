@@ -173,8 +173,9 @@ class FlowProducer(EventEmitter):
         - A negative numeric return from the root command (e.g. parent
           job does not exist, see GH #3264) is translated to an
           exception so the caller cannot silently lose the root job.
-        - A string id returned by the script (deduplication path) is
-          reconciled onto `jobs_tree["job"].id`.
+        - The id returned by the script (the existing job's id on the
+          deduplication path) is reconciled onto `jobs_tree["job"].id`, and
+          every added job gets its `add_status` set.
 
         Returns None if the producer is closing/closed.
         """

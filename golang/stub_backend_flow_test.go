@@ -19,8 +19,8 @@ type flowStubState struct {
 	mu     sync.Mutex
 	flows  [][]FlowEntry
 	closed []string
-	// ids, when set, replaces the ids AddFlow returns.
-	ids func(entries []FlowEntry) []string
+	// results, when set, replaces the results AddFlow returns.
+	results func(entries []FlowEntry) []AddJobResult
 }
 
 const flowStubPrefix = "stub:"
@@ -44,18 +44,18 @@ func (b *flowStubBackend) ForQueue(name string) (Backend, error) {
 	return &flowStubBackend{name: strings.TrimPrefix(name, flowStubPrefix), state: b.state}, nil
 }
 
-func (b *flowStubBackend) AddFlow(_ context.Context, entries []FlowEntry) ([]string, error) {
+func (b *flowStubBackend) AddFlow(_ context.Context, entries []FlowEntry) ([]AddJobResult, error) {
 	b.state.mu.Lock()
 	defer b.state.mu.Unlock()
 	b.state.flows = append(b.state.flows, entries)
-	if b.state.ids != nil {
-		return b.state.ids(entries), nil
+	if b.state.results != nil {
+		return b.state.results(entries), nil
 	}
-	ids := make([]string, len(entries))
+	results := make([]AddJobResult, len(entries))
 	for i, e := range entries {
-		ids[i] = e.JobID
+		results[i] = AddJobResult{ID: e.JobID, Status: AddJobStatusAdded}
 	}
-	return ids, nil
+	return results, nil
 }
 
 func (b *flowStubBackend) Close() error {

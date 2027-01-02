@@ -348,7 +348,9 @@ export class Queue<
 
         const job = await this.addJob(name, data, opts);
 
-        this.recordJobAddedMetric(job.name, job.data, job.opts);
+        if (job.addStatus === 'added') {
+          this.recordJobAddedMetric(job.name, job.data, job.opts);
+        }
 
         span?.setAttributes({
           [TelemetryAttributes.JobName]: name,

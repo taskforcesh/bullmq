@@ -73,7 +73,41 @@ public abstract class FlowProducerTestsBase
             var first = await producer.AddAsync(leaf);
             var second = await producer.AddAsync(leaf);
             Assert.Equal(first.Job.Id, second.Job.Id);
+            Assert.Equal(AddJobStatus.Added, first.Job.AddStatus);
+            Assert.Equal(AddJobStatus.Deduplicated, second.Job.AddStatus);
             Assert.Equal(1, await queue.GetDelayedCountAsync());
+        }
+        finally { await queue.ObliterateAsync(force: true); }
+    }
+
+    [Fact]
+    public async Task AddFlow_ReportsAddStatusPerNode()
+    {
+        var q = UniqueName();
+        await using var queue = new Queue(q, NewQueueOptions());
+        await using var producer = new FlowProducer(NewQueueOptions());
+        try
+        {
+            FlowJob Tree() => new()
+            {
+                Name = "root",
+                QueueName = q,
+                Opts = new() { JobId = "status-root" },
+                Children = new[]
+                {
+                    new FlowJob { Name = "child", QueueName = q, Opts = new() { JobId = "status-child" } },
+                },
+            };
+
+            var first = await producer.AddAsync(Tree());
+            Assert.Equal(AddJobStatus.Added, first.Job.AddStatus);
+            Assert.Equal(AddJobStatus.Added, first.Children![0].Job.AddStatus);
+
+            var second = await producer.AddAsync(Tree());
+            Assert.Equal("status-root", second.Job.Id);
+            Assert.Equal(AddJobStatus.Duplicated, second.Job.AddStatus);
+            Assert.Equal("status-child", second.Children![0].Job.Id);
+            Assert.Equal(AddJobStatus.Duplicated, second.Children![0].Job.AddStatus);
         }
         finally { await queue.ObliterateAsync(force: true); }
     }

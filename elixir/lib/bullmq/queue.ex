@@ -187,6 +187,13 @@ defmodule BullMQ.Queue do
     * `:remove_on_complete` - Job removal after completion
     * `:remove_on_fail` - Job removal after failure
 
+  ## Returns
+
+  `{:ok, job}` where `job.add_status` tells what happened: `:added` (a new job
+  was stored), `:deduplicated` (the job matched a live deduplication id and
+  `job.id` is the id of the existing job) or `:duplicated` (a job with the
+  same custom `:job_id` already existed). See `t:BullMQ.Job.add_status/0`.
+
   ## Examples
 
       # Add a simple job
@@ -289,6 +296,8 @@ defmodule BullMQ.Queue do
     * Standard jobs (no delay or priority) use optimized pipelining
     * Delayed and prioritized jobs fall back to sequential processing
     * Returns `{:error, {:partial_failure, results}}` if some jobs fail
+    * Every returned job carries its `:add_status` (`:added`, `:deduplicated`
+      or `:duplicated`), as in `add/4`
     * Connection pool connections should be supervised in production (e.g., added
       to your application's supervision tree) to ensure proper lifecycle management
       and automatic reconnection on failures
@@ -355,8 +364,8 @@ defmodule BullMQ.Queue do
             mapped_results =
               Enum.zip(jobs_list, results)
               |> Enum.map(fn
-                {job, {:ok, job_id}} when is_binary(job_id) or is_integer(job_id) ->
-                  {:ok, %{job | id: to_string(job_id), connection: conn}}
+                {job, {:ok, {job_id, status}}} ->
+                  {:ok, %{job | id: job_id, add_status: status, connection: conn}}
 
                 {_job, {:error, _} = err} ->
                   err
@@ -2087,10 +2096,11 @@ defmodule BullMQ.Queue do
     backend = Backend.create(ctx.name, connection: conn, prefix: ctx.prefix, backend: job.backend)
 
     case Backend.add_job(backend, job) do
-      {:ok, job_id} ->
+      {:ok, {job_id, status}} ->
         # With its connection, so that the returned job can be used directly
-        # (e.g. `Job.get_state/1`)
-        {:ok, %{job | id: to_string(job_id), connection: conn}}
+        # (e.g. `Job.get_state/1`). For a deduplicated add, job_id is the id
+        # of the existing job.
+        {:ok, %{job | id: job_id, add_status: status, connection: conn}}
 
       {:error, _} = error ->
         error

@@ -178,6 +178,12 @@ Duplicate adds return the winning ID, but their returned object still describes
 the incoming payload; use `queue.GetJobAsync(id)` to inspect stored job data.
 This matches the reference BullMQ API.
 
+Every added job (`AddAsync`, `AddBulkAsync` and flows) reports the outcome in
+`job.AddStatus` (`AddJobStatus`): `Added` when a new job was stored,
+`Deduplicated` when it matched a live deduplication ID (`job.Id` is then the
+existing job's ID) or `Duplicated` when a job with the same custom `JobId`
+already existed. In the last two cases nothing was stored.
+
 ```csharp
 var winner = await queue.GetDeduplicationJobIdAsync("refresh");
 await queue.RemoveDeduplicationKeyAsync("refresh"); // Unconditional removal.

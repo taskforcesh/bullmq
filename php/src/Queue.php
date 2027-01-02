@@ -124,9 +124,9 @@ class Queue
             $job->id = $this->generateJobId();
         }
 
-        // The add scripts return the job id. For deduplicated jobs this is the
-        // id of the already existing job, not the one generated above.
-        $job->id = $this->scripts->addJob($job);
+        // The add scripts return [jobId, status]. For deduplicated jobs the id
+        // is the one of the already existing job, not the one generated above.
+        [$job->id, $job->addStatus] = $this->scripts->addJob($job);
 
         return $job;
     }
@@ -174,13 +174,11 @@ class Queue
 
         // Check results for errors
         foreach ($results as $index => $result) {
-            if (is_int($result) && $result < 0) {
-                throw new \RuntimeException("Failed to add job at index {$index}: error code {$result}");
+            $parsed = Scripts::parseAddJobResult($result);
+            if (is_int($parsed)) {
+                throw new \RuntimeException("Failed to add job at index {$index}: error code {$parsed}");
             }
-            // Update job ID from result if returned
-            if (is_string($result) && !empty($result)) {
-                $createdJobs[$index]->id = $result;
-            }
+            [$createdJobs[$index]->id, $createdJobs[$index]->addStatus] = $parsed;
         }
 
         return $createdJobs;

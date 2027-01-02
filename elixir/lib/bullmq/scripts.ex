@@ -586,7 +586,8 @@ defmodule BullMQ.Scripts do
 
   This operation is atomic - all jobs are added or none are.
 
-  Returns `{:ok, job_ids}` on success or `{:error, reason}` on failure.
+  Returns `{:ok, job_ids}` on success or `{:error, reason}` on failure. The
+  add status of each job is discarded; use `BullMQ.Queue.add_bulk/3` to get it.
   """
   @spec add_standard_jobs_pipelined(atom(), queue_context(), [{map() | struct(), map()}]) ::
           {:ok, [String.t()]} | {:error, term()}
@@ -607,9 +608,15 @@ defmodule BullMQ.Scripts do
         # Extract job IDs from results
         job_ids =
           Enum.map(results, fn
-            {:ok, job_id} when is_binary(job_id) or is_integer(job_id) -> to_string(job_id)
-            {:ok, other} -> other
-            {:error, _} = err -> err
+            {:ok, raw} when is_list(raw) or is_binary(raw) or is_integer(raw) ->
+              {job_id, _status} = parse_add_job_result(raw)
+              job_id
+
+            {:ok, other} ->
+              other
+
+            {:error, _} = err ->
+              err
           end)
 
         errors = Enum.filter(job_ids, &match?({:error, _}, &1))
@@ -624,6 +631,23 @@ defmodule BullMQ.Scripts do
         {:error, reason}
     end
   end
+
+  @doc """
+  Parses the raw result of the add-job scripts (`addStandardJob`,
+  `addDelayedJob`, `addPrioritizedJob`, `addParentJob`).
+
+  On success the scripts return `[job_id, status]`, where status is
+  `"added"`, `"deduplicated"` (job_id is the existing job's id) or
+  `"duplicated"`. Error codes are returned as a bare negative integer; those
+  are passed through as the id with a `nil` status.
+  """
+  @spec parse_add_job_result([String.t()] | String.t() | integer()) ::
+          {String.t(), BullMQ.Job.add_status() | nil}
+  def parse_add_job_result([job_id, status]) when is_binary(status),
+    do: {to_string(job_id), BullMQ.Job.parse_add_status(status)}
+
+  def parse_add_job_result(job_id) when is_binary(job_id) or is_integer(job_id),
+    do: {to_string(job_id), nil}
 
   @doc """
   Adds a delayed job to the queue.

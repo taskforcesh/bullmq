@@ -103,6 +103,12 @@ $job = $queue->add('send-email', [
 ]);
 
 echo "Job added with ID: " . $job->id . "\n";
+
+// $job->addStatus tells what happened when adding the job:
+// - 'added': a new job was stored
+// - 'deduplicated': it matched a live deduplication id; $job->id is the existing job's id
+// - 'duplicated': a job with the same custom jobId already existed; nothing was stored
+echo "Add status: " . $job->addStatus . "\n";
 ```
 
 ### Job Options

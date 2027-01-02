@@ -65,18 +65,26 @@ public interface IQueueBackend : IAsyncDisposable
     // Adding jobs
     // ============================================================
 
-    /// <summary>Adds a single job, routing it to the correct initial state.</summary>
-    Task<string> AddJobAsync(Job job);
+    /// <summary>
+    /// Adds a single job, routing it to the correct initial state. Returns the
+    /// job id (the existing job's id when deduplicated) and the add status.
+    /// </summary>
+    Task<AddJobResult> AddJobAsync(Job job);
 
-    /// <summary>Adds many independent jobs in a single efficient operation.</summary>
-    Task<IReadOnlyList<string>> AddJobsAsync(IReadOnlyList<Job> jobs);
+    /// <summary>
+    /// Adds many independent jobs in a single efficient operation. Sets each
+    /// job's <see cref="Job.Id"/> and <see cref="Job.AddStatus"/> and returns
+    /// the results, in order.
+    /// </summary>
+    Task<IReadOnlyList<AddJobResult>> AddJobsAsync(IReadOnlyList<Job> jobs);
 
     /// <summary>
     /// Atomically inserts a flow (tree) of jobs that may span multiple queues.
     /// Entries are ordered roots-first; a parent entry is inserted before its
-    /// children (which reference it). Returns the created ids, in order.
+    /// children (which reference it). Sets each job's <see cref="Job.Id"/> and
+    /// <see cref="Job.AddStatus"/> and returns the results, in order.
     /// </summary>
-    Task<IReadOnlyList<string>> AddFlowAsync(IReadOnlyList<FlowJobEntry> entries);
+    Task<IReadOnlyList<AddJobResult>> AddFlowAsync(IReadOnlyList<FlowJobEntry> entries);
 
     // ============================================================
     // State transitions

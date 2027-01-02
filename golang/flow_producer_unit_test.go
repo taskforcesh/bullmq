@@ -132,12 +132,13 @@ func TestFlowProducerSendsTheTreeParentsFirst(t *testing.T) {
 
 func TestFlowProducerUsesTheIDsTheBackendReturns(t *testing.T) {
 	fp, state := newStubFlowProducer(t)
-	state.ids = func(entries []FlowEntry) []string {
-		ids := make([]string, len(entries))
+	state.results = func(entries []FlowEntry) []AddJobResult {
+		results := make([]AddJobResult, len(entries))
 		for i := range entries {
-			ids[i] = "existing-" + entries[i].Job.Name
+			results[i] = AddJobResult{ID: "existing-" + entries[i].Job.Name, Status: AddJobStatusDeduplicated}
 		}
-		return ids
+		results[1].Status = AddJobStatusDuplicated
+		return results
 	}
 	trees, err := fp.AddBulk(context.Background(), []FlowJob{
 		{Name: "one", QueueName: "a", Opts: &JobOptions{Deduplication: &DeduplicationOptions{ID: "d"}}},
@@ -151,6 +152,9 @@ func TestFlowProducerUsesTheIDsTheBackendReturns(t *testing.T) {
 	}
 	if trees[0].Job.ID != "existing-one" || trees[1].Job.ID != "existing-two" {
 		t.Errorf("ids = %q, %q; want the ids the backend returned", trees[0].Job.ID, trees[1].Job.ID)
+	}
+	if trees[0].Job.AddStatus != AddJobStatusDeduplicated || trees[1].Job.AddStatus != AddJobStatusDuplicated {
+		t.Errorf("statuses = %q, %q; want the statuses the backend returned", trees[0].Job.AddStatus, trees[1].Job.AddStatus)
 	}
 	if trees, err := fp.AddBulk(context.Background(), nil); err != nil || trees != nil {
 		t.Errorf("AddBulk(nil) = %v, %v; want nil, nil", trees, err)

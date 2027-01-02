@@ -282,6 +282,52 @@ impl Default for RemoveOnFinish {
     }
 }
 
+/// Outcome of an add-job script call.
+///
+/// The add-job Lua scripts reply with `[jobId, status]`, where `status`
+/// tells whether the job was actually stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AddJobStatus {
+    /// A new job was stored.
+    Added,
+    /// The job matched a live deduplication id; nothing was stored and the
+    /// returned id is the id of the existing job.
+    Deduplicated,
+    /// A job with the same custom job id already existed; nothing was stored.
+    Duplicated,
+}
+
+impl AddJobStatus {
+    /// The wire representation used by the Lua scripts.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Added => "added",
+            Self::Deduplicated => "deduplicated",
+            Self::Duplicated => "duplicated",
+        }
+    }
+}
+
+impl std::fmt::Display for AddJobStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for AddJobStatus {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "added" => Ok(Self::Added),
+            "deduplicated" => Ok(Self::Deduplicated),
+            "duplicated" => Ok(Self::Duplicated),
+            other => Err(format!("unknown add job status: {other}")),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

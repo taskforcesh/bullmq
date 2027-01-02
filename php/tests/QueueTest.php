@@ -172,7 +172,27 @@ class QueueTest extends TestCase
         foreach ($jobs as $job) {
             $this->assertInstanceOf(Job::class, $job);
             $this->assertNotNull($job->id);
+            $this->assertSame('added', $job->addStatus);
         }
+    }
+
+    public function testAddBulkReportsAddStatusPerJob(): void
+    {
+        $dedupId = 'dedup-bulk-' . uniqid();
+        $existing = $this->queue->add('existing', ['n' => 0], ['jobId' => 'bulk-custom-id']);
+
+        $jobs = $this->queue->addBulk([
+            ['name' => 'a', 'data' => ['n' => 1], 'opts' => ['deduplication' => ['id' => $dedupId]]],
+            ['name' => 'b', 'data' => ['n' => 2], 'opts' => ['deduplication' => ['id' => $dedupId]]],
+            ['name' => 'c', 'data' => ['n' => 3], 'opts' => ['jobId' => 'bulk-custom-id']],
+        ]);
+
+        $this->assertSame('added', $existing->addStatus);
+        $this->assertSame('added', $jobs[0]->addStatus);
+        $this->assertSame('deduplicated', $jobs[1]->addStatus);
+        $this->assertSame($jobs[0]->id, $jobs[1]->id);
+        $this->assertSame('duplicated', $jobs[2]->addStatus);
+        $this->assertSame('bulk-custom-id', $jobs[2]->id);
     }
 
     public function testCanGetWaitingJobs(): void
@@ -524,6 +544,40 @@ class QueueTest extends TestCase
 
         $this->assertNotNull($first->id);
         $this->assertSame($first->id, $second->id);
+        $this->assertSame('added', $first->addStatus);
+        $this->assertSame('deduplicated', $second->addStatus);
         $this->assertEquals(1, $this->queue->getJobCountByTypes('waiting'));
+    }
+
+    public function testAddReturnsAddedStatusForNewJob(): void
+    {
+        $job = $this->queue->add('test-job', ['foo' => 'bar']);
+        $delayed = $this->queue->add('test-job', ['foo' => 'bar'], ['delay' => 5000]);
+        $prioritized = $this->queue->add('test-job', ['foo' => 'bar'], ['priority' => 3]);
+
+        $this->assertSame('added', $job->addStatus);
+        $this->assertSame('added', $delayed->addStatus);
+        $this->assertSame('added', $prioritized->addStatus);
+    }
+
+    public function testReAddWithSameCustomJobIdReturnsDuplicatedStatus(): void
+    {
+        $first = $this->queue->add('test-job', ['n' => 1], ['jobId' => 'dup-id']);
+        $second = $this->queue->add('test-job', ['n' => 2], ['jobId' => 'dup-id']);
+
+        $this->assertSame('added', $first->addStatus);
+        $this->assertSame('duplicated', $second->addStatus);
+        $this->assertSame('dup-id', $second->id);
+        $this->assertEquals(1, $this->queue->getJobCountByTypes('waiting'));
+    }
+
+    public function testAddWithMissingParentThrows(): void
+    {
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionCode(-5);
+
+        $this->queue->add('child', [], [
+            'parent' => ['id' => 'missing-parent', 'queue' => 'bull:' . $this->queueName],
+        ]);
     }
 }

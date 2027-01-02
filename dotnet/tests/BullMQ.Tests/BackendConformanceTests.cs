@@ -215,6 +215,92 @@ public abstract class BackendConformanceTests
     }
 
     [Fact]
+    public async Task AddJob_ReportsAddedStatus()
+    {
+        var backend = await CreateBackendAsync();
+        try
+        {
+            var job = await AddAsync(backend);
+            Assert.Equal(AddJobStatus.Added, job.AddStatus);
+            Assert.False(string.IsNullOrEmpty(job.Id));
+
+            var delayed = await AddAsync(backend, opts: new JobsOptions { Delay = 60000 });
+            Assert.Equal(AddJobStatus.Added, delayed.AddStatus);
+
+            var prioritized = await AddAsync(backend, opts: new JobsOptions { Priority = 3 });
+            Assert.Equal(AddJobStatus.Added, prioritized.AddStatus);
+        }
+        finally { await CleanupAsync(backend); }
+    }
+
+    [Fact]
+    public async Task AddJob_SameDeduplicationId_ReportsDeduplicatedWithExistingId()
+    {
+        var backend = await CreateBackendAsync();
+        try
+        {
+            var opts = new JobsOptions { Deduplication = new() { Id = "status" } };
+            var first = await AddAsync(backend, opts: opts);
+            var second = await AddAsync(backend, data: new { x = 2 }, opts: opts);
+
+            Assert.Equal(AddJobStatus.Added, first.AddStatus);
+            Assert.Equal(AddJobStatus.Deduplicated, second.AddStatus);
+            Assert.Equal(first.Id, second.Id);
+            Assert.Equal(1, (await backend.GetCountsAsync("waiting"))[0]);
+        }
+        finally { await CleanupAsync(backend); }
+    }
+
+    [Fact]
+    public async Task AddJob_SameCustomJobId_ReportsDuplicated()
+    {
+        var backend = await CreateBackendAsync();
+        try
+        {
+            var opts = new JobsOptions { JobId = "custom-status" };
+            var first = await AddAsync(backend, opts: opts);
+            var second = await AddAsync(backend, data: new { x = 2 }, opts: opts);
+
+            Assert.Equal(AddJobStatus.Added, first.AddStatus);
+            Assert.Equal(AddJobStatus.Duplicated, second.AddStatus);
+            Assert.Equal("custom-status", first.Id);
+            Assert.Equal("custom-status", second.Id);
+            Assert.Equal(1, (await backend.GetCountsAsync("waiting"))[0]);
+        }
+        finally { await CleanupAsync(backend); }
+    }
+
+    [Fact]
+    public async Task AddJobs_Bulk_ReportsStatusPerJob()
+    {
+        var backend = await CreateBackendAsync();
+        try
+        {
+            await AddAsync(backend, opts: new JobsOptions { JobId = "bulk-existing" });
+            var jobs = new List<Job>
+            {
+                new(backend, "conf", "job", new { i = 0 }, new JobsOptions { JobId = "bulk-existing" }),
+                new(backend, "conf", "job", new { i = 1 }, new JobsOptions()),
+            };
+
+            var results = await backend.AddJobsAsync(jobs);
+            Assert.Equal(AddJobStatus.Duplicated, results[0].Status);
+            Assert.Equal("bulk-existing", results[0].Id);
+            Assert.Equal(AddJobStatus.Added, results[1].Status);
+            Assert.Equal(AddJobStatus.Duplicated, jobs[0].AddStatus);
+            Assert.Equal(AddJobStatus.Added, jobs[1].AddStatus);
+
+            var dedup = new JobsOptions { Deduplication = new() { Id = "bulk-dedup" } };
+            var first = await AddAsync(backend, opts: dedup);
+            var deduped = new List<Job> { new(backend, "conf", "job", new { i = 2 }, dedup) };
+            var dedupResults = await backend.AddJobsAsync(deduped);
+            Assert.Equal(AddJobStatus.Deduplicated, dedupResults[0].Status);
+            Assert.Equal(first.Id, deduped[0].Id);
+        }
+        finally { await CleanupAsync(backend); }
+    }
+
+    [Fact]
     public async Task AddJob_SetsWaitingState_AndCounts()
     {
         var backend = await CreateBackendAsync();
@@ -397,9 +483,12 @@ public abstract class BackendConformanceTests
                 .Select(i => new Job(backend, "conf", "job", new { i }, new JobsOptions()))
                 .ToList();
 
-            var ids = await backend.AddJobsAsync(jobs);
-            Assert.Equal(5, ids.Count);
-            Assert.All(ids, id => Assert.False(string.IsNullOrEmpty(id)));
+            var results = await backend.AddJobsAsync(jobs);
+            Assert.Equal(5, results.Count);
+            Assert.All(results, r => Assert.False(string.IsNullOrEmpty(r.Id)));
+            Assert.All(results, r => Assert.Equal(AddJobStatus.Added, r.Status));
+            Assert.All(jobs, j => Assert.Equal(AddJobStatus.Added, j.AddStatus));
+            Assert.Equal(results.Select(r => r.Id), jobs.Select(j => j.Id));
 
             var counts = await backend.GetCountsAsync("waiting");
             Assert.Equal(5, counts[0]);

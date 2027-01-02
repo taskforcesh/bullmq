@@ -32,10 +32,11 @@ func testBackendForQueueSharesTheOwnersConnections(t *testing.T, be testBackend)
 			t.Fatalf("ForQueue(%q) is queue %q (%q), want %q (%q)", name,
 				sibling.QueueName(), sibling.QualifiedName(), otherQ.Name(), otherQ.Backend().QualifiedName())
 		}
-		id, err := sibling.AddJob(ctx, bullmq.NewJob{Name: "sibling", Data: []byte(`{}`), Opts: &bullmq.JobOptions{Timestamp: 1}})
+		added, err := sibling.AddJob(ctx, bullmq.NewJob{Name: "sibling", Data: []byte(`{}`), Opts: &bullmq.JobOptions{Timestamp: 1}})
 		if err != nil {
 			t.Fatalf("AddJob through the sibling: %v", err)
 		}
+		id := added.ID
 		if job, err := otherQ.Job(ctx, id); err != nil || job == nil || job.Name != "sibling" {
 			t.Fatalf("job added through the sibling = %+v (%v)", job, err)
 		}

@@ -1,3 +1,4 @@
+export * from './add-job-status';
 export * from './backoff-strategy';
 export * from './database-type';
 export * from './deduplication-options';

@@ -66,6 +66,45 @@ public abstract class QueueTestsBase
     }
 
     [Fact]
+    public async Task Add_ReportsAddedDeduplicatedAndDuplicatedStatus()
+    {
+        var name = UniqueName();
+        await using var queue = new Queue(name, NewQueueOptions());
+        try
+        {
+            var added = await queue.AddAsync("a", new { });
+            Assert.Equal(AddJobStatus.Added, added.AddStatus);
+
+            var dedup = new JobsOptions { Deduplication = new() { Id = "queue-dedup" } };
+            var first = await queue.AddAsync("d", new { x = 1 }, dedup);
+            var deduplicated = await queue.AddAsync("d", new { x = 2 }, dedup);
+            Assert.Equal(AddJobStatus.Added, first.AddStatus);
+            Assert.Equal(AddJobStatus.Deduplicated, deduplicated.AddStatus);
+            Assert.Equal(first.Id, deduplicated.Id);
+
+            var custom = new JobsOptions { JobId = "queue-custom" };
+            Assert.Equal(AddJobStatus.Added, (await queue.AddAsync("c", new { }, custom)).AddStatus);
+            var duplicated = await queue.AddAsync("c", new { }, custom);
+            Assert.Equal(AddJobStatus.Duplicated, duplicated.AddStatus);
+            Assert.Equal("queue-custom", duplicated.Id);
+
+            var bulk = await queue.AddBulkAsync(new (string, object?, JobsOptions?)[]
+            {
+                ("c", new { }, custom),
+                ("n", new { }, null),
+            });
+            Assert.Equal(AddJobStatus.Duplicated, bulk[0].AddStatus);
+            Assert.Equal(AddJobStatus.Added, bulk[1].AddStatus);
+
+            Assert.Equal(4, await queue.GetWaitingCountAsync());
+        }
+        finally
+        {
+            await queue.ObliterateAsync(force: true);
+        }
+    }
+
+    [Fact]
     public async Task AddDelayed_HasDelayedStateAndAppearsInGetDelayed()
     {
         var name = UniqueName();

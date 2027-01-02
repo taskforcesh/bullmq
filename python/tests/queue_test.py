@@ -40,6 +40,33 @@ class TestQueue(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job.id, "1")
         await queue.close()
 
+    async def test_add_job_sets_add_status(self):
+        queue = Queue(queueName, {"prefix": prefix})
+        try:
+            job = await queue.add("test-job", {"foo": "bar"}, {})
+            self.assertEqual(job.add_status, "added")
+
+            first = await queue.add("test-job", {}, {"deduplication": {"id": "dedup-status"}})
+            self.assertEqual(first.add_status, "added")
+            second = await queue.add("test-job", {}, {"deduplication": {"id": "dedup-status"}})
+            self.assertEqual(second.add_status, "deduplicated")
+            self.assertEqual(second.id, first.id)
+
+            custom = await queue.add("test-job", {}, {"jobId": "custom-status"})
+            self.assertEqual(custom.add_status, "added")
+            again = await queue.add("test-job", {}, {"jobId": "custom-status"})
+            self.assertEqual(again.add_status, "duplicated")
+            self.assertEqual(again.id, "custom-status")
+
+            bulk = await queue.addBulk([
+                {"name": "a", "data": {}, "opts": {"jobId": "custom-status"}},
+                {"name": "b", "data": {}, "opts": {"jobId": "bulk-status"}},
+            ])
+            self.assertEqual([j.add_status for j in bulk], ["duplicated", "added"])
+            self.assertEqual([j.id for j in bulk], ["custom-status", "bulk-status"])
+        finally:
+            await queue.close()
+
     async def test_get_jobs(self):
         queue = Queue(queueName, {"prefix": prefix})
         job1 = await queue.add("test-job", {"foo": "bar"}, {})

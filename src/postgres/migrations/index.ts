@@ -129,6 +129,16 @@ export const MIGRATIONS: readonly Migration[] = [
     minClientVersion: 6,
     load: () => loadMigrationSql('0014_scheduler_lock.sql'),
   },
+  {
+    version: 15,
+    name: '0015_add_job_status',
+    // New `*_status` add functions, plus job locking in adds and removals.
+    // Existing functions keep their signatures and results (the add functions
+    // now delegate to the new ones), so instances on the previous code keep
+    // working.
+    minClientVersion: 6,
+    load: () => loadMigrationSql('0015_add_job_status.sql'),
+  },
 ];
 
 /**

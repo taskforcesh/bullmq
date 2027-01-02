@@ -99,7 +99,7 @@ class _FakePipeline:
 
 class TestRedisBackendFlowInsertion(unittest.IsolatedAsyncioTestCase):
     async def test_add_flow_uses_each_job_backend_scripts(self):
-        pipeline = _FakePipeline(["parent-id", "child-id"])
+        pipeline = _FakePipeline([["parent-id", "added"], [b"child-id", b"deduplicated"]])
         connection = SimpleNamespace(
             conn=SimpleNamespace(pipeline=lambda transaction=True: pipeline),
             commands={},
@@ -144,3 +144,5 @@ class TestRedisBackendFlowInsertion(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results, ["parent-id", "child-id"])
         self.assertEqual(parent_job.id, "parent-id")
         self.assertEqual(child_job.id, "child-id")
+        self.assertEqual(parent_job.add_status, "added")
+        self.assertEqual(child_job.add_status, "deduplicated")

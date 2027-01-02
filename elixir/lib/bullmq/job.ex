@@ -55,6 +55,21 @@ defmodule BullMQ.Job do
 
         {:ok, aggregate(children_values)}
       end
+
+  ## Add status
+
+  Jobs returned by `BullMQ.Queue.add/4`, `BullMQ.Queue.add_bulk/3` and
+  `BullMQ.FlowProducer.add/2` carry an `:add_status` field telling what the
+  add operation actually did:
+
+    * `:added` - a new job was stored
+    * `:deduplicated` - the job matched a live deduplication id; nothing was
+      stored and `job.id` is the id of the existing job
+    * `:duplicated` - a job with the same custom `:job_id` already existed;
+      nothing was stored
+
+  It is `nil` for jobs that were not produced by an add operation (e.g. jobs
+  fetched with `BullMQ.Queue.get_job/3` or received by a worker).
   """
 
   alias BullMQ.{Backend, Keys, Types}
@@ -84,6 +99,9 @@ defmodule BullMQ.Job do
     "omc" => "omit_context"
   }
 
+  @typedoc "Outcome of an add operation, see the \"Add status\" section."
+  @type add_status :: :added | :deduplicated | :duplicated
+
   @type t :: %__MODULE__{
           id: Types.job_id(),
           name: Types.job_name(),
@@ -112,7 +130,8 @@ defmodule BullMQ.Job do
           token: Types.lock_token() | nil,
           connection: Types.redis_connection() | nil,
           backend: module() | nil,
-          worker: pid() | nil
+          worker: pid() | nil,
+          add_status: add_status() | nil
         }
 
   @enforce_keys [:id, :name, :data, :queue_name]
@@ -135,6 +154,7 @@ defmodule BullMQ.Job do
     :finished_on,
     :failed_reason,
     :return_value,
+    :add_status,
     opts: %{},
     prefix: "bull",
     timestamp: 0,
@@ -190,6 +210,17 @@ defmodule BullMQ.Job do
       backend: backend_module(opts)
     }
   end
+
+  @doc """
+  Parses the status string returned by the add-job scripts/SQL commands
+  (`"added"`, `"deduplicated"` or `"duplicated"`) into an `t:add_status/0`.
+  Returns `nil` for `nil` (e.g. a negative error code without status).
+  """
+  @spec parse_add_status(String.t() | nil) :: add_status() | nil
+  def parse_add_status("added"), do: :added
+  def parse_add_status("deduplicated"), do: :deduplicated
+  def parse_add_status("duplicated"), do: :duplicated
+  def parse_add_status(nil), do: nil
 
   @doc """
   Reconstructs a job from Redis hash data.
