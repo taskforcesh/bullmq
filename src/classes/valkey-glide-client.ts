@@ -13,10 +13,21 @@ interface LuaScript {
 type GlideArg = string | Buffer;
 type GlideCommandOptions = {
   decoder?: number;
-  route?: 'randomNode' | 'allNodes' | 'allPrimaries';
+  route?:
+    | 'randomNode'
+    | 'allNodes'
+    | 'allPrimaries'
+    | { type: 'routeByAddress'; host: string };
 };
 
 const GLIDE_STRING_DECODER = 1;
+
+// Glide rejects requests beyond `inflightRequestsLimit` (default 1000) with
+// "Reached maximum inflight requests".
+const GLIDE_DEFAULT_INFLIGHT_REQUESTS_LIMIT = 1000;
+
+// Returned when a queued transaction must use the manual MULTI/EXEC fallback.
+const MANUAL_TRANSACTION = Symbol('manualTransaction');
 
 type GlideRecordEntry<T = unknown> = {
   key: string | Buffer;
@@ -329,13 +340,27 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
   private connecting?: Promise<void>;
   private readyEmitted = false;
   private closed = false;
-  private operationChain: Promise<void> = Promise.resolve();
+  // Operations that have been admitted and may be using the raw client. The
+  // raw Glide client multiplexes concurrent requests over its connection, so
+  // ordinary commands run concurrently; this set only lets close() and
+  // exclusive operations wait for them to settle.
+  private readonly inFlight = new Set<Promise<void>>();
+  // Operations waiting for an in-flight slot, in arrival order.
+  private readonly admissionQueue: (() => void)[] = [];
+  // Set while an exclusive operation (a blocking command or a manual
+  // MULTI/EXEC sequence) is waiting for, or holding, the connection.
+  private exclusiveGate?: Promise<void>;
   private closingPromise?: Promise<void>;
   private activeBlockingCommands = 0;
+  // Server-side IDs, fetched before the first blocking command. Cluster IDs
+  // are paired with their node address for targeted cleanup (see closeRaw).
+  private blockingClients?: { id: string; options?: GlideCommandOptions }[];
 
   constructor(
     rawOrPromise: ValkeyGlideRawClient | Promise<ValkeyGlideRawClient>,
     private readonly connectionName?: string,
+    // The adapter this one was duplicated from.
+    private readonly source?: ValkeyGlideAdapter,
   ) {
     super();
 
@@ -411,19 +436,77 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     return this.raw;
   }
 
-  private async runSerialized<T>(
+  private get inFlightLimit(): number {
+    const limit = (this.raw?.config ?? this.raw?.options)
+      ?.inflightRequestsLimit;
+    return typeof limit === 'number' && limit > 0
+      ? limit
+      : GLIDE_DEFAULT_INFLIGHT_REQUESTS_LIMIT;
+  }
+
+  private async settleInFlight(): Promise<void> {
+    while (this.inFlight.size > 0) {
+      await Promise.allSettled(this.inFlight);
+    }
+  }
+
+  /**
+   * Runs `fn` against the raw client.
+   *
+   * Ordinary operations are not serialized: Glide pipelines concurrent
+   * requests over its multiplexed connection (like ioredis does), so they are
+   * handed to it as soon as they are issued. Glide does not guarantee that
+   * concurrent requests reach the server in the order they were issued;
+   * callers that need ordering must await each call or use one batch.
+   *
+   * Exclusive operations wait for every admitted operation to settle and keep
+   * later ones out until they finish. They are used for:
+   * - blocking commands, because anything sent behind them on the same
+   *   connection would wait server-side for the whole block (and hit Glide's
+   *   request timeout);
+   * - the manual MULTI/EXEC fallback, which spans several requests that must
+   *   not interleave with other commands.
+   */
+  private async runOperation<T>(
     fn: (raw: ValkeyGlideRawClient) => Promise<T>,
+    exclusive = false,
   ): Promise<T> {
     this.ensureOpen();
-    const previous = this.operationChain;
-    let release: () => void;
-
-    this.operationChain = new Promise<void>(resolve => {
-      release = resolve;
-    });
+    let releaseGate: (() => void) | undefined;
+    let tracker: Promise<void> | undefined;
+    let settle: (() => void) | undefined;
 
     try {
-      await previous;
+      if (!this.raw) {
+        // The in-flight limit comes from the raw client's configuration.
+        await this.ensureRaw();
+      }
+
+      while (this.exclusiveGate || this.inFlight.size >= this.inFlightLimit) {
+        if (this.exclusiveGate) {
+          await this.exclusiveGate;
+        } else {
+          // Queue here rather than in Glide, which rejects requests beyond its
+          // in-flight limit instead of queueing them.
+          await new Promise<void>(resolve => this.admissionQueue.push(resolve));
+        }
+      }
+
+      if (exclusive) {
+        this.exclusiveGate = new Promise<void>(resolve => {
+          releaseGate = resolve;
+        });
+        await this.settleInFlight();
+      }
+
+      // Admission must happen synchronously after the gate check so that an
+      // exclusive operation or close() never misses an operation that is about
+      // to use the raw client.
+      tracker = new Promise<void>(resolve => {
+        settle = resolve;
+      });
+      this.inFlight.add(tracker);
+
       this.ensureOpen();
       const raw = await this.ensureRaw();
       this.ensureOpen();
@@ -431,7 +514,15 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     } catch (error) {
       this.normalizeError(error);
     } finally {
-      release!();
+      if (tracker) {
+        this.inFlight.delete(tracker);
+        settle!();
+        this.admissionQueue.shift()?.();
+      }
+      if (releaseGate) {
+        this.exclusiveGate = undefined;
+        releaseGate();
+      }
     }
   }
 
@@ -441,7 +532,34 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
   ): Promise<any> {
     const blockingCommand = isBlockingCommand(args);
 
-    return this.runSerialized(async raw => {
+    return this.runOperation(async raw => {
+      if (
+        blockingCommand &&
+        this.source &&
+        this.blockingClients === undefined
+      ) {
+        try {
+          const ids = await raw.customCommand(['CLIENT', 'ID'], {
+            decoder: GLIDE_STRING_DECODER,
+            ...(this.isCluster ? { route: 'allPrimaries' as const } : {}),
+          });
+          // IDs are node-local. Never send a cluster ID to a random node:
+          // it could belong to an unrelated client there.
+          this.blockingClients = this.isCluster
+            ? (isKeyValueArray(ids) ? ids : []).map(({ key, value }) => ({
+                id: toStringValue(value),
+                options: {
+                  route: { type: 'routeByAddress', host: toStringValue(key) },
+                },
+              }))
+            : [{ id: toStringValue(ids) }];
+        } catch {
+          // Best effort: only used to clean up after close(). Do not retry.
+          this.blockingClients = [];
+        }
+        this.ensureOpen();
+      }
+
       if (blockingCommand) {
         this.activeBlockingCommands++;
       }
@@ -453,7 +571,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
           this.activeBlockingCommands--;
         }
       }
-    });
+    }, blockingCommand);
   }
 
   private ensureScriptLoaded(script: LuaScript): Promise<void> {
@@ -514,6 +632,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     }
 
     this.raw = await createClient(config);
+    this.blockingClients = undefined;
     // Glide closes clients permanently, so a recreated raw connection starts
     // with an empty server-side script cache.
     this.scriptLoadPromises.clear();
@@ -525,6 +644,13 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     }
 
     this.connecting = (async () => {
+      // A pending close is still waiting for in-flight commands before it
+      // closes the current raw client; let it finish so it cannot close (or
+      // skip closing and leak) a client that is being replaced here.
+      if (this.closingPromise) {
+        await this.closingPromise;
+      }
+
       if (this.closed && this.raw) {
         await this.recreateRaw();
       }
@@ -568,21 +694,35 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
 
       this.closingPromise = (
         this.activeBlockingCommands > 0
-          ? Promise.resolve().then(closeRaw)
-          : this.operationChain
-              .catch(() => {
-                // ignore
-              })
-              .then(async () => {
-                if (!this.closed) {
-                  return;
+          ? Promise.resolve().then(async () => {
+              closeRaw();
+              // Glide rejects the blocked request at once, but leaves the
+              // server-side connection (still blocked and named) open for a
+              // while. Have it killed from the connection this one was
+              // duplicated from, as ioredis would by destroying its socket.
+              if (this.source && !this.source.closed) {
+                for (const { id, options } of this.blockingClients ?? []) {
+                  try {
+                    await this.source.runRawCommand(
+                      ['CLIENT', 'KILL', 'ID', id],
+                      options,
+                    );
+                  } catch {
+                    // Best effort: ACLs or topology changes may prevent cleanup.
+                  }
                 }
+              }
+            })
+          : this.settleInFlight().then(async () => {
+              if (!this.closed) {
+                return;
+              }
 
-                if (this.raw) {
-                  await this.clearConnectionNameIfNeeded(this.raw);
-                }
-                closeRaw();
-              })
+              if (this.raw) {
+                await this.clearConnectionNameIfNeeded(this.raw);
+              }
+              closeRaw();
+            })
       ).finally(() => {
         this.closingPromise = undefined;
       });
@@ -618,6 +758,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
 
   async quit(): Promise<string> {
     if (this.closed) {
+      await this.closingPromise;
       setImmediate(() => {
         this.emit('end');
         this.emit('close');
@@ -628,7 +769,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
     this.closed = true;
     this.readyEmitted = false;
     this.statusOverride = 'end';
-    void this.closeRaw();
+    await this.closeRaw();
     setImmediate(() => {
       this.emit('end');
       this.emit('close');
@@ -657,7 +798,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
       return createClient(config);
     })();
 
-    return new ValkeyGlideAdapter(duplicated, options.connectionName);
+    return new ValkeyGlideAdapter(duplicated, options.connectionName, this);
   }
 
   defineCommand(
@@ -696,6 +837,11 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
       ...keys,
       ...argv,
     ];
+
+    // Commands are no longer queued behind the SCRIPT LOAD issued by
+    // defineCommand(), so wait for it (a settled promise once loaded) to avoid
+    // a needless NOSCRIPT round trip. Load failures are handled below.
+    await this.ensureScriptLoaded(script);
 
     try {
       return await this.runRawCommand(evalShaArgs);
@@ -946,11 +1092,11 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
   }
 
   async info(): Promise<string> {
-    // Resolve the raw client inside the serialized callback so cluster
+    // Resolve the raw client inside the operation callback so cluster
     // detection sees duplicated clients' raw client while closure errors are
     // still normalized. In cluster mode INFO must be routed to a single node.
     return toStringValue(
-      await this.runSerialized(raw =>
+      await this.runOperation(raw =>
         raw.customCommand(
           ['INFO'],
           raw.constructor?.name?.includes('Cluster')
@@ -1136,7 +1282,11 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
       );
     }
 
-    return this.runSerialized(async raw => {
+    // A Glide batch is sent as a single atomic request, so it can share the
+    // multiplexed connection with concurrent commands.
+    const batchResult = await this.runOperation<
+      [Error | null, any][] | null | typeof MANUAL_TRANSACTION
+    >(async raw => {
       if (typeof raw.exec === 'function') {
         const nativeBatch = createGlideBatch(true);
         const batch = nativeBatch ?? createCompatibilityBatch();
@@ -1176,6 +1326,16 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
         }
       }
 
+      return MANUAL_TRANSACTION;
+    });
+
+    if (batchResult !== MANUAL_TRANSACTION) {
+      return batchResult;
+    }
+
+    // The manual fallback spans several requests (MULTI, the queued commands,
+    // EXEC), so no other command may be sent on the connection meanwhile.
+    return this.runOperation(async raw => {
       await raw.customCommand(['MULTI']);
 
       try {
@@ -1215,7 +1375,7 @@ class ValkeyGlideAdapter extends EventEmitter implements IRedisClient {
         }
         throw err;
       }
-    });
+    }, true);
   }
 }
 

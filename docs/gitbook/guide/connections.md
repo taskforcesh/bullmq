@@ -314,6 +314,28 @@ const myQueue = new Queue('myqueue', { connection });
 const myWorker = new Worker('myqueue', async job => {}, { connection });
 ```
 
+#### Concurrent command ordering
+
+The GLIDE adapter multiplexes concurrent commands. GLIDE does not guarantee that
+concurrent requests on one client execute in the order their methods were called.
+This differs from ioredis's usual ordering on an established connection and from
+the older serialized GLIDE adapter.
+
+FIFO and equal-priority jobs follow **server insertion order**; LIFO reverses that
+order. Starting several `queue.add()` calls without awaiting each one does not
+establish an insertion order. When the input order matters, use `await queue.add()`
+in a loop, or one `await queue.addBulk(jobs)` call. Each bulk's entries execute in
+array order; separate concurrent bulk calls can execute in either order.
+
+Also await dependent job operations, including `job.updateProgress()`, `job.log()`
+and reads following writes. Concurrent progress updates can leave an earlier
+value as the final progress, and concurrent log calls can append out of invocation
+order. Await these operations before returning from a processor, especially with
+`removeOnComplete`: completion can remove the job before an outstanding update
+executes, causing that update to reject. Atomic Lua transitions keep queue state
+consistent but do not establish an order between separate requests. QueueEvents
+reports events in stream order, which reflects server execution order.
+
 ### Creating clients globally
 
 If you want BullMQ to create a non-ioredis client whenever it needs a new Redis connection, set `RedisConnection.clientFactory` during application startup. The factory receives the merged connection options and must return an `IRedisClient`.

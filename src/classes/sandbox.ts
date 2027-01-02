@@ -20,8 +20,10 @@ const sandbox = <T, R, N extends string>(
     try {
       const done: Promise<R> = new Promise((resolve, reject) => {
         const initChild = async () => {
+          let settled = false;
           try {
             exitHandler = (exitCode: any, signal: any) => {
+              settled = true;
               reject(
                 new Error(
                   'Unexpected exit code: ' + exitCode + ' signal: ' + signal,
@@ -32,14 +34,24 @@ const sandbox = <T, R, N extends string>(
             child = await childPool.retain(processFile);
             child.on('exit', exitHandler);
 
-            msgHandler = async (msg: ChildMessage) => {
+            // EventEmitter does not await async listeners. Preserve IPC order
+            // per job so completion cannot overtake preceding writes when the
+            // Redis adapter multiplexes commands. Reads wait for earlier writes,
+            // but cannot hold up a child's timeout/failure message.
+            let messageChain = Promise.resolve();
+            const handleMessage = async (msg: ChildMessage) => {
+              if (settled) {
+                return;
+              }
               try {
                 switch (msg.cmd) {
                   case ParentCommand.Completed:
+                    settled = true;
                     resolve(msg.value);
                     break;
                   case ParentCommand.Failed:
                   case ParentCommand.Error: {
+                    settled = true;
                     const err = new Error();
                     // ParentCommand.Failed carries the error under `value`,
                     // while ParentCommand.Error carries it under `err`. Read
@@ -82,6 +94,9 @@ const sandbox = <T, R, N extends string>(
                   case ParentCommand.GetChildrenValues:
                     {
                       const value = await job.getChildrenValues();
+                      if (settled) {
+                        return;
+                      }
                       child.send({
                         requestId: msg.requestId,
                         cmd: ChildCommand.GetChildrenValuesResponse,
@@ -92,6 +107,9 @@ const sandbox = <T, R, N extends string>(
                   case ParentCommand.GetIgnoredChildrenFailures:
                     {
                       const value = await job.getIgnoredChildrenFailures();
+                      if (settled) {
+                        return;
+                      }
                       child.send({
                         requestId: msg.requestId,
                         cmd: ChildCommand.GetIgnoredChildrenFailuresResponse,
@@ -102,6 +120,9 @@ const sandbox = <T, R, N extends string>(
                   case ParentCommand.GetDependenciesCount:
                     {
                       const value = await job.getDependenciesCount(msg.value);
+                      if (settled) {
+                        return;
+                      }
                       child.send({
                         requestId: msg.requestId,
                         cmd: ChildCommand.GetDependenciesCountResponse,
@@ -112,6 +133,9 @@ const sandbox = <T, R, N extends string>(
                   case ParentCommand.GetDependencies:
                     {
                       const value = await job.getDependencies(msg.value);
+                      if (settled) {
+                        return;
+                      }
                       child.send({
                         requestId: msg.requestId,
                         cmd: ChildCommand.GetDependenciesResponse,
@@ -121,7 +145,21 @@ const sandbox = <T, R, N extends string>(
                     break;
                 }
               } catch (err) {
+                settled = true;
                 reject(err);
+              }
+            };
+            msgHandler = (msg: ChildMessage) => {
+              const handled = messageChain.then(() => handleMessage(msg));
+              if (
+                ![
+                  ParentCommand.GetChildrenValues,
+                  ParentCommand.GetIgnoredChildrenFailures,
+                  ParentCommand.GetDependenciesCount,
+                  ParentCommand.GetDependencies,
+                ].includes(msg.cmd)
+              ) {
+                messageChain = handled;
               }
             };
 
@@ -152,6 +190,7 @@ const sandbox = <T, R, N extends string>(
               }
             }
           } catch (error) {
+            settled = true;
             reject(error);
           }
         };
