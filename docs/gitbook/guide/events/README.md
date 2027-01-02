@@ -164,7 +164,7 @@ The events above are local for the workers that actually completed the jobs. How
 {% tab title="TypeScript" %}
 
 ```typescript
-import { QueueEvents } from 'bullmq';
+import { JobProgress, QueueEvents } from 'bullmq';
 
 const queueEvents = new QueueEvents('Paint');
 
@@ -174,7 +174,7 @@ queueEvents.on('completed', ({ jobId }) => {
 
 queueEvents.on(
   'progress',
-  ({ jobId, data }: { jobId: string; data: number | object }) => {
+  ({ jobId, data }: { jobId: string; data: JobProgress }) => {
     // jobId received a progress event
   },
 );
@@ -319,7 +319,7 @@ jobs run.
 {% tab title="TypeScript" %}
 
 ```typescript
-import { QueueEvents } from 'bullmq';
+import { JobProgress, QueueEvents } from 'bullmq';
 
 const queueEvents = new QueueEvents('Paint', { connection });
 
@@ -333,7 +333,7 @@ queueEvents.on('failed', ({ jobId, failedReason }) => {
 
 queueEvents.on(
   'progress',
-  ({ jobId, data }: { jobId: string; data: number | object }) => {
+  ({ jobId, data }: { jobId: string; data: JobProgress }) => {
     sendToDashboard({ type: 'progress', jobId, data });
   },
 );

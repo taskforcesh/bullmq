@@ -450,7 +450,7 @@ Inside the worker process function it is also possible to emit progress events. 
 {% tab title="TypeScript" %}
 
 ```typescript
-worker.on('progress', (job: Job, progress: number | object) => {
+worker.on('progress', (job: Job, progress: JobProgress) => {
   // Do something with the return value.
 });
 ```
