@@ -50,7 +50,9 @@ export interface QueueListener<
   /**
    * Listen to 'cleaned' event.
    *
-   * This event is triggered when the queue calls clean method.
+   * This event is triggered when the `clean` method is called on this queue instance.
+   * It is not triggered when jobs are removed automatically by the `removeOnComplete`
+   * or `removeOnFail` options.
    */
   cleaned: (jobs: string[], type: string) => void;
 

@@ -43,7 +43,9 @@ export interface QueueEventsListener<ReturnType = any> extends IoredisListener {
   /**
    * Listen to 'cleaned' event.
    *
-   * This event is triggered when jobs are cleaned (e.g., removed) from the queue, typically via a cleanup method.
+   * This event is triggered when jobs are removed from the queue by calling `Queue.clean`.
+   * It is not triggered when jobs are removed automatically by the `removeOnComplete`
+   * or `removeOnFail` options.
    *
    * @param args - An object containing the count of cleaned jobs.
    *   - `count` - The number of jobs that were cleaned, represented as a string due to Redis serialization.
