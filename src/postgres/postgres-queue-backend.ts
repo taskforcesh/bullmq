@@ -2054,8 +2054,12 @@ export class PostgresQueueBackend
     return notImplemented('removeDeprecatedPriorityKey');
   }
 
-  trimEvents(_maxLength: number): Promise<number> {
-    return notImplemented('trimEvents');
+  async trimEvents(maxLength: number): Promise<number> {
+    const { rows } = await this.run<{ n: number }>('trim_events', [
+      this.queueName,
+      maxLength,
+    ]);
+    return rows[0].n;
   }
 
   // ============================================================
