@@ -837,17 +837,21 @@ export class Queue<
         const normalizedType = type === 'waiting' ? 'wait' : type;
 
         while (deletedCount < maxCount) {
+          const countForCall = Math.min(
+            maxCountPerCall,
+            maxCount - deletedCount,
+          );
           const jobsIds = await this.backend.cleanJobsByState(
             normalizedType,
             timestamp,
-            maxCountPerCall,
+            countForCall,
           );
 
           this.emit('cleaned', jobsIds, normalizedType);
           deletedCount += jobsIds.length;
           deletedJobsIds.push(...jobsIds);
 
-          if (jobsIds.length < maxCountPerCall) {
+          if (jobsIds.length < countForCall) {
             break;
           }
         }

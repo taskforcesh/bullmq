@@ -43,7 +43,13 @@ local function cleanList(listKey, jobKeyPrefix, rangeStart, rangeEnd,
     end
   end
 
-  rcall("LREM", listKey, 0, deletionMarker)
+  -- Dragonfly 2.2 can stop at a listpack boundary and leave markers
+  -- for the next batch to mistake for job IDs.
+  local remaining = deletedCount
+  repeat
+    local removed = rcall("LREM", listKey, 0, deletionMarker)
+    remaining = remaining - removed
+  until remaining <= 0 or removed == 0
 
   return {deleted, deletedCount}
 end

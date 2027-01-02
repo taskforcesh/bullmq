@@ -10140,6 +10140,31 @@ async fn test_queue_clean_with_limit() {
 }
 
 #[tokio::test]
+async fn test_queue_clean_limit_above_batch_size() {
+    let name = test_queue_name();
+    let queue_opts = QueueOptions {
+        connection: test_connection(),
+        ..Default::default()
+    };
+    let queue = Queue::with_options(&name, queue_opts).await.unwrap();
+
+    let jobs = (0..10005)
+        .map(|i| BulkJob::new("test", serde_json::json!({"i": i})))
+        .collect();
+    queue.add_bulk(jobs).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    // Jobs are cleaned in batches of 10000; the last batch must stop at the limit
+    let removed = queue.clean(0, 10001, "wait").await.unwrap();
+    assert_eq!(removed.len(), 10001);
+
+    let counts = queue.get_job_counts().await.unwrap();
+    assert_eq!(counts.waiting, 4);
+
+    cleanup_queue(&queue).await;
+}
+
+#[tokio::test]
 async fn test_queue_clean_failed_jobs() {
     let name = test_queue_name();
     let conn_opts = test_connection();
