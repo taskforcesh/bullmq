@@ -1046,6 +1046,38 @@ describe('Rate Limiter', () => {
         await worker.close();
       }, 6000);
 
+      it('should process the job again as soon as the rate limit expires', async () => {
+        const drainDelay = 5;
+        let attempts = 0;
+        const worker = new Worker(
+          queueName,
+          async () => {
+            if (attempts++ === 0) {
+              // Give time to the other slot to start waiting.
+              await delay(100);
+              await queue.rateLimit(100);
+              throw new RateLimitError();
+            }
+          },
+          {
+            connection,
+            prefix,
+            // One slot processes the job while the other one waits for a marker.
+            concurrency: 2,
+            drainDelay,
+          },
+        );
+        await worker.waitUntilReady();
+
+        const job = await queue.add('test', {}, { priority: 1 });
+
+        await job.waitUntilFinished(queueEvents, (drainDelay * 1000) / 2);
+
+        expect(attempts).toBe(2);
+
+        await worker.close();
+      });
+
       describe('when priority is the same for some jobs', () => {
         it('should get jobs in fifo order', async () => {
           const numJobs = 4;
