@@ -14,6 +14,7 @@ import { after } from './utils/lodash';
 import {
   FlowProducer,
   Queue,
+  queueEventNames,
   QueueEvents,
   QueueEventsListener,
   QueueEventsProducer,
@@ -632,5 +633,21 @@ describe('events', () => {
 
     await completed;
     await worker.close();
+  });
+});
+
+describe('queueEventNames', () => {
+  it('contains known BullMQ events with no duplicates', () => {
+    expect(Array.isArray(queueEventNames)).toBe(true);
+    expect(queueEventNames.length).toBeGreaterThan(0);
+    expect(queueEventNames).toEqual(
+      expect.arrayContaining([
+        'completed',
+        'failed',
+        'retries-exhausted',
+        'error',
+      ]),
+    );
+    expect(new Set(queueEventNames).size).toBe(queueEventNames.length);
   });
 });
