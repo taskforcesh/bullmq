@@ -4,6 +4,12 @@
 
 * **drain:** keep job scheduler jobs in wait and paused lists (python) (elixir) (rust) (dotnet) (golang) ([#5240](https://github.com/taskforcesh/bullmq/issues/5240)) ([cae5f0a](https://github.com/taskforcesh/bullmq/commit/cae5f0a989f357d0b8de95e0213f80dce7623aad))
 
+## [1.5.8](https://github.com/taskforcesh/bullmq/compare/vrs1.5.7...vrs1.5.8) (2026-12-31)
+
+### Bug Fixes
+
+* **deps:** update security patches [rust] [security] ([#5511](https://github.com/taskforcesh/bullmq/issues/5511)) ([0fedc3d](https://github.com/taskforcesh/bullmq/commit/0fedc3d6d2a6b4eaad6c5d75f26e489bed252859))
+
 ## [1.5.6](https://github.com/taskforcesh/bullmq/compare/vrs1.5.5...vrs1.5.6) (2026-12-30)
 
 ### Bug Fixes
