@@ -13,26 +13,28 @@ This guide uses the TypeScript package, which runs on [Node.js](https://nodejs.o
 Install using npm:
 
 ```
-$ npm install bullmq
+$ npm install bullmq ioredis
 ```
 
 Install using yarn:
 
 ```
-$ yarn add bullmq
+$ yarn add bullmq ioredis
 ```
 
 Install using pnpm:
 
 ```
-$ pnpm add bullmq
+$ pnpm add bullmq ioredis
 ```
 
 Install using Bun:
 
 ```
-$ bun add bullmq
+$ bun add bullmq ioredis
 ```
+
+BullMQ connects to Redis through [ioredis](https://github.com/redis/ioredis) by default. It is an optional peer dependency, so you have to install it yourself, unless you use another Redis client or PostgreSQL.
 
 {% hint style="info" %}
 BullMQ is written in TypeScript, and although it can be used in vanilla JavaScript, all examples in this guide will be written in TypeScript.
