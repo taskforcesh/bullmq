@@ -261,10 +261,16 @@ export function isNotConnectionError(error: Error): boolean {
   if (error instanceof ConnectionClosedError) {
     return false;
   }
-  const { code, message: errorMessage } = error as any;
+  const { code, message: errorMessage } = (error ?? {}) as {
+    code?: unknown;
+    message?: unknown;
+  };
   return (
     errorMessage !== CONNECTION_CLOSED_ERROR_MSG &&
-    !errorMessage.includes('ECONNREFUSED') &&
+    !(
+      typeof errorMessage === 'string' &&
+      errorMessage.includes('ECONNREFUSED')
+    ) &&
     code !== 'ECONNREFUSED'
   );
 }

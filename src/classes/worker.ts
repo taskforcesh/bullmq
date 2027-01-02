@@ -45,6 +45,7 @@ import {
   getLegacyRepeatableJobError,
   hasLegacyRepeatableKeyShape,
   JobScheduler,
+  NonRetryableRepeatError,
 } from './job-scheduler';
 import { LockManager } from './lock-manager';
 import type { NoInferType } from '../types/no-infer';
@@ -1014,28 +1015,34 @@ export class Worker<
 
             return !hasLegacyKeyShape || isJobScheduler;
           },
-          { delayInMs: this.opts.runRetryDelay },
+          { delayInMs: this.opts.runRetryDelay, emitError: false },
         );
 
         if (job.repeatJobKey && !shouldScheduleRepeat) {
-          const schedulingError = new Error(
-            `Failed to add repeatable job for next iteration: ${
-              getLegacyRepeatableJobError(job.repeatJobKey).message
-            }`,
+          this.emit(
+            'error',
+            createRepeatSchedulingError(
+              getLegacyRepeatableJobError(job.repeatJobKey),
+            ),
           );
-          this.emit('error', schedulingError);
         }
       } catch (err) {
-        // Emit error but don't throw to avoid breaking current job completion
-        // Note: This means the next repeatable job will not be scheduled
-        const errorMessage = err instanceof Error ? err.message : String(err);
-        const schedulingError = new Error(
-          `Failed to add repeatable job for next iteration: ${errorMessage}`,
-        );
-        this.emit('error', schedulingError);
+        if (!isNotConnectionError(<Error>err)) {
+          return undefined;
+        }
 
-        // Return undefined to indicate no next job is available
-        return undefined;
+        const isPermanentRepeatError = err instanceof NonRetryableRepeatError;
+        const originalError = isPermanentRepeatError ? err.originalError : err;
+
+        // Emit error once. Permanent repeat-option or repeatStrategy failures
+        // cannot succeed on retry, so let the already-active job proceed;
+        // backend errors leave the job active so stalled checks retry
+        // scheduling until the backend recovers.
+        this.emit('error', createRepeatSchedulingError(originalError));
+
+        if (!isPermanentRepeatError) {
+          return undefined;
+        }
       }
 
       this.emit('active', job, 'waiting');
@@ -1585,6 +1592,7 @@ export class Worker<
       span?: Span;
       maxRetries?: number;
       onlyEmitError?: boolean;
+      emitError?: boolean;
     },
   ): Promise<T> {
     let retry = 0;
@@ -1598,7 +1606,7 @@ export class Worker<
 
         if (isNotConnectionError(<Error>err)) {
           // Emit error when not paused or closing; optionally swallow (no throw) when opts.onlyEmitError is set.
-          if (!this.paused && !this.closing) {
+          if (opts.emitError !== false && !this.paused && !this.closing) {
             this.emit('error', <Error>err);
           }
 
@@ -1658,6 +1666,14 @@ export class Worker<
   ) {
     return job.moveToWait(token);
   }
+}
+
+function createRepeatSchedulingError(err: unknown): Error {
+  const errorMessage = err instanceof Error ? err.message : String(err);
+  return new Error(
+    `Failed to add repeatable job for next iteration: ${errorMessage}`,
+    err instanceof Error ? { cause: err } : undefined,
+  );
 }
 
 function normalizeProcessorError(reason: unknown): Error {
