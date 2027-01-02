@@ -1695,6 +1695,39 @@ describe('Job', () => {
       await worker.close();
     });
 
+    it('preserves an empty failure message when reading a failed job', async () => {
+      const worker = new Worker(queueName, null, { connection, prefix });
+      try {
+        const job = await queue.add('test', {});
+        const active = await worker.getNextJob('token');
+        await active!.moveToFailed(new Error(), 'token');
+
+        const stored = await queue.getJob(job.id!);
+        expect(stored!.failedReason).toBe('');
+        await expect(job.waitUntilFinished(queueEvents)).rejects.toMatchObject({
+          message: '',
+        });
+      } finally {
+        await worker.close();
+      }
+    });
+
+    it('preserves an empty failure message from the failed event', async () => {
+      const job = await queue.add('test', {});
+      vi.spyOn(queue.getBackend(), 'isFinished').mockImplementationOnce(
+        async () => {
+          queueEvents.emit(`failed:${job.id}` as any, { failedReason: '' });
+          return [0, ''];
+        },
+      );
+
+      await expect(
+        job.waitUntilFinished(queueEvents, 1000),
+      ).rejects.toMatchObject({
+        message: '',
+      });
+    });
+
     it('should reject when the job has been failed', async () => {
       const worker = new Worker(
         queueName,

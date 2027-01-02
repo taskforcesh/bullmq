@@ -385,7 +385,7 @@ export class Job<
       job.deduplicationId = json.deduplicationId;
     }
 
-    if (json.failedReason) {
+    if (typeof json.failedReason === 'string') {
       job.failedReason = json.failedReason;
     }
 
@@ -1151,7 +1151,7 @@ export class Job<
 
       function onFailed(args: any) {
         removeListeners();
-        reject(new Error(args.failedReason || args));
+        reject(new Error(args.failedReason ?? args));
       }
 
       const completedEvent = `completed:${jobId}`;
